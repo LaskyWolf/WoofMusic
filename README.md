@@ -62,7 +62,11 @@ It plays without ads and mixes songs like a DJ.
 
 ## Install
 
-You need iOS 26 or later and a YouTube Music account. This project does not publish IPA files, so you build your own.
+You need iOS 26 or later and a YouTube Music account.
+
+**From the Flarestore source (easiest):** open https://woof-cloud.wolflasky.workers.dev/woofmusic on your iPhone and tap **Add to SideStore** or **Add to AltStore**, or add `https://woof-cloud.wolflasky.workers.dev/flarestore/source.json` as a source by hand. Install the app from there; updates arrive the same way.
+
+**Or build your own:**
 
 1. Fork this repository.
 2. Open the **Actions** tab and run the **iPhone Build** workflow.
