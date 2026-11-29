@@ -8,10 +8,12 @@ import SwiftUI
 /// Liked Songs, My Top 100 and Downloads as stickers. Library starts with them, and so does Home while offline.
 /// In landscape they're in the left column, one below the other.
 struct LibraryShortcuts: View {
-    /// The landscape column, with its side margins.
+    /// A sticker's size in landscape. Beside Crate Dig they're small, because the game needs the width.
+    var wideStickerSize: CGFloat = 64
+
+    /// The landscape column beside Crate Dig, with its side margins.
     static let columnWidth: CGFloat = 262
     private static let stickerSize: CGFloat = 112
-    private static let wideStickerSize: CGFloat = 64
     /// How much of the sticker its name covers.
     private static let overlap: CGFloat = 16
 
@@ -65,7 +67,7 @@ struct LibraryShortcuts: View {
             layout {
                 Sticker(art: art)
                     .aspectRatio(1, contentMode: .fit)
-                    .frame(maxWidth: isLandscape ? Self.wideStickerSize : Self.stickerSize)
+                    .frame(maxWidth: isLandscape ? wideStickerSize : Self.stickerSize)
                     .rotationEffect(.degrees(tilt))
                     .accessibilityHidden(true)
 
