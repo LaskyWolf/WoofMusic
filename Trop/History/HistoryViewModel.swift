@@ -225,7 +225,7 @@ extension SongItem {
                 album: nil,
                 albumId: nil,
                 duration: 0,
-                thumbnailUrl: ArtworkURLs.fallback(for: entry.event.songId),
+                thumbnailUrl: LocalSong.isLocal(entry.event.songId) ? nil : ArtworkURLs.fallback(for: entry.event.songId),
                 isExplicit: false,
                 playlistId: nil
             )

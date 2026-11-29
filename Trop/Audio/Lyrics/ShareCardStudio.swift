@@ -94,7 +94,7 @@ struct ShareCardContent {
 
     /// The song link; with `atLine`, it starts playback at the first picked line.
     func link(atLine: Bool) -> URL? {
-        guard let videoId else { return nil }
+        guard let videoId, !LocalSong.isLocal(videoId) else { return nil }
         var address = "https://music.youtube.com/watch?v=\(videoId)"
         if atLine, let startTime, startTime >= 1 { address += "&t=\(Int(startTime))" }
         return URL(string: address)

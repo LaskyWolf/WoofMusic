@@ -9,14 +9,14 @@ import SwiftUI
 /// behind the centred headers of the artist, playlist and album pages.
 struct BlurredArtworkBackdrop: View {
     let url: String?
-    var height: CGFloat = 400
+    static let height: CGFloat = 400
     /// Extra height above the header, so the blur reaches under the status
     /// bar and the navigation bar, and fills the pull-down overscroll.
     static let overflow: CGFloat = 300
 
     var body: some View {
         AsyncImageView(url: url, contentMode: .fill)
-            .frame(height: height + Self.overflow)
+            .frame(height: Self.height + Self.overflow)
             .frame(maxWidth: .infinity)
             .clipped()
             .blur(radius: 40, opaque: true)
@@ -34,6 +34,12 @@ extension View {
     /// In landscape the side header's page-wide blur replaces the header's own.
     func detailHeaderBackdrop(url: String?) -> some View {
         modifier(DetailHeaderBackdrop(url: url))
+    }
+
+    /// Goes on a `List` that starts with a header card. Inside a row, the blurred cover would
+    /// draw over the rows next to it, so it goes behind the list and moves with it.
+    func scrollingBackdrop(url: String?) -> some View {
+        modifier(ScrollingBackdrop(url: url))
     }
 
     /// On a phone in landscape (compact height) the page's header stays in a
@@ -55,6 +61,31 @@ private struct DetailHeaderBackdrop: ViewModifier {
             .background(alignment: .top) {
                 if verticalSizeClass != .compact {
                     BlurredArtworkBackdrop(url: url)
+                        // Under the notch side too, with no black bars.
+                        .ignoresSafeArea(edges: .horizontal)
+                }
+            }
+    }
+}
+
+private struct ScrollingBackdrop: ViewModifier {
+    let url: String?
+    @State private var scrolled: CGFloat = 0
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                // Past its own height the backdrop is out of sight.
+                min(geometry.contentOffset.y + geometry.contentInsets.top, BlurredArtworkBackdrop.height)
+            } action: { _, offset in
+                scrolled = offset
+            }
+            .background(alignment: .top) {
+                // Nothing to blur until the page has loaded.
+                if verticalSizeClass != .compact, url != nil {
+                    BlurredArtworkBackdrop(url: url)
+                        .offset(y: -scrolled)
                         // Under the notch side too, with no black bars.
                         .ignoresSafeArea(edges: .horizontal)
                 }

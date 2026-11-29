@@ -48,9 +48,7 @@ enum MusicLinkOpener {
     static func openShowingProblem(url: URL?) {
         Task {
             guard let problem = await open(url: url) else { return }
-            let alert = UIAlertController(title: "Couldn't open this link", message: problem.message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "OK", style: .cancel))
-            topViewController()?.present(alert, animated: true)
+            showAlert(title: "Couldn't open this link", message: problem.message)
         }
     }
 

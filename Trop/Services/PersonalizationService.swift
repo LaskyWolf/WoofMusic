@@ -210,6 +210,7 @@ actor PersonalizationService {
     }
 
     private func fetchSongMetadata(videoId: String) async throws -> SongMetadata? {
+        guard !LocalSong.isLocal(videoId) else { return nil }
         let json: [String: Any]
         do {
             json = try await innerTube.player(videoId: videoId)
@@ -244,6 +245,7 @@ actor PersonalizationService {
         options: RadioOptions,
         includeAutomix: Bool = true
     ) async throws -> (songs: [SongItem], currentIndex: Int) {
+        guard !LocalSong.isLocal(videoId) else { throw LocalSong.NotOnYouTube() }
         let playlistId = "RDAMVM\(videoId)"
         let json = try await innerTube.next(videoId: videoId, playlistId: playlistId)
         let panel = try extractPlaylistPanel(from: json)

@@ -33,7 +33,8 @@ enum PlaylistReattach {
         let remote = PlaylistDetailViewModel.parsePlaylistDetail(firstPage: firstPage, rows: rows, playlistId: id)
             .songs.map(\.videoId)
         let setVideoIds = PlaylistDetailViewModel.setVideoIds(rows)
-        let local = try await SyncBridge.store.likedPlaylistSongIdsOrdered(playlistId: id)
+        // YouTube Music can't hold songs added from Files: they leave the playlist when it syncs.
+        let local = try await SyncBridge.store.likedPlaylistSongIdsOrdered(playlistId: id).filter { !LocalSong.isLocal($0) }
         let base = UserDefaults.standard.stringArray(forKey: baseKey(id)).map { Set($0) }
         let plan = mergePlan(base: base, local: local, remote: Set(remote))
 

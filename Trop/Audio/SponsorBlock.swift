@@ -27,7 +27,7 @@ final class SponsorBlock {
     /// Called by NowPlaying's timer after it updates the position.
     func tick() {
         let np = NowPlaying.shared
-        guard SettingsStore.shared.skipNonMusic, let id = np.videoId else { return }
+        guard SettingsStore.shared.skipNonMusic, let id = np.videoId, !LocalSong.isLocal(id) else { return }
         if id != videoId {
             videoId = id
             segments = []

@@ -540,7 +540,15 @@ final class ListenTogether {
     private func hostTick() {
         let np = NowPlaying.shared
         guard let videoId = np.videoId, let song = np.currentSong, song.videoId == videoId else { return }
-        let upcoming = np.upcomingSongs(prefixLimit: Self.maxQueue)
+        if LocalSong.isLocal(videoId) {
+            // The others don't have this file, so the room waits for the next song.
+            if sentPlaying, let sentTrackId {
+                sendTransport(.pause, trackId: sentTrackId, position: lastPosition?.seconds ?? 0)
+            }
+            sentPlaying = false
+            return
+        }
+        let upcoming = np.upcomingSongs(prefixLimit: Self.maxQueue).filter { !LocalSong.isLocal($0.videoId) }
         let queueIds = upcoming.map(\.videoId)
 
         if videoId != sentTrackId {

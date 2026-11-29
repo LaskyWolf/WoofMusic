@@ -12,8 +12,8 @@ import SwiftUI
 final class SongSelection {
     var isActive = false
     var selected: Set<String> = []
-    /// Row frames in the "songList" space, read only while dragging down the checkbox column.
-    @ObservationIgnored var rowFrames: [Int: CGRect] = [:]
+    /// Each visible row's song and place on screen, read only while dragging down the checkboxes.
+    @ObservationIgnored fileprivate var rowFrames: [String: (videoId: String, frame: CGRect)] = [:]
     /// While dragging: true selects the rows passed, false deselects them.
     @ObservationIgnored private var dragSelects: Bool?
 
@@ -47,10 +47,8 @@ final class SongSelection {
         selected = allSelected(in: songs) ? [] : Set(songs.map(\.videoId))
     }
 
-    func drag(atY y: CGFloat, in songs: [SongItem]) {
-        guard let index = rowFrames.first(where: { $0.value.minY <= y && y < $0.value.maxY })?.key,
-              songs.indices.contains(index) else { return }
-        let id = songs[index].videoId
+    func drag(atY y: CGFloat) {
+        guard let id = rowFrames.values.first(where: { $0.frame.minY <= y && y < $0.frame.maxY })?.videoId else { return }
         let selects = dragSelects ?? !selected.contains(id)
         dragSelects = selects
         if selects { selected.insert(id) } else { selected.remove(id) }
@@ -60,28 +58,25 @@ final class SongSelection {
 }
 
 extension View {
-    /// Song list container: names the coordinate space and, while selecting,
-    /// lets a drag down the right edge select or deselect every row it crosses.
-    func songSelectionColumn(_ selection: SongSelection, songs: [SongItem]) -> some View {
-        coordinateSpace(name: "songList")
-            .overlay(alignment: .trailing) {
-                if selection.isActive {
-                    Color.clear
-                        .frame(width: 56)
-                        .contentShape(Rectangle())
-                        .gesture(
-                            DragGesture(minimumDistance: 0, coordinateSpace: .named("songList"))
-                                .onChanged { selection.drag(atY: $0.location.y, in: songs) }
-                                .onEnded { _ in selection.endDrag() }
-                        )
-                }
+    /// Goes on each song row. While selecting, a drag down the right edge
+    /// selects or deselects every row it crosses.
+    func songSelectionEdge(_ selection: SongSelection, row: SongListRow) -> some View {
+        overlay(alignment: .trailing) {
+            if selection.isActive {
+                Color.clear
+                    .frame(width: 56)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                            .onChanged { selection.drag(atY: $0.location.y) }
+                            .onEnded { _ in selection.endDrag() }
+                    )
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                        selection.rowFrames[row.id] = (row.song.videoId, $0)
+                    }
+                    // A row scrolled away would keep its old place.
+                    .onDisappear { selection.rowFrames[row.id] = nil }
             }
-    }
-
-    /// Records a row's frame for the drag selection.
-    func trackRowFrame(_ selection: SongSelection, index: Int) -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .named("songList")) } action: {
-            selection.rowFrames[index] = $0
         }
     }
 }

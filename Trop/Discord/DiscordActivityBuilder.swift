@@ -64,6 +64,11 @@ enum DiscordActivityBuilder {
             renderedBtn2Url = DiscordDefaults.button2Url
         }
 
+        // A song added from Files has no page to open.
+        func opens(_ url: String?) -> Bool { !LocalSong.isLocal(song.videoId) || url?.contains(song.videoId) != true }
+        let showsButton1 = opens(renderedBtn1Url)
+        let showsButton2 = opens(renderedBtn2Url)
+
         let renderedName: String?
         if advancedMode, let name = activityName, !name.isEmpty {
             renderedName = DiscordTemplateRenderer.render(
@@ -83,10 +88,10 @@ enum DiscordActivityBuilder {
             largeText: albumName,
             smallImage: artistThumbnail,
             smallText: artistName,
-            button1Label: renderedBtn1Label,
-            button1Url: renderedBtn1Url,
-            button2Label: renderedBtn2Label,
-            button2Url: renderedBtn2Url
+            button1Label: showsButton1 ? renderedBtn1Label : nil,
+            button1Url: showsButton1 ? renderedBtn1Url : nil,
+            button2Label: showsButton2 ? renderedBtn2Label : nil,
+            button2Url: showsButton2 ? renderedBtn2Url : nil
         )
     }
 }

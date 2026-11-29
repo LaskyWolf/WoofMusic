@@ -50,16 +50,30 @@ struct RetryStateView: View {
 /// shared by the detail screens.
 /// `noun` derives the error copy ("Couldn't load album", "No album data",
 /// "Could not parse album details").
+/// With `isList` the content goes in a `List`, so its rows can be dragged.
 struct DetailStateContainer<Data, Content: View>: View {
     var isLoading: Bool
     var error: Error?
     var data: Data?
     var noun: String
     var emptyIcon: String
+    var isList = false
     var retry: () async -> Void
     @ViewBuilder var content: (Data) -> Content
 
     var body: some View {
+        if isList, !isLoading, error == nil, let data {
+            List { content(data) }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .environment(\.defaultMinListRowHeight, 1)
+                .miniPlayerTracksScroll()
+        } else {
+            scrollingPage
+        }
+    }
+
+    private var scrollingPage: some View {
         ScrollView {
             if isLoading {
                 LoadingStateView("Loading…")

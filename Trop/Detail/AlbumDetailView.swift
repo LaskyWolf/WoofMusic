@@ -382,9 +382,9 @@ struct AlbumDetailView: View {
     @ViewBuilder
     private func songList(for album: AlbumDetailInfo) -> some View {
         // Lazy, like the playlist list: a plain VStack builds every row at once.
-        // Kept as its own stack so songSelectionColumn wraps only the rows.
         LazyVStack(spacing: 0) {
-            ForEach(Array(album.songs.enumerated()), id: \.offset) { index, song in
+            ForEach(SongListRow.rows(album.songs)) { row in
+                let song = row.song
                 SongRowView(
                     song: song,
                     artSize: DesignTokens.artSmall, artRadius: DesignTokens.cardRadius,
@@ -394,10 +394,9 @@ struct AlbumDetailView: View {
                     isSelected: selection.selected.contains(song.videoId),
                     onSelect: { selection.begin(with: song) }
                 )
-                .trackRowFrame(selection, index: index)
+                .songSelectionEdge(selection, row: row)
             }
         }
-        .songSelectionColumn(selection, songs: album.songs)
     }
 
     // MARK: - Actions

@@ -134,6 +134,11 @@ private struct ProfileRoot: View {
                 _ = DatabaseService.shared
                 libraryFailedToOpen = DatabaseService.usesTemporaryStorage
             }
+            .onChange(of: Connectivity.shared.isOffline) { _, isOffline in
+                // Explore's main page has nothing to show offline, and Home has the saved songs.
+                let router = AppRouter.shared
+                if isOffline, router.selectedTabIndex == 2, router.explorePath.isEmpty { router.selectedTabIndex = 0 }
+            }
             .alert("Your library couldn't open", isPresented: $libraryFailedToOpen) {
                 Button("OK", role: .cancel) {}
             } message: {

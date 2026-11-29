@@ -44,11 +44,12 @@ final class Connectivity {
 }
 
 extension SongItem {
-    /// Offline, only downloaded songs play.
+    /// Offline, only downloaded songs play. A song from Files plays only while it's in Downloads.
     @MainActor var isPlayable: Bool {
         guard isAvailable else { return false }
+        guard Connectivity.shared.isOffline || LocalSong.isLocal(videoId) else { return true }
         let downloads = DownloadManager.shared
         // Until the downloads are known, any song could be one of them.
-        return !Connectivity.shared.isOffline || !downloads.isLoaded || downloads.downloadedIds.contains(videoId)
+        return !downloads.isLoaded || downloads.downloadedIds.contains(videoId)
     }
 }

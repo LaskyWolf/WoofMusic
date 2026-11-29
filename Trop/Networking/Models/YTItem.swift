@@ -288,6 +288,8 @@ struct SongItem: Codable, Hashable {
     /// True when YouTube Music greys the row out. Optional so previously
     /// persisted queues keep decoding.
     var isUnavailable: Bool?
+    /// The id of this row in its playlist, for moving or removing it. A song listed twice has two.
+    var setVideoId: String?
 
     /// True for music-video results (subtitle starts with "Video").
     var isMusicVideo: Bool { isVideo == true }

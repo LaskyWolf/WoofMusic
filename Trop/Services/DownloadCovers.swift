@@ -65,19 +65,21 @@ final class DownloadCovers {
             if ids != current { ids = current }
 
             for song in songs where !ids.contains(song.id) && !withoutCover.contains(song.id) {
-                var image = await Self.embeddedImage(in: downloads.appending(path: song.file))
+                let file = downloads.appending(path: song.file)
+                var image = await Self.embeddedImage(in: file)
+                if image == nil, LocalSong.isLocal(song.id) { image = await SongFiles.picture(in: file) }
                 if image == nil { image = await Self.remoteImage(for: song.id, thumbnailUrl: song.thumbnailUrl) }
                 guard !Task.isCancelled else { return }
                 guard let image else {
                     if !Connectivity.shared.isOffline { withoutCover.insert(song.id) }
                     continue
                 }
-                let file = Self.file(song.id, in: covers)
-                let isSaved = await Task.detached(priority: .utility) { Self.save(image, to: file) }.value
+                let cover = Self.file(song.id, in: covers)
+                let isSaved = await Task.detached(priority: .utility) { Self.save(image, to: cover) }.value
                 guard !Task.isCancelled else { return }
                 // Deleted while its cover was loading.
                 guard DownloadManager.shared.downloadedIds.contains(song.id) else {
-                    try? FileManager.default.removeItem(at: file)
+                    try? FileManager.default.removeItem(at: cover)
                     continue
                 }
                 if isSaved { ids.insert(song.id) }
@@ -146,4 +148,8 @@ enum LocalSong {
     static let prefix = "local-"
 
     nonisolated static func isLocal(_ videoId: String) -> Bool { videoId.hasPrefix(prefix) }
+
+    struct NotOnYouTube: LocalizedError {
+        var errorDescription: String? { "This song was added from Files, so it isn't on YouTube Music." }
+    }
 }

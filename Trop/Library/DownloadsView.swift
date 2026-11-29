@@ -32,6 +32,16 @@ struct DownloadsView: View {
         }
         .background(Color(.systemGroupedBackground))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                if SongFiles.shared.isAdding {
+                    ProgressView()
+                        .accessibilityLabel("Adding songs")
+                } else {
+                    AddSongFilesButton()
+                }
+            }
+        }
         .refreshable { await downloadManager.reload() }
         .task {
             if !downloadManager.isLoaded {
@@ -44,8 +54,10 @@ struct DownloadsView: View {
         ContentUnavailableView {
             Label("No Downloads Yet", systemImage: "arrow.down.to.line")
         } description: {
-            Text("Save songs for offline listening from the player menu, or enable auto-download when you like a track.")
+            Text("Save songs for offline listening from the player menu, or enable auto-download when you like a track. You can also add songs from Files.")
         } actions: {
+            AddSongFilesButton()
+                .buttonStyle(.bordered)
             NavigationLink {
                 DownloadSettingsView()
             } label: {

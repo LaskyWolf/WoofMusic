@@ -27,8 +27,8 @@ struct ListenBrainzListen: Encodable {
         struct AdditionalInfo: Encodable {
             let mediaPlayer: String
             let submissionClient: String
-            let musicService: String
-            let originUrl: String
+            let musicService: String?
+            let originUrl: String?
             let durationMs: Int
         }
 

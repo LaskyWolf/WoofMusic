@@ -18,13 +18,25 @@ struct TabHeaderView: View {
     var onAdd: (() -> Void)?
     /// Shows the Incognito button when set (Search).
     var incognito: Binding<Bool>?
+    /// Shows the sleeping pup instead of the title (Home).
+    var isOffline = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let activity = ActivityStore.shared
 
     var body: some View {
         HStack(alignment: .center) {
-            Text(title)
-                .font(.largeTitle)
-                .fontWeight(.bold)
+            ZStack(alignment: .leading) {
+                if isOffline {
+                    OfflineTitle()
+                        .transition(offlineTransition)
+                } else {
+                    Text(title)
+                        .font(.largeTitle)
+                        .fontWeight(.bold)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.smooth(duration: 0.35), value: isOffline)
             Spacer()
             // 36 pt icons with 12 pt between them, so they don't crowd. Each takes taps on 44 pt.
             HStack(spacing: 12) {
@@ -88,6 +100,10 @@ struct TabHeaderView: View {
         }
         .padding(.horizontal, DesignTokens.screenHPadding)
         .padding(.vertical, 8)
+    }
+
+    private var offlineTransition: AnyTransition {
+        reduceMotion ? .opacity : .scale(scale: 0.7, anchor: .leading).combined(with: .opacity)
     }
 
     @ViewBuilder

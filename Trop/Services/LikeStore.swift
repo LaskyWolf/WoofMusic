@@ -37,7 +37,15 @@ class LikeStore: ObservableObject {
         liked = updated
 
         do {
-            if target {
+            if LocalSong.isLocal(videoId) {
+                // YouTube doesn't know this song, so its like stays on the phone.
+                try await DatabaseService.shared.write { db in
+                    try db.execute(
+                        sql: "UPDATE song SET liked = ?, modify_date = ? WHERE id = ?", arguments: [target, Date(), videoId]
+                    )
+                }
+                NotificationCenter.default.post(name: .libraryDidChange, object: nil)
+            } else if target {
                 try await SyncBridge.mutations.likeSong(videoId: videoId)
                 // The download must not hold up the like (the widget heart waits on toggle).
                 if SettingsStore.shared.autoDownloadOnLike {

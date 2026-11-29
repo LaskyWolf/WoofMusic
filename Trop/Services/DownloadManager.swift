@@ -300,10 +300,11 @@ final class DownloadManager: ObservableObject {
         var found: [String: URL] = [:]
         var dates: [String: Date] = [:]
 
-        for url in urls where url.pathExtension.lowercased() == "m4a" {
+        for url in urls {
             let values = try? url.resourceValues(forKeys: Set(keys))
             guard (values?.fileSize ?? 0) >= Self.minimumAudioBytes else { continue }
-            guard let videoId = Self.videoId(from: url.lastPathComponent) else { continue }
+            guard let videoId = Self.videoId(from: url.lastPathComponent),
+                  url.pathExtension.lowercased() == "m4a" || LocalSong.isLocal(videoId) else { continue }
             let modified = values?.contentModificationDate ?? .distantPast
             if let existingDate = dates[videoId], existingDate >= modified { continue }
             found[videoId] = url
@@ -342,7 +343,7 @@ extension DownloadManager {
     /// A whole page's songs: all of them count in the same run, and the
     /// download slots decide how many run at once.
     func download(songs: [SongItem]) {
-        let songs = songs.filter(\.isAvailable)
+        let songs = songs.filter { $0.isAvailable && !LocalSong.isLocal($0.videoId) }
         joinBatch(songs.map(\.videoId))
         for song in songs {
             Task { await download(song: song) }
@@ -406,7 +407,7 @@ extension DownloadManager {
     }
 
     func download(song: SongItem) async {
-        guard song.isAvailable else { return }
+        guard song.isAvailable, !LocalSong.isLocal(song.videoId) else { return }
         let videoId = song.videoId
         if case .downloading = downloads[videoId] {
             Log.downloadManager.debug("Download already in progress for \(videoId)")
@@ -585,6 +586,47 @@ extension DownloadManager {
             }
             Log.downloadManager.error("Failed download \(videoId): \(reason)")
         }
+    }
+
+    /// Moves an audio file into Downloads as a song of its own.
+    func add(_ file: URL, details: SongFiles.Details) async throws {
+        ensureDirectories()
+        let id = LocalSong.prefix + UUID().uuidString
+        let stem = Self.sanitizeFileName([details.artist, details.title].filter { !$0.isEmpty }.joined(separator: " - "))
+        let destination = downloadsDir.appendingPathComponent("\(stem) [\(id)].\(file.pathExtension.lowercased())")
+        // Saved first, so playlists, likes and history know its details from the start.
+        let song = SongEntity(
+            id: id, title: details.title, artistName: details.artist.isEmpty ? nil : details.artist,
+            albumName: details.album, duration: details.duration, thumbnailUrl: nil,
+            liked: false, totalPlayTime: 0, inLibrary: nil, libraryAddToken: "", libraryRemoveToken: "",
+            isEpisode: false, isUploaded: false, isVideo: false, createDate: Date(), modifyDate: Date()
+        )
+        try fileManager.moveItem(at: file, to: destination)
+        do {
+            try await DatabaseService.shared.insertOrReplace(song)
+        } catch {
+            try? fileManager.removeItem(at: destination)
+            throw error
+        }
+        await register(DownloadedTrackEntity(
+            id: id, title: details.title, artist: details.artist, duration: details.duration,
+            thumbnailUrl: nil, localPath: storedPath(for: destination), downloadedAt: Date()
+        ))
+    }
+
+    /// A deleted song from Files can't be downloaded again, so playlists, likes and
+    /// My Top 100 drop it. `ids` is a SQL LIKE pattern.
+    private func forgetLocalSongs(_ ids: String) async {
+        do {
+            try await DatabaseService.shared.write { db in
+                try db.execute(sql: "DELETE FROM playlist_song_map WHERE song_id LIKE ?", arguments: [ids])
+                try db.execute(sql: "UPDATE song SET liked = 0, total_play_time = 0 WHERE id LIKE ?", arguments: [ids])
+            }
+        } catch {
+            Log.downloadManager.error("Couldn't remove deleted songs from playlists: \(error)")
+        }
+        await LikeStore.shared.refresh()
+        NotificationCenter.default.post(name: .libraryDidChange, object: nil)
     }
 
     private func adoptExistingFile(at url: URL, song: SongItem) async {
@@ -834,6 +876,7 @@ extension DownloadManager {
         }.value
 
         apply(tracksById)
+        if LocalSong.isLocal(videoId) { await forgetLocalSongs(videoId) }
     }
 
     func deleteAll() async {
@@ -855,6 +898,7 @@ extension DownloadManager {
         lastReportedProgress.removeAll()
         apply([:])
         DownloadCovers.shared.removeAll()
+        await forgetLocalSongs(LocalSong.prefix + "%")
     }
 
     // MARK: - Local URL Resolution

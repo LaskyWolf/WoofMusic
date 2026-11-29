@@ -142,7 +142,7 @@ actor PlaybackStateService {
                     artistName: queueSong.flatMap { $0.artists.first?.name ?? $0.artistNamesDisplay },
                     albumName: queueSong?.album,
                     duration: queueSong?.duration ?? 0,
-                    thumbnailUrl: queueSong?.thumbnailUrl ?? ArtworkURLs.fallback(for: videoId),
+                    thumbnailUrl: queueSong?.thumbnailUrl ?? (LocalSong.isLocal(videoId) ? nil : ArtworkURLs.fallback(for: videoId)),
                     liked: false,
                     totalPlayTime: 0,
                     inLibrary: nil,
@@ -188,6 +188,7 @@ actor PlaybackStateService {
             try await db.incrementPlayCount(songId: videoId, year: calendar.component(.year, from: now), month: calendar.component(.month, from: now))
             Log.playbackState.debug("Play count incremented")
 
+            guard !LocalSong.isLocal(videoId) else { return }
             let report = YouTubeHistoryReport(videoId: videoId)
             // The next song may already be tracking: its reports are not this song's.
             if currentVideoId == videoId { youTubeReport = report }

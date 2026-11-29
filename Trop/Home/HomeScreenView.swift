@@ -14,6 +14,7 @@ struct HomeScreenView: View {
     /// Shared by this tab's covers and the pages they open, for the zoom transition.
     @Namespace private var coverZoom
     private let account = AccountState.shared
+    private var isOffline: Bool { Connectivity.shared.isOffline }
 
     @State private var pendingRoute: DetailRoute?
     @State private var speedDialEntries: [SpeedDialEntry] = []
@@ -23,12 +24,14 @@ struct HomeScreenView: View {
         NavigationStack(path: $router.homePath) {
             VStack(spacing: 0) {
                 Group {
-                    if viewModel.isLoading {
+                    if isOffline {
+                        OfflineHome()
+                            .transition(.opacity)
+                    } else if viewModel.isLoading {
                         ShimmerLoadingView()
                             .frame(maxHeight: .infinity, alignment: .top)
                             .transition(.opacity)
                     } else if let error = viewModel.error, viewModel.homeSections.isEmpty {
-                        // Offline, the sections built from the library still show.
                         errorView(error)
                     } else {
                         homescreenContent
@@ -36,11 +39,15 @@ struct HomeScreenView: View {
                     }
                 }
                 .animation(.smooth(duration: 0.35), value: viewModel.isLoading)
+                .animation(.smooth(duration: 0.35), value: isOffline)
             }
             .frame(maxHeight: .infinity, alignment: .top)
             .tabHeader {
-                TabHeaderView(title: "Home", path: $router.homePath)
-                if viewModel.isLoading {
+                TabHeaderView(title: "Home", path: $router.homePath, isOffline: isOffline)
+                if isOffline {
+                    // The chips filter the online feed.
+                    EmptyView()
+                } else if viewModel.isLoading {
                     // The chips come with the page: placeholders keep their place.
                     ShimmerChips()
                 } else if let chips = viewModel.homePage?.chips, !chips.isEmpty {
@@ -65,6 +72,14 @@ struct HomeScreenView: View {
                     viewModel.handleLogin(sapisid: account.loginModel.sapisid)
                 } else {
                     viewModel.handleLogout()
+                }
+            }
+            .onChange(of: isOffline) { _, isOffline in
+                // A feed that loaded before the connection dropped is still good.
+                guard !isOffline, viewModel.homePage == nil else { return }
+                Task {
+                    if !viewModel.isLoggedIn { await viewModel.restoreSession() }
+                    await viewModel.refresh()
                 }
             }
             .task {

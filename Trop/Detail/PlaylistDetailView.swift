@@ -26,6 +26,15 @@ final class PlaylistDetailViewModel {
     @ObservationIgnored private var autoLoadGeneration = 0
     /// Shared-playlist header from the last visit, shown until the network load lands.
     let cachedHeader: PlaylistHeaderSnapshot?
+    /// Saved only on this iPhone.
+    private(set) var isLocal = false
+    /// Why the last change to the songs failed.
+    var editError: String?
+    /// True from a move that failed until the page shows the saved order again.
+    private(set) var isRestoringOrder = false
+    /// Moves are saved one at a time and in order, because each one names the row next to it.
+    @ObservationIgnored private var lastMove: Task<Void, Never>?
+    @ObservationIgnored private var moveCount = 0
 
     init(playlistId: String) {
         self.playlistId = playlistId
@@ -52,15 +61,26 @@ final class PlaylistDetailViewModel {
             await loadAutoPlaylist(route: route)
             return
         }
+        // A song moved during the request would jump back, so then it loads again.
+        var moves: Int
+        repeat {
+            await lastMove?.value
+            moves = moveCount
+            await fetch()
+        } while moves != moveCount
+    }
 
+    private func fetch() async {
+        let moves = moveCount
         // Reloads keep the current page on screen instead of a spinner.
         if playlist == nil { isLoading = true }
         error = nil
 
         let saved = try? await DatabaseService.shared.fetchOne(PlaylistEntity.self, key: playlistId)
         // Check if this is a local-only playlist
-        if let saved, saved.browseId == nil {
-            await loadLocalPlaylist(entity: saved)
+        isLocal = saved != nil && saved?.browseId == nil
+        if let saved, isLocal {
+            await loadLocalPlaylist(entity: saved, moves: moves)
             return
         }
 
@@ -73,6 +93,7 @@ final class PlaylistDetailViewModel {
         do {
             let browseId = playlistId.hasPrefix("VL") ? playlistId : "VL\(playlistId)"
             let (firstPage, rows) = try await SyncBridge.playlistDetail.fetchPlaylistRows(playlistId: playlistId)
+            guard moves == moveCount else { return }
             var parsed = Self.parsePlaylistDetail(firstPage: firstPage, rows: rows, playlistId: playlistId)
             // Keep the saved cover when the header has none, so the art doesn't switch to a mosaic.
             if parsed.thumbnailUrl == nil { parsed.thumbnailUrl = playlist?.thumbnailUrl ?? saved?.thumbnailUrl }
@@ -89,6 +110,47 @@ final class PlaylistDetailViewModel {
             // A saved copy stays on screen when the refresh fails.
             if playlist == nil { self.error = error }
             isLoading = false
+        }
+    }
+
+    /// A synced playlist needs the row ids from YouTube, which the saved copy doesn't have.
+    func canMove(_ song: SongItem) -> Bool {
+        !isRestoringOrder && (isLocal || (song.setVideoId != nil && !Connectivity.shared.isOffline))
+    }
+
+    /// Moves a song on the page, then saves the new order.
+    func moveSong(from source: IndexSet, to destination: Int) {
+        guard !isRestoringOrder, let landing = PlaylistReorder.landing(from: source, to: destination),
+              let before = playlist?.songs, before.indices.contains(landing) else { return }
+        var songs = before
+        songs.move(fromOffsets: source, toOffset: destination)
+        let action = isLocal ? nil : PlaylistReorder.action(for: landing, in: songs.map(\.setVideoId))
+        guard isLocal || action != nil else { return }
+        playlist?.songs = songs
+
+        moveCount += 1
+        let move = moveCount
+        let order = songs.map(\.videoId)
+        let previous = lastMove
+        lastMove = Task {
+            await previous?.value
+            // A move made after one that failed started from an order that was never saved, so it's dropped.
+            if !isRestoringOrder {
+                do {
+                    if let action { try await PlaylistSongEdits.edit(playlistId, [action]) }
+                    try await SyncBridge.store.savePlaylistOrder(order, playlistId: playlistId)
+                } catch {
+                    Log.playlistDetail.error("Failed to move a song in \(self.playlistId): \(error)")
+                    editError = error.localizedDescription
+                    // The last order that was saved. The page loads again below, if there's a connection.
+                    playlist?.songs = before
+                    isRestoringOrder = true
+                }
+            }
+            if isRestoringOrder, move == moveCount {
+                await fetch()
+                isRestoringOrder = false
+            }
         }
     }
 
@@ -145,9 +207,11 @@ final class PlaylistDetailViewModel {
         await DownloadedCollections.shared.refresh()
     }
 
-    private func loadLocalPlaylist(entity: PlaylistEntity) async {
+    private func loadLocalPlaylist(entity: PlaylistEntity, moves: Int) async {
         do {
-            playlist = try await localInfo(entity: entity)
+            let info = try await localInfo(entity: entity)
+            guard moves == moveCount else { return }
+            playlist = info
             isLoading = false
         } catch {
             if error.isCancellation { return }
@@ -404,6 +468,7 @@ extension PlaylistDetailViewModel {
             if let renderer = itemDict["musicResponsiveListItemRenderer"] as? [String: Any],
                var song = SongItem.from(renderer) {
                 song.addedBy = PlaylistContributor.from(renderer, ownerAvatarUrl: ownerAvatarUrl)
+                song.setVideoId = (renderer["playlistItemData"] as? [String: Any])?["playlistSetVideoId"] as? String
                 songs.append(song)
             }
         }
@@ -443,7 +508,6 @@ struct PlaylistDetailView: View {
     @State private var playlistEntity: PlaylistEntity?
     @State private var showAddSongs = false
     @State private var deleteError: String?
-    @State private var editError: String?
     @State private var selection = SongSelection()
 
     @Environment(\.dismiss) private var dismiss
@@ -472,7 +536,7 @@ struct PlaylistDetailView: View {
         return viewModel.playlist?.authorName == AccountState.shared.accountName
     }
 
-    /// Owners and collaborators can add and remove songs; only owners delete the playlist.
+    /// Owners and collaborators can add, remove and move songs; only owners delete the playlist.
     var canEditSongs: Bool {
         isEditable || (viewModel.isCollaborative && viewModel.autoRoute == nil)
     }
@@ -484,11 +548,13 @@ struct PlaylistDetailView: View {
             data: viewModel.playlist,
             noun: "playlist",
             emptyIcon: "music.note.list",
+            isList: true,
             retry: { await viewModel.load() }
         ) { playlist in
             playlistContent(for: playlist)
         }
-        .detailSideHeader(url: viewModel.playlist.map { $0.thumbnailUrl ?? $0.songs.first?.thumbnailUrl } ?? nil) {
+        .scrollingBackdrop(url: coverUrl)
+        .detailSideHeader(url: coverUrl) {
             if let playlist = viewModel.playlist, !viewModel.isLoading { header(for: playlist) }
         }
         .detailBarTitle(
@@ -517,19 +583,25 @@ struct PlaylistDetailView: View {
         } message: {
             Text(deleteError ?? "")
         }
-        .alert("Couldn't remove song", isPresented: Binding(
-            get: { editError != nil },
-            set: { if !$0 { editError = nil } }
+        .alert("Couldn't change playlist", isPresented: Binding(
+            get: { viewModel.editError != nil },
+            set: { if !$0 { viewModel.editError = nil } }
         )) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text(editError ?? "")
+            Text(viewModel.editError ?? "")
         }
     }
 
     // MARK: - Multi-select
 
     private var songs: [SongItem] { viewModel.playlist?.songs ?? [] }
+
+    private var coverUrl: String? {
+        viewModel.playlist?.thumbnailUrl ?? songs.first.flatMap {
+            DownloadCovers.shared.address(for: $0.videoId, url: $0.thumbnailUrl)
+        }
+    }
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
@@ -568,21 +640,23 @@ struct PlaylistDetailView: View {
 
     @ViewBuilder
     private func playlistContent(for playlist: PlaylistDetailInfo) -> some View {
-        LazyVStack(spacing: 0) {
-            if verticalSizeClass != .compact {
-                header(for: playlist)
-                    .padding(.bottom, 8)
-            }
+        if verticalSizeClass != .compact {
+            header(for: playlist)
+                .padding(.bottom, 8)
+                .bareListRow()
+        }
 
-            if viewModel.autoRoute != nil {
-                sortControls
-            }
+        if viewModel.autoRoute != nil {
+            sortControls
+                .bareListRow()
+        }
 
-            if playlist.songs.isEmpty {
-                DetailEmptyLabel(text: "No songs found")
-            } else {
-                songList(for: playlist)
-            }
+        if playlist.songs.isEmpty {
+            DetailEmptyLabel(text: "No songs found")
+                .frame(maxWidth: .infinity)
+                .bareListRow()
+        } else {
+            songList(for: playlist)
         }
     }
 
@@ -621,7 +695,8 @@ struct PlaylistDetailView: View {
                     .padding(.horizontal, DesignTokens.screenHPadding + 4)
             }
         }
-        .detailHeaderBackdrop(url: playlist.thumbnailUrl ?? playlist.songs.first?.thumbnailUrl)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity)
     }
 
     /// Playlist art, else a mosaic or the first song's art, else a gradient.
@@ -684,12 +759,11 @@ struct PlaylistDetailView: View {
         .padding(.bottom, 8)
     }
 
-    @ViewBuilder
     private func songList(for playlist: PlaylistDetailInfo) -> some View {
-        // Lazy: a plain VStack builds every row at once, and each row without a
-        // duration starts a network request.
-        LazyVStack(spacing: 0) {
-            ForEach(Array(playlist.songs.enumerated()), id: \.offset) { index, song in
+        let rows = SongListRow.rows(playlist.songs)
+        return ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+            let song = row.song
+            HStack(spacing: 0) {
                 SongRowView(
                     song: song,
                     artSize: DesignTokens.artSmall, artRadius: DesignTokens.cardRadius,
@@ -700,10 +774,23 @@ struct PlaylistDetailView: View {
                     onSelect: { selection.begin(with: song) },
                     onRemove: canEditSongs ? { Task { await removeSongs([song]) } } : nil
                 )
-                .trackRowFrame(selection, index: index)
+                if canMove(song) {
+                    ReorderGrip(title: song.title) {
+                        viewModel.moveSong(from: [index], to: max(index - 1, 0))
+                    } onMoveDown: {
+                        viewModel.moveSong(from: [index], to: min(index + 2, rows.count))
+                    }
+                }
             }
+            .songSelectionEdge(selection, row: row)
+            .bareListRow()
+            .moveDisabled(!canMove(song))
         }
-        .songSelectionColumn(selection, songs: playlist.songs)
+        .onMove(perform: canEditSongs && !selection.isActive ? { viewModel.moveSong(from: $0, to: $1) } : nil)
+    }
+
+    private func canMove(_ song: SongItem) -> Bool {
+        canEditSongs && !selection.isActive && viewModel.canMove(song)
     }
 
     private func removeSongs(_ songs: [SongItem]) async {
@@ -713,12 +800,13 @@ struct PlaylistDetailView: View {
                 sql: "SELECT * FROM playlist_song_map WHERE playlist_id = ? AND song_id = ? LIMIT 1",
                 arguments: [playlistId, song.videoId]
             )) ?? []
-            guard let setVideoId = maps.first?.setVideoId else { continue }
+            // A song added to a playlist on this iPhone has no row id, and needs none.
+            guard let setVideoId = song.setVideoId ?? maps.first?.setVideoId ?? (viewModel.isLocal ? "" : nil) else { continue }
             do {
                 try await PlaylistSongEdits.remove(songId: song.videoId, setVideoId: setVideoId, from: playlistId)
             } catch {
                 Log.playlistDetail.error("Failed to remove \(song.videoId) from \(playlistId): \(error)")
-                editError = error.localizedDescription
+                viewModel.editError = error.localizedDescription
             }
         }
         await viewModel.load()

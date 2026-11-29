@@ -70,6 +70,9 @@ actor PlaybackManager {
             )
         }
 
+        // Its file is missing, and YouTube doesn't have the song.
+        guard !LocalSong.isLocal(videoId) else { throw LocalSong.NotOnYouTube() }
+
         if let cached = await StreamCache.shared.get(videoId: videoId) {
             let queueSong = await queueSong(for: videoId)
             if await isStillCurrent(videoId) {
@@ -170,6 +173,7 @@ actor PlaybackManager {
     static let sessionId: String = UUID().uuidString
     /// Resolve a video without playing. Useful for previews / testing.
     func resolve(videoId: String, preferredFormat: Format? = nil, forDownload: Bool = false) async throws -> PlaybackResult {
+        guard !LocalSong.isLocal(videoId) else { throw LocalSong.NotOnYouTube() }
         if !forDownload, let cached = await StreamCache.shared.get(videoId: videoId) {
             return cached
         }

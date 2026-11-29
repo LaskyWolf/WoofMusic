@@ -43,6 +43,9 @@ struct SongActionsMenu<MenuLabel: View>: View {
     @State private var confirmRemoveFromPlaylist = false
     @State private var isResolvingArtist = false
 
+    /// Added from Files: nothing that needs YouTube works for it.
+    private var isLocal: Bool { LocalSong.isLocal(song.videoId) }
+
     var body: some View {
         host {
             // Compact icon row at the top, like Apple Music's song menu.
@@ -66,7 +69,7 @@ struct SongActionsMenu<MenuLabel: View>: View {
                         NowPlaying.shared.enqueueNext(song)
                     }
                     Button("Add to Queue", systemImage: "text.append", action: addToQueue)
-                    if ListenTogether.shared.isGuest {
+                    if ListenTogether.shared.isGuest, !isLocal {
                         Button("Suggest to Room", systemImage: "person.2.wave.2") {
                             ListenTogether.shared.suggest(song)
                         }
@@ -74,7 +77,7 @@ struct SongActionsMenu<MenuLabel: View>: View {
                 }
             }
 
-            if song.isAvailable {
+            if song.isAvailable, !isLocal {
                 DownloadMenuButton(song: song)
             }
 
@@ -88,7 +91,7 @@ struct SongActionsMenu<MenuLabel: View>: View {
 
             // The rarer actions share one item, so the menu fits the screen without scrolling.
             Menu("More", systemImage: "ellipsis.circle") {
-                if song.isAvailable {
+                if song.isAvailable, !isLocal {
                     Button("Start Radio…", systemImage: "dot.radiowaves.left.and.right") { sheet = .radio }
                 }
                 PinMenuButton(song: song, pin: pin)
@@ -114,7 +117,9 @@ struct SongActionsMenu<MenuLabel: View>: View {
                         navigate(.album(browseId: albumId))
                     }
                 }
-                Button("Similar Songs…", systemImage: "sparkles") { sheet = .similar }
+                if !isLocal {
+                    Button("Similar Songs…", systemImage: "sparkles") { sheet = .similar }
+                }
                 Button("Song Details…", systemImage: "info.circle") { sheet = .details }
             }
         }
@@ -942,6 +947,10 @@ struct SongDetailsView: View {
     // MARK: Helpers
 
     private func loadMetadata() async {
+        guard !LocalSong.isLocal(song.videoId) else {
+            viewCountText = "—"
+            return
+        }
         if song.duration <= 0 {
             if let duration = await InnerTubeClient.tropShared.resolveDuration(videoId: song.videoId) {
                 resolvedDuration = duration
