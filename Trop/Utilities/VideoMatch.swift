@@ -6,7 +6,7 @@
 import Foundation
 
 /// Tells whether a music video is the video of a song. When in doubt they stay apart:
-/// joining two different recordings would hide one of them.
+/// with two different recordings joined, Show Video would play the wrong one.
 enum VideoMatch {
     struct Track {
         var title: String

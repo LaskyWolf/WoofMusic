@@ -7,8 +7,9 @@
 
 import Foundation
 
+/// Each title is listed once, so it's the id. The rows stay in place when more results arrive.
 struct SearchSection: Identifiable {
-    let id = UUID()
+    var id: String { title }
     var title: String
     var items: [YTItem]
     /// The top result card's subtitle after its kind word, such as
@@ -21,9 +22,8 @@ enum SearchParser {
     /// Shelves the app can't play or open; their results are dropped.
     private static let unsupportedSections: Set<String> = ["Episodes"]
 
-    private static let topResultTitle = "Top result"
-    /// Videos that aren't the video of a listed song: live versions, covers and the like.
-    static let otherVersionsTitle = "Other Versions"
+    static let topResultTitle = "Top result"
+    static let videosTitle = "Videos"
 
     static func parseSearchResults(from json: [String: Any]) -> [SearchSection] {
         guard let contents = json["contents"] as? [String: Any] else { return [] }
@@ -116,7 +116,7 @@ enum SearchParser {
         let sectionOrder = [
             topResultTitle,
             "Songs",
-            otherVersionsTitle,
+            videosTitle,
             "Albums",
             "Artists",
             "Playlists",
@@ -124,7 +124,7 @@ enum SearchParser {
             "Profiles"
         ]
 
-        let supported = mergingVideos(in: allSections.filter { !unsupportedSections.contains($0.title) })
+        let supported = movingVideos(in: allSections.filter { !unsupportedSections.contains($0.title) })
         let grouped = Dictionary(grouping: supported, by: { $0.title })
 
         let merged = grouped.map { key, value in
@@ -137,30 +137,30 @@ enum SearchParser {
         return merged
     }
 
-    // MARK: - Private
-
-    /// Leaves out each video whose song is also in the results. The other videos go to
-    /// their own section, except the top result, which stays where it is.
-    private static func mergingVideos(in sections: [SearchSection]) -> [SearchSection] {
+    /// Moves the videos to their own section, once each. A video that is the top result
+    /// also stays there, unless its song is in the results.
+    static func movingVideos(in sections: [SearchSection]) -> [SearchSection] {
         let songs = sections.flatMap(\.items).compactMap { item -> VideoMatch.Track? in
             guard case .song(let song) = item, !song.isMusicVideo else { return nil }
             return song.matchTrack
         }
-        var others: [YTItem] = []
-        var merged: [SearchSection] = []
+        var videos: [YTItem] = []
+        var seen = Set<String>()
+        var others: [SearchSection] = []
         for var section in sections {
-            let staysHere = section.title == topResultTitle
+            let topId = section.title == topResultTitle ? section.items.first?.id : nil
             section.items = section.items.filter { item in
                 guard case .song(let video) = item, video.isMusicVideo else { return true }
-                guard !songs.contains(where: { VideoMatch.isSameSong($0, video: video.matchTrack) }) else { return false }
-                if !staysHere { others.append(item) }
-                return staysHere
+                if seen.insert(item.id).inserted { videos.append(item) }
+                return item.id == topId && !songs.contains { VideoMatch.isSameSong($0, video: video.matchTrack) }
             }
-            if !section.items.isEmpty { merged.append(section) }
+            if !section.items.isEmpty { others.append(section) }
         }
-        if !others.isEmpty { merged.append(SearchSection(title: otherVersionsTitle, items: others)) }
-        return merged
+        if !videos.isEmpty { others.append(SearchSection(title: videosTitle, items: videos)) }
+        return others
     }
+
+    // MARK: - Private
 
     private static func groupItemsByType(_ items: [YTItem]) -> [SearchSection] {
         var groups: [String: [YTItem]] = [:]

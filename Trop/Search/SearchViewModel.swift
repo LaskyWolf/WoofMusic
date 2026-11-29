@@ -165,8 +165,8 @@ final class SearchViewModel {
 
     // MARK: - Derived content
 
-    /// Canonical display order: songs first, then albums, artists, playlists, podcasts.
-    static let displayOrder = ["Songs", SearchParser.otherVersionsTitle, "Albums", "Artists", "Playlists", "Podcasts"]
+    /// Canonical display order: songs first, then videos, albums, artists, playlists, podcasts.
+    static let displayOrder = ["Songs", SearchParser.videosTitle, "Albums", "Artists", "Playlists", "Podcasts"]
 
     var availableFilters: [String] {
         var filters = ["Library"]
@@ -176,7 +176,7 @@ final class SearchViewModel {
     }
 
     /// Results ordered for display, with the active sort applied to
-    /// Songs (and Albums for Date Released).
+    /// Songs and Videos (and Albums for Date Released).
     var displaySections: [SearchSection] {
         let ordered = Self.displayOrder.compactMap { title in
             results.first { $0.title == title }
@@ -215,7 +215,7 @@ final class SearchViewModel {
 
     private func sortedItems(_ section: SearchSection) -> [YTItem] {
         switch section.title {
-        case "Songs":
+        case "Songs", SearchParser.videosTitle:
             return sortSongs(section.items)
         case "Albums":
             // Only Date Released applies to albums (parsed release year).
@@ -355,7 +355,11 @@ final class SearchViewModel {
             extractHero()
             let summary = results.map { "\($0.title):\($0.items.count)" }.joined(separator: ", ")
             Log.search.debug("Results for '\(query)': [\(summary)] hero=\(heroArtist?.name ?? "none")")
-            phase = results.isEmpty && heroArtist == nil ? .noResults : .results
+            let hasResults = !results.isEmpty || heroArtist != nil
+            if hasResults { phase = .results }
+            await addVideos(for: query)
+            guard !hasResults, !Task.isCancelled, query == submittedQuery else { return }
+            phase = results.isEmpty ? .noResults : .results
         } catch {
             guard query == submittedQuery else { return }
             if !error.isCancellation {
@@ -363,6 +367,31 @@ final class SearchViewModel {
                 self.error = error
                 phase = .failed
             }
+        }
+    }
+
+    /// The main results have only a few videos. YouTube's Videos filter finds more.
+    private func addVideos(for query: String) async {
+        do {
+            let raw = try await SearchService.shared.search(query: query, params: MusicVideos.videoFilter)
+            guard !Task.isCancelled, query == submittedQuery else { return }
+            let videos = SearchParser.parseSearchResults(from: raw).flatMap(\.items).filter(\.isMusicVideo)
+            let listed = results.first { $0.title == SearchParser.videosTitle }?.items ?? []
+            setItems(listed + videos, of: SearchParser.videosTitle)
+        } catch {
+            if !error.isCancellation { Log.search.notice("Video search failed: \(error)") }
+        }
+    }
+
+    /// Replaces a section's items, or adds the section. A repeated item is listed once.
+    private func setItems(_ items: [YTItem], of title: String) {
+        guard !items.isEmpty else { return }
+        var seen = Set<String>()
+        let items = items.filter { seen.insert($0.id).inserted }
+        if let index = results.firstIndex(where: { $0.title == title }) {
+            results[index].items = items
+        } else {
+            results.append(SearchSection(title: title, items: items))
         }
     }
 
@@ -392,21 +421,9 @@ final class SearchViewModel {
             return item.id == YTItem.artist(artist).id
         }
         if !isArtistSearch {
-            if let artistsIndex = results.firstIndex(where: { $0.title == "Artists" }) {
-                var seen = Set<String>()
-                results[artistsIndex].items = ([.artist(artist)] + results[artistsIndex].items).filter { seen.insert($0.id).inserted }
-            } else {
-                results.append(SearchSection(title: "Artists", items: [.artist(artist)]))
-            }
+            setItems([.artist(artist)] + (results.first { $0.title == "Artists" }?.items ?? []), of: "Artists")
         }
-        if !cardSongs.isEmpty {
-            if let songsIndex = results.firstIndex(where: { $0.title == "Songs" }) {
-                var seen = Set<String>()
-                results[songsIndex].items = (cardSongs + results[songsIndex].items).filter { seen.insert($0.id).inserted }
-            } else {
-                results.append(SearchSection(title: "Songs", items: cardSongs))
-            }
-        }
+        setItems(cardSongs + (results.first { $0.title == "Songs" }?.items ?? []), of: "Songs")
         results.removeAll { $0.items.isEmpty }
     }
 
@@ -437,6 +454,26 @@ final class SearchViewModel {
         assert(SearchService.parseSuggestions(Data(answer.utf8)) == ["cats", "cat videos"])
         assert(SearchService.parseSuggestions(Data("<html>".utf8)).isEmpty)
         ShazamLink.selfCheck()
+        checkMovingVideos()
+    }
+
+    private static func checkMovingVideos() {
+        func song(_ id: String, _ title: String, isVideo: Bool) -> YTItem {
+            .song(SongItem(
+                videoId: id, title: title, artists: [YTArtist(name: "Mira")], duration: 200, isExplicit: false, isVideo: isVideo
+            ))
+        }
+        let track = song("song", "Night Drive", isVideo: false)
+        let video = song("video", "Night Drive (Official Video)", isVideo: true)
+        let live = song("live", "Night Drive (Live)", isVideo: true)
+        func moved(top: YTItem) -> [[String]] {
+            SearchParser.movingVideos(in: [
+                SearchSection(title: SearchParser.topResultTitle, items: [top]),
+                SearchSection(title: "Songs", items: [track, video, live])
+            ]).map { section in section.items.map(\.id) }
+        }
+        assert(moved(top: video) == [["song"], ["video", "live"]])
+        assert(moved(top: live) == [["live"], ["song"], ["live", "video"]])
     }
 
     // MARK: - Field changes

@@ -18,12 +18,17 @@ struct YouTubeGridItemView: View {
     /// Room above the cover for a playlist's stacked edges; a row with a
     /// playlist passes true for every card, so the covers stay aligned.
     var reservesPlaylistLift = false
+    /// For a row of music videos: the card is wide, unless videos are never shown.
+    var showsVideo = false
 
     @State private var durations = DurationResolver()
     static let artworkSize: CGFloat = DesignTokens.artLarge
     /// Fixed so captions of one or two lines keep a carousel's cards aligned.
     static let cardHeight: CGFloat = 220
     static let heartSize: CGFloat = 30
+
+    private var isWide: Bool { showsVideo && !SettingsStore.shared.hideVideos }
+    private var artworkWidth: CGFloat { isWide ? Self.artworkSize * 16 / 9 : Self.artworkSize }
 
     private var videoId: String? {
         switch item {
@@ -106,9 +111,9 @@ struct YouTubeGridItemView: View {
     private var card: some View {
         Button(action: onTap) {
             VStack(alignment: isArtist ? .center : .leading, spacing: 4) {
-                AsyncImageView(url: item.thumbnailUrl, videoId: item.videoId)
-                    .aspectRatio(1, contentMode: .fill)
-                    .frame(width: Self.artworkSize, height: Self.artworkSize)
+                // A download's saved cover is square, so a wide card doesn't use it.
+                AsyncImageView(url: item.thumbnailUrl, videoId: isWide ? nil : item.videoId, cropsVideoPictures: !isWide)
+                    .frame(width: artworkWidth, height: Self.artworkSize)
                     // Artists are round, albums and playlists are rounded squares.
                     .clipShape(isArtist ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 8)))
                     .coverZoomSource(YTItemRouter.detailRoute(for: item))
@@ -142,7 +147,7 @@ struct YouTubeGridItemView: View {
                 .padding(.trailing, isSong ? Self.heartSize + 6 : 0)
                 .anchorPreference(key: TextBlockBounds.self, value: .bounds) { $0 }
             }
-            .frame(width: Self.artworkSize, height: Self.cardHeight + (reservesPlaylistLift ? PlaylistEdgeMetrics.lift : 0), alignment: .top)
+            .frame(width: artworkWidth, height: Self.cardHeight + (reservesPlaylistLift ? PlaylistEdgeMetrics.lift : 0), alignment: .top)
             .greyedOut(songItem?.isPlayable == false)
         }
         .buttonStyle(ZoomPressStyle())
@@ -152,7 +157,7 @@ struct YouTubeGridItemView: View {
             GeometryReader { geo in
                 if case .song(let song) = item, let anchor {
                     RowHeartButton(song: song, size: Self.heartSize)
-                        .position(x: Self.artworkSize - Self.heartSize / 2, y: geo[anchor].midY)
+                        .position(x: artworkWidth - Self.heartSize / 2, y: geo[anchor].midY)
                 }
             }
         }

@@ -13,6 +13,8 @@ struct AsyncImageView: View {
     /// The song this cover belongs to. A downloaded song shows its saved cover.
     var videoId: String?
     var contentMode: ContentMode = .fill
+    /// Off for a wide card, which shows a video's whole picture.
+    var cropsVideoPictures = true
     @Environment(\.displayScale) private var displayScale
     @State private var loadedImage: UIImage?
 
@@ -93,7 +95,7 @@ struct AsyncImageView: View {
         guard contentMode == .fill else { return ImageRequest(url: imageURL) }
         var processors: [any ImageProcessing] = [.resize(size: displaySize, unit: .pixels, contentMode: .aspectFill)]
         // A video's picture becomes a square cover, without its black bars.
-        if imageURL.host() == "i.ytimg.com" {
+        if cropsVideoPictures, imageURL.host() == "i.ytimg.com" {
             processors.insert(ImageProcessors.Anonymous(id: "video-cover") { $0.centerCroppedSquare() }, at: 0)
         }
         return ImageRequest(url: imageURL, processors: processors)

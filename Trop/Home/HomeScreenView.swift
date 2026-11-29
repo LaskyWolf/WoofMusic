@@ -384,6 +384,7 @@ struct HomeScreenView: View {
         let queue = section.items.compactMap { if case .song(let s) = $0 { return s } else { return nil } }
         let hasPodcasts = section.items.contains { if case .podcast = $0 { return true } else { return false } }
         let hasPlaylists = section.items.contains { if case .playlist = $0 { return true } else { return false } }
+        let isVideos = section.items.areAllVideos
         // Podcast tiles glow below the row, so it must not clip them.
         return HorizontalSection(title: section.displayTitle, clipsContent: !hasPodcasts) {
             // Top-aligned, so captions line up when titles wrap to two lines.
@@ -391,7 +392,12 @@ struct HomeScreenView: View {
                 ForEach(section.items.indices, id: \.self) { i in
                     let item = section.items[i]
                     if case .song(let s) = item, !queue.isEmpty {
-                        YouTubeGridItemView(item: item, onTap: { handleSongTap(s, in: queue) }, reservesPlaylistLift: hasPlaylists)
+                        YouTubeGridItemView(
+                            item: item,
+                            onTap: { handleSongTap(s, in: queue) },
+                            reservesPlaylistLift: hasPlaylists,
+                            showsVideo: isVideos
+                        )
                     } else if case .podcast(let podcast) = item {
                         RadioDialTile(podcast: podcast) { handleItemTap(item) }
                     } else {

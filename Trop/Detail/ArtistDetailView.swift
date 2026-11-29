@@ -369,6 +369,10 @@ struct ArtistDetailView: View {
                 albumCarousel(title: "Singles & EPs", albums: artist.singles)
             }
 
+            if !artist.videos.isEmpty {
+                videosSection(videos: artist.videos)
+            }
+
             if !artist.playlists.isEmpty {
                 playlistsSection(playlists: artist.playlists)
             }
@@ -389,7 +393,7 @@ struct ArtistDetailView: View {
             }
 
             if artist.songs.isEmpty && artist.albums.isEmpty && artist.singles.isEmpty
-                && artist.playlists.isEmpty && artist.relatedArtists.isEmpty {
+                && artist.videos.isEmpty && artist.playlists.isEmpty && artist.relatedArtists.isEmpty {
                 DetailEmptyLabel(text: artist.hasMusic ? "No content found" : "Nothing public on this profile yet")
             }
         }
@@ -505,6 +509,19 @@ struct ArtistDetailView: View {
                 }
                 .buttonStyle(ZoomPressStyle())
                 .albumCardMenu(browseId: album.browseId, artists: album.artists)
+            }
+        }
+    }
+
+    private func videosSection(videos: [SongItem]) -> some View {
+        carouselSection(title: "Videos") {
+            ForEach(videos.indices, id: \.self) { i in
+                let video = videos[i]
+                YouTubeGridItemView(
+                    item: .song(video),
+                    onTap: { PlaybackQueue.play(video, in: videos, log: Log.artistDetail, context: "Video playback") },
+                    showsVideo: true
+                )
             }
         }
     }

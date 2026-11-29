@@ -196,6 +196,8 @@ struct SearchResultsView: View {
                         albumCarousel(items: section.items)
                     case "Podcasts":
                         podcastCarousel(items: section.items)
+                    case SearchParser.videosTitle where viewModel.selectedSectionFilter == nil:
+                        videoCarousel(items: section.items)
                     default:
                         ForEach(section.items, id: \.id) { item in
                             resultRow(item)
@@ -361,6 +363,20 @@ struct SearchResultsView: View {
                         .buttonStyle(ZoomPressStyle())
                         .albumCardMenu(browseId: album.browseId, artists: album.artists)
                     }
+                }
+            }
+            .padding(.horizontal, DesignTokens.screenHPadding)
+            .padding(.top, DesignTokens.markRoom)
+        }
+        .padding(.top, -DesignTokens.markRoom)
+    }
+
+    /// With the Videos filter on, they're listed as rows instead.
+    private func videoCarousel(items: [YTItem]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: DesignTokens.cardSpacing) {
+                ForEach(items, id: \.id) { item in
+                    YouTubeGridItemView(item: item, onTap: { handleItemTap(item) }, showsVideo: true)
                 }
             }
             .padding(.horizontal, DesignTokens.screenHPadding)

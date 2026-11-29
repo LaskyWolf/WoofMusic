@@ -211,9 +211,6 @@ extension HomePageParser {
             return ExploreSection(title: title, kind: .moods, items: [], moods: moods)
         }
 
-        // Explore is for music. Videos are found through search, playlists and their songs.
-        if headerBrowseId == "FEmusic_new_releases_videos" { return nil }
-
         let items = parseItems(from: rawItems)
         if let first = rawItems.first {
             Log.explore.debug("Explore section[\(index)] first item keys=\(first.keys.sorted()) parsed=\(items.count)")
@@ -226,11 +223,11 @@ extension HomePageParser {
         guard !items.isEmpty else { return nil }
 
         // Chart shelves have machine-readable header browseIds;
-        // anything song-only renders as rows, mixed content as cards.
+        // anything song-only renders as rows, music videos and mixed content as cards.
         let kind: ExploreSection.Kind
         if headerBrowseId?.hasPrefix("VLPL") == true
             || headerBrowseId?.hasPrefix("VLOLA") == true
-            || items.allSatisfy({ if case .song = $0 { true } else { false } }) {
+            || (!items.areAllVideos && items.allSatisfy({ if case .song = $0 { true } else { false } })) {
             kind = .rows
         } else {
             kind = .cards

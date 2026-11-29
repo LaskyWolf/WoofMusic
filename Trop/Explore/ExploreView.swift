@@ -320,12 +320,11 @@ struct ExploreSectionsList: View {
     // MARK: - Cards carousel
 
     private func cardsCarousel(_ section: ExploreSection) -> some View {
-        HorizontalSection(title: section.title) {
+        let isVideos = section.items.areAllVideos
+        return HorizontalSection(title: section.title) {
             LazyHStack(alignment: .top, spacing: DesignTokens.cardSpacing) {
                 ForEach(section.items, id: \.id) { item in
-                    YouTubeGridItemView(item: item, onTap: {
-                        openItem(item)
-                    })
+                    YouTubeGridItemView(item: item, onTap: { openItem(item) }, showsVideo: isVideos)
                 }
             }
         }

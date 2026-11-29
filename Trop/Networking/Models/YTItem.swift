@@ -263,6 +263,17 @@ struct PlaylistContributor: Codable, Hashable {
     }
 }
 
+extension YTItem {
+    var isMusicVideo: Bool {
+        if case .song(let song) = self { song.isMusicVideo } else { false }
+    }
+}
+
+extension [YTItem] {
+    /// A shelf of music videos only, which shows wide cards.
+    var areAllVideos: Bool { !isEmpty && allSatisfy(\.isMusicVideo) }
+}
+
 struct SongItem: Codable, Hashable {
     var videoId: String
     var title: String

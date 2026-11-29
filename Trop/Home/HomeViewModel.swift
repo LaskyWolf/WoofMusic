@@ -427,8 +427,7 @@ final class HomeViewModel {
     /// "daily discover" only matches YouTube's shelf: the app's own
     /// Daily Discover is a `.dailyDiscover` section, not a server shelf.
     private static let hiddenServerShelfFragments = [
-        "music video", "from your library", "your playlist",
-        "daily discover", "shorts", "new release"
+        "from your library", "your playlist", "daily discover", "shorts", "new release"
     ]
 
     private static func isHiddenServerShelf(_ title: String) -> Bool {
