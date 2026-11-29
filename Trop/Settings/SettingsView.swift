@@ -46,6 +46,14 @@ struct SettingsView: View {
             }
 
             Section {
+                SettingsNavigationRow("Settings Sync", icon: "arrow.triangle.2.circlepath") {
+                    SyncSettingsView()
+                }
+            } header: {
+                Text("Sync")
+            }
+
+            Section {
                 SettingsNavigationRow("Integrations", icon: "puzzlepiece.extension") {
                     IntegrationsSettingsView()
                 }

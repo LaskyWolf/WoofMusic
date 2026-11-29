@@ -87,8 +87,10 @@ struct TropApp: App {
                 QuickAction.updateResumeItem()
                 WidgetSync.shared.syncAll()
                 ActivityNotifier.scheduleRefresh()
+                SettingsSync.shared.finishChanges()
             } else if phase == .active {
                 Task { await ActivityNotifier.checkNow() }
+                SettingsSync.shared.start(.opened)
             }
         }
     }
@@ -123,13 +125,13 @@ struct TropApp: App {
     }
 }
 
-/// Starts every tab over when another profile takes over.
+/// The welcome, once, and then the app. It starts every tab over when another profile takes over.
 private struct ProfileRoot: View {
+    @AppStorage("welcome.isDone") private var isWelcomeDone = false
     @State private var libraryFailedToOpen = false
 
     var body: some View {
-        ContentView()
-            .id(AccountState.shared.generation)
+        page
             .task(id: AccountState.shared.generation) {
                 _ = DatabaseService.shared
                 libraryFailedToOpen = DatabaseService.usesTemporaryStorage
@@ -138,11 +140,25 @@ private struct ProfileRoot: View {
                 // Explore's main page has nothing to show offline, and Home has the saved songs.
                 let router = AppRouter.shared
                 if isOffline, router.selectedTabIndex == 2, router.explorePath.isEmpty { router.selectedTabIndex = 0 }
+                if !isOffline { SettingsSync.shared.start(.opened) }
             }
+            .onChange(of: SyncAccount.shared.code) { SettingsSync.shared.start(.asked) }
             .alert("Your library couldn't open", isPresented: $libraryFailedToOpen) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text("Changes you make now won't be saved. Close and reopen Woof Music to try again.")
             }
+    }
+
+    @ViewBuilder
+    private var page: some View {
+        if isWelcomeDone {
+            ContentView()
+                .id(AccountState.shared.generation)
+        } else {
+            WelcomeView {
+                withAnimation { isWelcomeDone = true }
+            }
+        }
     }
 }

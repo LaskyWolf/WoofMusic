@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/checks.yml"
       - "scripts/**"
+      - "docs/settings-sync.md"
       - "**/*.swift"
 
 permissions:
@@ -39,6 +40,9 @@ jobs:
 
       - name: Check release, playlist and video rules
         run: python3 scripts/check_rules.py
+
+      - name: Check settings sync
+        run: python3 scripts/check_settings_sync.py
 
       - name: Check music links
         run: python3 scripts/check_music_link.py

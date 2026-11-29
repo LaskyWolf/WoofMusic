@@ -159,7 +159,9 @@ struct AccentPreset: Identifiable, Hashable {
 
 @Observable
 final class SettingsStore {
-    static let shared = SettingsStore()
+    static let shared = SettingsStore(saved: defaults)
+    /// The default settings. Only for reading: changing them would change the saved ones.
+    static let untouched = SettingsStore(saved: nil)
 
     // MARK: - Appearance
 
@@ -488,78 +490,80 @@ final class SettingsStore {
 
     private static let defaults: UserDefaults = .standard
 
-    private static func load<T>(_ key: String, default defaultValue: T) -> T {
-        defaults.object(forKey: key) as? T ?? defaultValue
+    private static func load<T>(_ saved: UserDefaults?, _ key: String, default defaultValue: T) -> T {
+        saved?.object(forKey: key) as? T ?? defaultValue
     }
 
-    private static func loadString(_ key: String, default defaultValue: String) -> String {
-        defaults.string(forKey: key) ?? defaultValue
+    private static func loadString(_ saved: UserDefaults?, _ key: String, default defaultValue: String) -> String {
+        saved?.string(forKey: key) ?? defaultValue
     }
 
-    private static func loadEnum<E: RawRepresentable>(_ key: String, default defaultValue: E) -> E where E.RawValue == String {
-        E(rawValue: defaults.string(forKey: key) ?? "") ?? defaultValue
+    private static func loadEnum<E: RawRepresentable>(
+        _ saved: UserDefaults?, _ key: String, default defaultValue: E
+    ) -> E where E.RawValue == String {
+        E(rawValue: saved?.string(forKey: key) ?? "") ?? defaultValue
     }
 
-    private init() {
-        let d = Self.defaults
-        themeMode = Self.loadEnum(Keys.themeMode, default: .system)
+    /// Without `saved`, every setting has its default value.
+    private init(saved: UserDefaults?) {
+        themeMode = Self.loadEnum(saved, Keys.themeMode, default: .system)
         accentColor = AccentPreset.all
-            .first { $0.name == (d.string(forKey: Keys.accentName) ?? AccentPreset.all[0].name) }?
+            .first { $0.name == (saved?.string(forKey: Keys.accentName) ?? AccentPreset.all[0].name) }?
             .color ?? AccentPreset.all[0].color
-        accentName = d.string(forKey: Keys.accentName) ?? AccentPreset.all[0].name
-        playerBackgroundStyle = Self.loadEnum(Keys.playerBackgroundStyle, default: .dynamic)
-        playerStyle = Self.loadEnum(Keys.playerStyle, default: .immersive)
-        defaultTab = Self.load(Keys.defaultTab, default: 0)
-        libraryLayout = Self.loadEnum(Keys.libraryLayout, default: .grid)
-        lyricsAlignment = Self.loadEnum(Keys.lyricsAlignment, default: .center)
-        lyricsOffsetSeconds = Self.load(Keys.lyricsOffsetSeconds, default: 0)
-        showIntervalIndicator = Self.load(Keys.showIntervalIndicator, default: true)
-        romanizeCurrentTrack = Self.load(Keys.romanizeCurrentTrack, default: true)
-        translateLyrics = Self.load(Keys.translateLyrics, default: false)
-        translateLanguage = Self.loadString(Keys.translateLanguage, default: "")
-        equalizerEnabled = Self.load(Keys.equalizerEnabled, default: false)
-        equalizerPresetID = Self.loadString(Keys.equalizerPresetID, default: "flat")
-        if let saved = d.array(forKey: Keys.equalizerGains) as? [Double], saved.count == equalizerFrequencies.count {
+        accentName = saved?.string(forKey: Keys.accentName) ?? AccentPreset.all[0].name
+        playerBackgroundStyle = Self.loadEnum(saved, Keys.playerBackgroundStyle, default: .dynamic)
+        playerStyle = Self.loadEnum(saved, Keys.playerStyle, default: .immersive)
+        defaultTab = Self.load(saved, Keys.defaultTab, default: 0)
+        libraryLayout = Self.loadEnum(saved, Keys.libraryLayout, default: .grid)
+        lyricsAlignment = Self.loadEnum(saved, Keys.lyricsAlignment, default: .center)
+        lyricsOffsetSeconds = Self.load(saved, Keys.lyricsOffsetSeconds, default: 0)
+        showIntervalIndicator = Self.load(saved, Keys.showIntervalIndicator, default: true)
+        romanizeCurrentTrack = Self.load(saved, Keys.romanizeCurrentTrack, default: true)
+        translateLyrics = Self.load(saved, Keys.translateLyrics, default: false)
+        translateLanguage = Self.loadString(saved, Keys.translateLanguage, default: "")
+        equalizerEnabled = Self.load(saved, Keys.equalizerEnabled, default: false)
+        equalizerPresetID = Self.loadString(saved, Keys.equalizerPresetID, default: "flat")
+        if let saved = saved?.array(forKey: Keys.equalizerGains) as? [Double], saved.count == equalizerFrequencies.count {
             equalizerGains = saved
         } else {
             equalizerGains = EqualizerPresets.all.first?.gains ?? Array(repeating: 0, count: equalizerFrequencies.count)
         }
-        audioQuality = Self.loadEnum(Keys.audioQuality, default: .auto)
-        audioNormalization = Self.load(Keys.audioNormalization, default: false)
-        leftHandedTabBar = Self.load(Keys.leftHandedTabBar, default: false)
-        persistentPlayPause = Self.load(Keys.persistentPlayPause, default: false)
-        gaplessPlayback = Self.load(Keys.gaplessPlayback, default: true)
-        autoplaySimilar = Self.load(Keys.autoplaySimilar, default: true)
-        listenTogetherServerURL = Self.loadString(Keys.listenTogetherServerURL, default: ListenTogether.defaultServerURL)
-        listenTogetherUsername = Self.loadString(Keys.listenTogetherUsername, default: "")
-        crossfadeEnabled = Self.load(Keys.crossfadeEnabled, default: false)
-        crossfadeSeconds = Self.load(Keys.crossfadeSeconds, default: 6.0)
-        autoMixEnabled = Self.load(Keys.autoMixEnabled, default: false)
-        transitionEffects = Self.load(Keys.transitionEffects, default: 1)
-        persistQueue = Self.load(Keys.persistQueue, default: false)
-        lastRadioStyle = Self.loadEnum(Keys.lastRadioStyle, default: .similar)
-        lastRadioLimit = Self.load(Keys.lastRadioLimit, default: 25)
-        lastRadioAllowExplicit = Self.load(Keys.lastRadioAllowExplicit, default: true)
-        artworkSwipeNavigation = Self.load(Keys.artworkSwipeNavigation, default: true)
-        hideVideos = Self.load(Keys.hideVideos, default: false)
-        skipNonMusic = Self.load(Keys.skipNonMusic, default: true)
-        hideExplicit = Self.load(Keys.hideExplicit, default: false)
-        showQuickPicks = Self.load(Keys.showQuickPicks, default: true)
-        quickPicksSize = Self.loadEnum(Keys.quickPicksSize, default: .grid3x3)
-        contentCountry = Self.loadString(Keys.contentCountry, default: "US")
-        disabledLyricsProviders = Set(d.stringArray(forKey: Keys.disabledLyricsProviders) ?? [])
-        trackSearchHistory = Self.load(Keys.trackSearchHistory, default: true)
-        trackPlayHistory = Self.load(Keys.trackPlayHistory, default: true)
-        isIncognito = Self.load(Keys.isIncognito, default: false)
-        downloadQuality = Self.loadEnum(Keys.downloadQuality, default: .auto)
-        wifiOnlyDownloads = Self.load(Keys.wifiOnlyDownloads, default: false)
-        autoDownloadOnLike = Self.load(Keys.autoDownloadOnLike, default: false)
-        autoDownloadNewEpisodes = Self.load(Keys.autoDownloadNewEpisodes, default: false)
-        syncArtists = Self.load(Keys.syncArtists, default: true)
-        syncPlaylists = Self.load(Keys.syncPlaylists, default: true)
-        syncAlbums = Self.load(Keys.syncAlbums, default: true)
-        syncPodcasts = Self.load(Keys.syncPodcasts, default: true)
-        syncSongs = Self.load(Keys.syncSongs, default: true)
+        audioQuality = Self.loadEnum(saved, Keys.audioQuality, default: .auto)
+        audioNormalization = Self.load(saved, Keys.audioNormalization, default: false)
+        leftHandedTabBar = Self.load(saved, Keys.leftHandedTabBar, default: false)
+        persistentPlayPause = Self.load(saved, Keys.persistentPlayPause, default: false)
+        gaplessPlayback = Self.load(saved, Keys.gaplessPlayback, default: true)
+        autoplaySimilar = Self.load(saved, Keys.autoplaySimilar, default: true)
+        listenTogetherServerURL = Self.loadString(saved, Keys.listenTogetherServerURL, default: ListenTogether.defaultServerURL)
+        listenTogetherUsername = Self.loadString(saved, Keys.listenTogetherUsername, default: "")
+        crossfadeEnabled = Self.load(saved, Keys.crossfadeEnabled, default: false)
+        crossfadeSeconds = Self.load(saved, Keys.crossfadeSeconds, default: 6.0)
+        autoMixEnabled = Self.load(saved, Keys.autoMixEnabled, default: false)
+        transitionEffects = Self.load(saved, Keys.transitionEffects, default: 1)
+        persistQueue = Self.load(saved, Keys.persistQueue, default: false)
+        lastRadioStyle = Self.loadEnum(saved, Keys.lastRadioStyle, default: .similar)
+        lastRadioLimit = Self.load(saved, Keys.lastRadioLimit, default: 25)
+        lastRadioAllowExplicit = Self.load(saved, Keys.lastRadioAllowExplicit, default: true)
+        artworkSwipeNavigation = Self.load(saved, Keys.artworkSwipeNavigation, default: true)
+        hideVideos = Self.load(saved, Keys.hideVideos, default: false)
+        skipNonMusic = Self.load(saved, Keys.skipNonMusic, default: true)
+        hideExplicit = Self.load(saved, Keys.hideExplicit, default: false)
+        showQuickPicks = Self.load(saved, Keys.showQuickPicks, default: true)
+        quickPicksSize = Self.loadEnum(saved, Keys.quickPicksSize, default: .grid3x3)
+        contentCountry = Self.loadString(saved, Keys.contentCountry, default: "US")
+        disabledLyricsProviders = Set(saved?.stringArray(forKey: Keys.disabledLyricsProviders) ?? [])
+        trackSearchHistory = Self.load(saved, Keys.trackSearchHistory, default: true)
+        trackPlayHistory = Self.load(saved, Keys.trackPlayHistory, default: true)
+        isIncognito = Self.load(saved, Keys.isIncognito, default: false)
+        downloadQuality = Self.loadEnum(saved, Keys.downloadQuality, default: .auto)
+        wifiOnlyDownloads = Self.load(saved, Keys.wifiOnlyDownloads, default: false)
+        autoDownloadOnLike = Self.load(saved, Keys.autoDownloadOnLike, default: false)
+        autoDownloadNewEpisodes = Self.load(saved, Keys.autoDownloadNewEpisodes, default: false)
+        syncArtists = Self.load(saved, Keys.syncArtists, default: true)
+        syncPlaylists = Self.load(saved, Keys.syncPlaylists, default: true)
+        syncAlbums = Self.load(saved, Keys.syncAlbums, default: true)
+        syncPodcasts = Self.load(saved, Keys.syncPodcasts, default: true)
+        syncSongs = Self.load(saved, Keys.syncSongs, default: true)
     }
 }
 
