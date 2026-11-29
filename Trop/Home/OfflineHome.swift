@@ -9,7 +9,10 @@ import SwiftUI
 /// Home while offline: the Library shortcuts, then everything that's saved on this iPhone.
 struct OfflineHome: View {
     @ObservedObject private var downloads = DownloadManager.shared
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var playlists: [SavedPlaylist] = []
+
+    private var isLandscape: Bool { verticalSizeClass == .compact }
 
     private struct SavedPlaylist: Identifiable, Equatable, Sendable {
         let id: String
@@ -27,7 +30,7 @@ struct OfflineHome: View {
         let songs = songs
         ScrollView {
             LazyVStack(spacing: 0) {
-                LibraryShortcuts()
+                if !isLandscape { LibraryShortcuts() }
                 if !playlists.isEmpty { playlistsSection }
                 if !songs.isEmpty {
                     songsHeader(songs)
@@ -48,6 +51,10 @@ struct OfflineHome: View {
             .scrollsToTopOnTabReselect(0)
         }
         .miniPlayerTracksScroll()
+        .sideColumn(isShown: isLandscape, width: LibraryShortcuts.columnWidth) {
+            LibraryShortcuts()
+                .scrollsToTopOnTabReselect(0)
+        }
         .task(id: downloads.downloadedIds) { await loadPlaylists() }
         .onReceive(NotificationCenter.default.publisher(for: .libraryDidChange)) { _ in
             Task { await loadPlaylists() }

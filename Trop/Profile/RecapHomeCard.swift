@@ -9,6 +9,10 @@ import SwiftUI
 /// opening last month's Woof Recap. `fallback` (Keep Listening) shows instead
 /// when last month has no history, play history is off, or ✕ hid the card for that month.
 struct RecapHomeCard<Fallback: View>: View {
+    /// Both belong to Home: turning the phone moves this card to another column,
+    /// which makes a new one.
+    @Binding var hasHistory: Bool
+    @Binding var showsRecap: Bool
     @ViewBuilder let fallback: Fallback
 
     @Environment(SettingsStore.self) private var settings
@@ -16,8 +20,6 @@ struct RecapHomeCard<Fallback: View>: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage("recap.dismissedMonth") private var dismissedMonth = ""
-    @State private var hasHistory = false
-    @State private var showsRecap = false
 
     /// Days at the start of a month that the card shows.
     static var visibleDays: Int { 7 }
@@ -63,7 +65,6 @@ struct RecapHomeCard<Fallback: View>: View {
             let found = await RecapService.hasHistory(in: interval)
             withAnimation(.smooth(duration: 0.35)) { hasHistory = found }
         }
-        .recapStory(isPresented: $showsRecap, interval: interval)
     }
 
     private var card: some View {

@@ -61,4 +61,7 @@ enum DesignTokens {
     /// Home, Library and Search filter chips, so the pages line up. A minimum,
     /// so large Dynamic Type sizes can still grow it.
     static let controlHeight: CGFloat = 40
+
+    /// A page's left column in landscape, with its side margins.
+    static let sideColumnWidth: CGFloat = 300
 }

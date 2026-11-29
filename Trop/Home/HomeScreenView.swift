@@ -9,6 +9,7 @@ import SwiftUI
 
 struct HomeScreenView: View {
     @Environment(SettingsStore.self) private var settings
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Bindable private var router = AppRouter.shared
     @State private var viewModel = HomeViewModel()
     /// Shared by this tab's covers and the pages they open, for the zoom transition.
@@ -19,6 +20,8 @@ struct HomeScreenView: View {
     @State private var pendingRoute: DetailRoute?
     @State private var speedDialEntries: [SpeedDialEntry] = []
     @State private var quickPicksPage: Int? = 0
+    @State private var hasRecapHistory = false
+    @State private var showsRecap = false
 
     var body: some View {
         NavigationStack(path: $router.homePath) {
@@ -43,19 +46,20 @@ struct HomeScreenView: View {
             }
             .frame(maxHeight: .infinity, alignment: .top)
             .tabHeader {
-                TabHeaderView(title: "Home", path: $router.homePath, isOffline: isOffline)
-                if isOffline {
-                    // The chips filter the online feed.
-                    EmptyView()
-                } else if viewModel.isLoading {
-                    // The chips come with the page: placeholders keep their place.
-                    ShimmerChips()
-                } else if let chips = viewModel.homePage?.chips, !chips.isEmpty {
-                    ChipsRowView(
-                        chips: chips,
-                        selectedChip: viewModel.selectedChip,
-                        onChipTap: { viewModel.toggleChip($0) }
-                    )
+                TabHeaderView(title: "Home", path: $router.homePath, isOffline: isOffline) {
+                    if isOffline {
+                        // The chips filter the online feed.
+                        EmptyView()
+                    } else if viewModel.isLoading {
+                        // The chips come with the page: placeholders keep their place.
+                        ShimmerChips()
+                    } else if let chips = viewModel.homePage?.chips, !chips.isEmpty {
+                        ChipsRowView(
+                            chips: chips,
+                            selectedChip: viewModel.selectedChip,
+                            onChipTap: { viewModel.toggleChip($0) }
+                        )
+                    }
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -115,7 +119,9 @@ struct HomeScreenView: View {
     }
 
     private var homescreenContent: some View {
-        ScrollView {
+        let sideSections = viewModel.homeSections.filter { isInSideColumn($0) }
+        let mainSections = viewModel.homeSections.filter { !isInSideColumn($0) }
+        return ScrollView {
             LazyVStack(spacing: 0) {
                 if viewModel.isChipLoading {
                     // YouTube localises chip titles; "Podcast" matches English and Italian.
@@ -124,8 +130,11 @@ struct HomeScreenView: View {
                         isPodcastFeed: viewModel.selectedChip?.title.localizedCaseInsensitiveContains("podcast") == true
                     )
                 } else {
+                    if sideSections.contains(where: { if case .keepListening = $0 { true } else { false } }) {
+                        VStack(spacing: 0) { MixesRow() }
+                    }
                     // Keyed by section id, so a new section fades in instead of popping in.
-                    ForEach(viewModel.homeSections) { section in
+                    ForEach(mainSections) { section in
                         VStack(spacing: 0) {
                             sectionView(for: section)
                             if case .keepListening = section { MixesRow() }
@@ -162,6 +171,17 @@ struct HomeScreenView: View {
         }
         .scrollIndicators(.automatic)
         .miniPlayerTracksScroll()
+        .sideColumn(isShown: !sideSections.isEmpty) {
+            VStack(spacing: 0) {
+                ForEach(sideSections) { section in
+                    sectionView(for: section)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.smooth(duration: 0.4), value: sideSections.map(\.id))
+            .scrollsToTopOnTabReselect(0)
+        }
+        .recapStory(isPresented: $showsRecap, interval: RecapService.lastMonth())
         .refreshable {
             await viewModel.refresh()
             await reloadSpeedDial()
@@ -180,6 +200,17 @@ struct HomeScreenView: View {
         }
         .onChange(of: settings.contentCountry) { _, _ in
             Task { await viewModel.refresh() }
+        }
+    }
+
+    /// Keep Listening and Quick Picks stay at the left in landscape, outside filtered feeds.
+    private func isInSideColumn(_ section: HomeSection) -> Bool {
+        guard verticalSizeClass == .compact, viewModel.selectedChip == nil, !viewModel.isChipLoading else { return false }
+        switch section {
+        case .keepListening: return true
+        // The section stays in the feed with no songs.
+        case .quickPicks: return !quickPicksCards.isEmpty
+        default: return false
         }
     }
 
@@ -370,7 +401,7 @@ struct HomeScreenView: View {
     private func keepListeningSection(_ section: HomeSection) -> some View {
         let queue = section.items.compactMap { if case .song(let s) = $0 { return s } else { return nil } }
         // In a month's first week, last month's recap card takes this place.
-        return RecapHomeCard {
+        return RecapHomeCard(hasHistory: $hasRecapHistory, showsRecap: $showsRecap) {
             KeepListeningStrip(title: section.displayTitle, items: section.items) { item in
                 if case .song(let s) = item, !queue.isEmpty {
                     handleSongTap(s, in: queue)

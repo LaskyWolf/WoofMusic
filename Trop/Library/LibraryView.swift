@@ -28,12 +28,17 @@ struct LibraryView: View {
     @Namespace private var coverZoom
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    private var isLandscape: Bool { verticalSizeClass == .compact }
 
     private let accountState = AccountState.shared
 
     /// Equal columns, two on a phone and three on iPad; covers fill the column.
+    /// Beside landscape's left column, as many as fit: usually four.
     /// Cells align to the top, so one- and two-line titles keep the covers in line.
     private var gridColumns: [GridItem] {
+        // Checked first: in landscape a large iPhone has the same width class as an iPad.
+        if isLandscape { return [GridItem(.adaptive(minimum: 90), spacing: 16, alignment: .top)] }
         let count = horizontalSizeClass == .regular ? 3 : 2
         return Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: count)
     }
@@ -46,7 +51,19 @@ struct LibraryView: View {
         case albums = "Albums"
         case artists = "Artists"
         case podcasts = "Podcasts"
+
+        var icon: String {
+            switch self {
+            case .playlists: "music.note.list"
+            case .albums: "square.stack"
+            case .artists: "music.mic"
+            case .podcasts: "antenna.radiowaves.left.and.right"
+            }
+        }
     }
+
+    /// Landscape always shows one section, picked in its left column.
+    private var landscapeFilter: LibraryFilter { selectedFilter ?? .playlists }
 
     var body: some View {
         NavigationStack(path: $router.libraryPath) {
@@ -65,8 +82,10 @@ struct LibraryView: View {
                     title: "Library",
                     path: $router.libraryPath,
                     onAdd: { showCreateDialog = true }
-                )
-                filterBar
+                ) {
+                    // Landscape picks a section in the left column instead.
+                    if !isLandscape { filterBar }
+                }
             }
             .toolbar(.hidden, for: .navigationBar)
             .detailRouteDestinations()
@@ -134,33 +153,94 @@ struct LibraryView: View {
 
     // MARK: - Feed Content
 
-    @ViewBuilder
     private var feedContent: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                LibraryShortcuts()
+                if !isLandscape { LibraryShortcuts() }
                 LibraryDownloadCard()
 
-                switch selectedFilter {
-                case .playlists:
-                    playlistsSection
-                case .albums:
-                    if !albums.isEmpty { albumsSection }
-                case .artists:
-                    if !artists.isEmpty { artistsSection }
-                case .podcasts:
-                    if !podcasts.isEmpty { podcastsSection }
+                switch isLandscape ? landscapeFilter : selectedFilter {
+                case .some(let filter):
+                    if isLandscape, count(of: filter) == 0 {
+                        ContentUnavailableView("No \(filter.rawValue) Yet", systemImage: filter.icon)
+                    } else {
+                        section(filter)
+                    }
                 case nil:
-                    playlistsSection
-                    if !albums.isEmpty { albumsSection }
-                    if !artists.isEmpty { artistsSection }
-                    if !podcasts.isEmpty { podcastsSection }
+                    ForEach(LibraryFilter.allCases, id: \.self) { section($0) }
                 }
             }
             .scrollsToTopOnTabReselect(1) { selectedFilter = nil }
         }
         .scrollIndicators(.automatic)
         .miniPlayerTracksScroll()
+        .sideColumn(isShown: isLandscape, width: LibraryShortcuts.columnWidth) {
+            VStack(spacing: 0) {
+                LibraryShortcuts()
+                sectionPicker
+            }
+            .scrollsToTopOnTabReselect(1)
+        }
+    }
+
+    @ViewBuilder
+    private func section(_ filter: LibraryFilter) -> some View {
+        switch filter {
+        case .playlists: playlistsSection
+        case .albums: if !albums.isEmpty { albumsSection }
+        case .artists: if !artists.isEmpty { artistsSection }
+        case .podcasts: if !podcasts.isEmpty { podcastsSection }
+        }
+    }
+
+    private func count(of filter: LibraryFilter) -> Int {
+        switch filter {
+        case .playlists: playlists.count
+        case .albums: albums.count
+        case .artists: artists.count
+        case .podcasts: podcasts.count
+        }
+    }
+
+    /// Landscape's list of sections, below the shortcuts.
+    private var sectionPicker: some View {
+        VStack(spacing: 0) {
+            ForEach(LibraryFilter.allCases, id: \.self) { filter in
+                let isSelected = filter == landscapeFilter
+                Button {
+                    Haptics.selection()
+                    selectedFilter = filter
+                } label: {
+                    pickerRow(filter, isSelected: isSelected)
+                }
+                .buttonStyle(ZoomPressStyle(scale: 0.98))
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, DesignTokens.screenHPadding)
+        .padding(.bottom, DesignTokens.sectionGap)
+    }
+
+    private func pickerRow(_ filter: LibraryFilter, isSelected: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: filter.icon)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 28, height: 28)
+                .background(Color(.systemGray), in: .rect(cornerRadius: 7, style: .continuous))
+            Text(filter.rawValue)
+                .foregroundStyle(Color.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
+            Text("\(count(of: filter))")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 10)
+        .frame(minHeight: 44)
+        .background(isSelected ? Color(.systemGray5) : Color.clear, in: .rect(cornerRadius: 10, style: .continuous))
+        .contentShape(.rect)
     }
 
     // MARK: - Playlists (Auto + User)
@@ -347,12 +427,13 @@ struct LibraryView: View {
 
     /// Same order as `feedContent`: the three shortcut tiles, then
     /// sections in the layout chosen in Settings (grid or list).
+    /// Landscape has the tiles and the section picker at the left, and one section.
     private var librarySkeleton: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                LibraryShortcutsSkeleton()
+                if !isLandscape { LibraryShortcutsSkeleton() }
 
-                ForEach(0..<2, id: \.self) { _ in
+                ForEach(0..<(isLandscape ? 1 : 2), id: \.self) { _ in
                     VStack(alignment: .leading, spacing: DesignTokens.titleContentGap) {
                         ShimmerSectionTitle(width: 130)
                         if isList {
@@ -364,7 +445,7 @@ struct LibraryView: View {
                             }
                         } else {
                             LazyVGrid(columns: gridColumns, spacing: 16) {
-                                ForEach(0..<6, id: \.self) { _ in gridCellSkeleton }
+                                ForEach(0..<(isLandscape ? 8 : 6), id: \.self) { _ in gridCellSkeleton }
                             }
                             .padding(.horizontal, DesignTokens.screenHPadding)
                         }
@@ -374,8 +455,24 @@ struct LibraryView: View {
             }
         }
         .scrollIndicators(.hidden)
+        .sideColumn(isShown: isLandscape, width: LibraryShortcuts.columnWidth) {
+            VStack(spacing: 0) {
+                LibraryShortcutsSkeleton()
+                ForEach(LibraryFilter.allCases, id: \.self) { _ in pickerRowSkeleton }
+            }
+        }
         .allowsHitTesting(false)
         .shimmerClock()
+    }
+
+    private var pickerRowSkeleton: some View {
+        HStack(spacing: 10) {
+            ShimmerBlock(width: 28, height: 28, radius: 7)
+            ShimmerBlock(width: 90, height: 14, radius: 4)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, DesignTokens.screenHPadding + 10)
+        .frame(height: 44)
     }
 
     /// A grid cell's placeholder: a cover filling the column and two text lines.

@@ -33,6 +33,7 @@ It plays without ads and mixes songs like a DJ.
 
 - Your YouTube Music Home, Explore, moods and genres, with Flow, On Repeat, Rewind and artist mixes
 - AutoMix, equalizer, sleep timer, landscape player and song comments
+- Two-column Home, Library and Explore on iPhone in landscape
 - Library sync, playlist editing, offline downloads and multi-select
 - Playlists you can edit can be reordered by dragging their songs
 - Audio files can be added from the Files app

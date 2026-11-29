@@ -179,7 +179,8 @@ struct ShimmerChips: View {
 // MARK: - ShimmerLoadingView
 
 /// Home's loading placeholder, in the order `HomeViewModel` sorts sections:
-/// Keep Listening, Quick Picks, then card carousels and song columns.
+/// Keep Listening, Quick Picks, then card carousels and song columns. In landscape
+/// the first two go in the left column.
 struct ShimmerLoadingView: View {
     private enum Section: Hashable { case keepListening, quickPicks, squares, list, dials }
 
@@ -189,31 +190,41 @@ struct ShimmerLoadingView: View {
     /// The Podcasts chip's feed: shelves of `RadioDialTile` shows.
     var isPodcastFeed = false
 
-    private var sections: [Section] {
-        if isPodcastFeed { return [.dials, .dials, .dials] }
-        let local: [Section] = isChipFeed
-            ? []
-            : [.keepListening] + (SettingsStore.shared.showQuickPicks ? [.quickPicks] : [])
-        return local + [.squares, .list, .squares]
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var localSections: [Section] {
+        if isChipFeed { return [] }
+        return SettingsStore.shared.showQuickPicks ? [.keepListening, .quickPicks] : [.keepListening]
+    }
+
+    private var feedSections: [Section] {
+        isPodcastFeed ? [.dials, .dials, .dials] : [.squares, .list, .squares]
     }
 
     var body: some View {
+        let local = localSections
+        let isSplit = verticalSizeClass == .compact && !local.isEmpty
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(sections.indices, id: \.self) { index in
-                    switch sections[index] {
-                    case .keepListening: keepListeningCard
-                    case .quickPicks: quickPicksSection
-                    case .squares: squaresSection
-                    case .list: listSection
-                    case .dials: dialsSection
-                    }
+            stack(isSplit ? feedSections : local + feedSections)
+        }
+        .scrollIndicators(.hidden)
+        .sideColumn(isShown: isSplit) { stack(local) }
+        .allowsHitTesting(false)
+        .shimmerClock()
+    }
+
+    private func stack(_ sections: [Section]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(sections.indices, id: \.self) { index in
+                switch sections[index] {
+                case .keepListening: keepListeningCard
+                case .quickPicks: quickPicksSection
+                case .squares: squaresSection
+                case .list: listSection
+                case .dials: dialsSection
                 }
             }
         }
-        .scrollIndicators(.hidden)
-        .allowsHitTesting(false)
-        .shimmerClock()
     }
 
     /// Same box as `HorizontalSection`: title, content, then the section gap.

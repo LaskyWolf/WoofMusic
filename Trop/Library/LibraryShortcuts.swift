@@ -7,8 +7,29 @@ import GRDB
 import SwiftUI
 
 /// Liked Songs, My Top 100 and Downloads. Library starts with them, and so does Home while offline.
+/// In landscape they're in the left column, one below the other.
 struct LibraryShortcuts: View {
     static let count = 3
+    /// The landscape column, with its side margins.
+    static let columnWidth: CGFloat = 262
+    static let tileHeight: CGFloat = 116
+    /// At least. Larger text makes a tile taller.
+    static let wideTileHeight: CGFloat = 64
+    /// Room for the covers in a wide tile.
+    static let wideCoversSize = CGSize(width: 72, height: 44)
+
+    /// How the tiles are laid out.
+    static func tilesLayout(isLandscape: Bool) -> AnyLayout {
+        isLandscape ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+    }
+
+    /// How a tile's covers and text are laid out.
+    static func tileLayout(isLandscape: Bool) -> AnyLayout {
+        isLandscape ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+    }
+
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    private var isLandscape: Bool { verticalSizeClass == .compact }
 
     @State private var likedSongCount: Int?
     /// The first songs of Liked Songs and My Top 100, for their covers.
@@ -20,7 +41,8 @@ struct LibraryShortcuts: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        let layout = Self.tilesLayout(isLandscape: isLandscape)
+        layout {
             tile(.autoPlaylist(.likedSongs), title: "Liked Songs", icon: "heart.fill", tint: .pink) {
                 ShortcutCovers(urls: songs.liked.compactMap(\.address))
             } subtitle: {
@@ -70,17 +92,22 @@ struct LibraryShortcuts: View {
         if let newSongs, songs != newSongs { songs = newSongs }
     }
 
-    /// A card in the list's colour, with the first
-    /// artworks fanned at the top, over a big white symbol cropped by the corner.
+    /// A card in the list's colour, with the first artworks fanned at the top (at the left
+    /// in landscape), over a big white symbol cropped by the corner.
     private func tile<Covers: View, Subtitle: View>(
         _ route: DetailRoute, title: String, icon: String, tint: Color,
         @ViewBuilder covers: () -> Covers, @ViewBuilder subtitle: () -> Subtitle
     ) -> some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let layout = Self.tileLayout(isLandscape: isLandscape)
         return NavigationLink(value: route) {
-            VStack(alignment: .leading, spacing: 0) {
+            layout {
                 covers()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(
+                        width: isLandscape ? Self.wideCoversSize.width : nil,
+                        height: isLandscape ? Self.wideCoversSize.height : nil
+                    )
+                    .frame(maxWidth: isLandscape ? nil : .infinity, maxHeight: isLandscape ? nil : .infinity)
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 1) {
@@ -99,7 +126,8 @@ struct LibraryShortcuts: View {
             }
             .padding(10)
             .frame(maxWidth: .infinity)
-            .frame(height: 116)
+            .frame(height: isLandscape ? nil : Self.tileHeight)
+            .frame(minHeight: isLandscape ? Self.wideTileHeight : nil)
             .background {
                 ZStack {
                     // A colour gradient and light from above.
@@ -130,11 +158,15 @@ struct LibraryShortcuts: View {
     }
 }
 
-/// `LibraryShortcuts` without content: dark 116pt cards, two fanned covers
-/// at the top and the title lines at the bottom. The symbols are left out.
+/// `LibraryShortcuts` without content: dark cards of the same size, two fanned covers
+/// and the title lines. The symbols are left out.
 struct LibraryShortcutsSkeleton: View {
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    private var isLandscape: Bool { verticalSizeClass == .compact }
+
     var body: some View {
-        HStack(spacing: 10) {
+        let layout = LibraryShortcuts.tilesLayout(isLandscape: isLandscape)
+        layout {
             ForEach(0..<LibraryShortcuts.count, id: \.self) { _ in tile }
         }
         .padding(.horizontal, DesignTokens.screenHPadding)
@@ -143,7 +175,8 @@ struct LibraryShortcutsSkeleton: View {
     }
 
     private var tile: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let layout = LibraryShortcuts.tileLayout(isLandscape: isLandscape)
+        return layout {
             ZStack(alignment: .topLeading) {
                 ShimmerBlock(width: 42, height: 42, radius: 7)
                     .rotationEffect(.degrees(-8))
@@ -154,16 +187,26 @@ struct LibraryShortcutsSkeleton: View {
                     .rotationEffect(.degrees(6))
                     .offset(x: 24, y: 2)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .frame(
+                width: isLandscape ? LibraryShortcuts.wideCoversSize.width : nil,
+                height: isLandscape ? LibraryShortcuts.wideCoversSize.height : nil,
+                alignment: .topLeading
+            )
+            .frame(
+                maxWidth: isLandscape ? nil : .infinity,
+                maxHeight: isLandscape ? nil : .infinity,
+                alignment: .topLeading
+            )
 
             VStack(alignment: .leading, spacing: 4) {
                 ShimmerBlock(width: 70, height: 13, radius: 4)
                 ShimmerBlock(width: 50, height: 10, radius: 4)
             }
+            .frame(maxWidth: isLandscape ? .infinity : nil, alignment: .leading)
         }
         .padding(10)
         .frame(maxWidth: .infinity)
-        .frame(height: 116)
+        .frame(height: isLandscape ? LibraryShortcuts.wideTileHeight : LibraryShortcuts.tileHeight)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }

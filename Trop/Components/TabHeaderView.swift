@@ -8,8 +8,9 @@
 import SwiftUI
 
 /// Shared large-title header with notifications, history and account buttons, used by the
-/// four tabs. `path` is the tab's navigation stack.
-struct TabHeaderView: View {
+/// four tabs, with the tab's filters below. In landscape they share one row, so the page
+/// keeps its height. `path` is the tab's navigation stack.
+struct TabHeaderView<Filters: View>: View {
     @Environment(SettingsStore.self) private var settings
     private let account = AccountState.shared
     let title: String
@@ -20,86 +21,129 @@ struct TabHeaderView: View {
     var incognito: Binding<Bool>?
     /// Shows the sleeping pup instead of the title (Home).
     var isOffline = false
+    @ViewBuilder let filters: Filters
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     private let activity = ActivityStore.shared
 
+    private var isLandscape: Bool { verticalSizeClass == .compact }
+    /// As tall as `FilterChipBar`, so the row is the same height on tabs without filters.
+    private var rowHeight: CGFloat { DesignTokens.controlHeight + 16 }
+
     var body: some View {
-        HStack(alignment: .center) {
-            ZStack(alignment: .leading) {
-                if isOffline {
-                    OfflineTitle()
-                        .transition(offlineTransition)
+        VStack(spacing: 0) {
+            HStack(alignment: .center) {
+                titleView
+                if isLandscape {
+                    inlineFilters
                 } else {
-                    Text(title)
-                        .font(.largeTitle)
-                        .fontWeight(.bold)
-                        .transition(.opacity)
+                    Spacer()
+                }
+                buttons
+            }
+            .padding(.horizontal, DesignTokens.screenHPadding)
+            .padding(.vertical, isLandscape ? 0 : 8)
+            .frame(minHeight: isLandscape ? rowHeight : nil)
+            if !isLandscape { filters }
+        }
+    }
+
+    private var titleView: some View {
+        ZStack(alignment: .leading) {
+            if isOffline {
+                OfflineTitle()
+                    .transition(offlineTransition)
+            } else {
+                Text(title)
+                    .font(isLandscape ? .title2 : .largeTitle)
+                    .fontWeight(.bold)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .transition(.opacity)
+            }
+        }
+        // The filters take what the title leaves.
+        .layoutPriority(1)
+        .animation(.smooth(duration: 0.35), value: isOffline)
+    }
+
+    /// The filters scroll in from under the title and out under the icons.
+    private var inlineFilters: some View {
+        ZStack(alignment: .leading) {
+            // Takes the width without filters too, so the icons stay on the right.
+            Color.clear.frame(height: 0)
+            filters.mask {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: DesignTokens.screenHPadding)
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: DesignTokens.screenHPadding)
                 }
             }
-            .animation(.smooth(duration: 0.35), value: isOffline)
-            Spacer()
-            // 36 pt icons with 12 pt between them, so they don't crowd. Each takes taps on 44 pt.
-            HStack(spacing: 12) {
-                if let onAdd {
-                    Button(action: onAdd) {
-                        Image(systemName: "plus")
-                            .font(.title3)
-                            .foregroundStyle(.secondary)
-                            .frame(width: 36, height: 36)
-                            .tapArea(outset: 4)
-                    }
-                    .buttonStyle(IconPressStyle(motion: .plusTurn))
-                    .accessibilityLabel("New Playlist")
-                }
+        }
+    }
 
-                if let incognito {
-                    Button { incognito.wrappedValue.toggle() } label: {
-                        Image(systemName: "eyeglasses")
-                            .font(.title3)
-                            .glyphMotion(incognito.wrappedValue ? .glassesOn : .glassesOff, trigger: incognito.wrappedValue)
-                            .foregroundStyle(incognito.wrappedValue ? AnyShapeStyle(settings.accentColor) : AnyShapeStyle(.secondary))
-                            .frame(width: 36, height: 36)
-                            .tapArea(outset: 4)
-                    }
-                    .buttonStyle(IconPressStyle())
-                    .accessibilityLabel(incognito.wrappedValue ? "Turn Off Incognito" : "Turn On Incognito")
-                    .sensoryFeedback(.selection, trigger: incognito.wrappedValue)
-                }
-
-                if account.isLoggedIn {
-                    Button { path.append(DetailRoute.activity) } label: {
-                        Image(systemName: "bell")
-                            .font(.title3)
-                            .glyphMotion(.bellRing, trigger: activity.arrivals)
-                            .foregroundStyle(.secondary)
-                            .frame(width: 36, height: 36)
-                            .overlay(alignment: .topTrailing) { unseenBadge.animation(.snappy, value: activity.unseen) }
-                            .tapArea(outset: 4)
-                    }
-                    .buttonStyle(IconPressStyle())
-                    .accessibilityLabel(activity.unseen > 0 ? "Notifications, \(activity.unseen) new" : "Notifications")
-                }
-
-                Button { path.append(DetailRoute.history) } label: {
-                    Image(systemName: "clock.arrow.circlepath")
+    private var buttons: some View {
+        // 36 pt icons with 12 pt between them, so they don't crowd. Each takes taps on 44 pt.
+        HStack(spacing: 12) {
+            if let onAdd {
+                Button(action: onAdd) {
+                    Image(systemName: "plus")
                         .font(.title3)
                         .foregroundStyle(.secondary)
                         .frame(width: 36, height: 36)
                         .tapArea(outset: 4)
                 }
-                .buttonStyle(IconPressStyle(motion: .clockBack))
-                .accessibilityLabel("History")
-
-                AccountButtonView(
-                    isLoggedIn: account.isLoggedIn,
-                    accountImageUrl: account.accountImageUrl,
-                    onTap: { path.append(DetailRoute.settings) }
-                )
-                .accessibilityLabel("Account")
+                .buttonStyle(IconPressStyle(motion: .plusTurn))
+                .accessibilityLabel("New Playlist")
             }
+
+            if let incognito {
+                Button { incognito.wrappedValue.toggle() } label: {
+                    Image(systemName: "eyeglasses")
+                        .font(.title3)
+                        .glyphMotion(incognito.wrappedValue ? .glassesOn : .glassesOff, trigger: incognito.wrappedValue)
+                        .foregroundStyle(incognito.wrappedValue ? AnyShapeStyle(settings.accentColor) : AnyShapeStyle(.secondary))
+                        .frame(width: 36, height: 36)
+                        .tapArea(outset: 4)
+                }
+                .buttonStyle(IconPressStyle())
+                .accessibilityLabel(incognito.wrappedValue ? "Turn Off Incognito" : "Turn On Incognito")
+                .sensoryFeedback(.selection, trigger: incognito.wrappedValue)
+            }
+
+            if account.isLoggedIn {
+                Button { path.append(DetailRoute.activity) } label: {
+                    Image(systemName: "bell")
+                        .font(.title3)
+                        .glyphMotion(.bellRing, trigger: activity.arrivals)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 36, height: 36)
+                        .overlay(alignment: .topTrailing) { unseenBadge.animation(.snappy, value: activity.unseen) }
+                        .tapArea(outset: 4)
+                }
+                .buttonStyle(IconPressStyle())
+                .accessibilityLabel(activity.unseen > 0 ? "Notifications, \(activity.unseen) new" : "Notifications")
+            }
+
+            Button { path.append(DetailRoute.history) } label: {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 36, height: 36)
+                    .tapArea(outset: 4)
+            }
+            .buttonStyle(IconPressStyle(motion: .clockBack))
+            .accessibilityLabel("History")
+
+            AccountButtonView(
+                isLoggedIn: account.isLoggedIn,
+                accountImageUrl: account.accountImageUrl,
+                onTap: { path.append(DetailRoute.settings) }
+            )
+            .accessibilityLabel("Account")
         }
-        .padding(.horizontal, DesignTokens.screenHPadding)
-        .padding(.vertical, 8)
     }
 
     private var offlineTransition: AnyTransition {
@@ -124,7 +168,24 @@ struct TabHeaderView: View {
 }
 
 extension View {
-    /// Pins a tab's header (title, then its filter chips) over the top edge.
+    /// In landscape, a column at the left of the page's list. Each scrolls on its own.
+    /// The list is the same view with and without the column, so it keeps its state on rotation.
+    func sideColumn<Side: View>(
+        isShown: Bool,
+        width: CGFloat = DesignTokens.sideColumnWidth,
+        @ViewBuilder side: () -> Side
+    ) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            if isShown {
+                ScrollView { side() }
+                    .scrollIndicators(.hidden)
+                    .frame(width: width)
+            }
+            self
+        }
+    }
+
+    /// Pins a tab's header (title and filter chips) over the top edge.
     /// The content scrolls under it, faded out by a gradient of the page colour.
     func tabHeader<Header: View>(@ViewBuilder _ header: () -> Header) -> some View {
         safeAreaInset(edge: .top, spacing: 0) {

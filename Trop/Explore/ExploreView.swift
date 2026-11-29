@@ -9,6 +9,7 @@ import SwiftUI
 
 struct ExploreView: View {
     @Environment(SettingsStore.self) private var settings
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var viewModel = ExploreViewModel()
     @Bindable private var router = AppRouter.shared
 
@@ -21,23 +22,7 @@ struct ExploreView: View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .tabHeader {
-                    TabHeaderView(title: "Explore", path: $router.explorePath)
-                    if viewModel.phase == .idle || viewModel.phase == .loading {
-                        // The chips come with the page: placeholders keep their place.
-                        ShimmerChips(count: 6, width: 84)
-                    } else if !viewModel.moods.isEmpty {
-                        if let family = viewModel.selectedFamily, let sub = chosenSubgenre {
-                            pathChips(family: family, subgenre: sub)
-                        } else {
-                            FilterChipBar(
-                                items: MoodFamily.entries(for: viewModel.moods),
-                                id: \.id,
-                                title: \.title,
-                                isSelected: isSelected,
-                                onTap: tap
-                            )
-                        }
-                    }
+                    TabHeaderView(title: "Explore", path: $router.explorePath) { filters }
                 }
                 .toolbar(.hidden, for: .navigationBar)
                 .detailRouteDestinations()
@@ -53,6 +38,26 @@ struct ExploreView: View {
     }
 
     // MARK: - Chips
+
+    @ViewBuilder
+    private var filters: some View {
+        if viewModel.phase == .idle || viewModel.phase == .loading {
+            // The chips come with the page: placeholders keep their place.
+            ShimmerChips(count: 6, width: 84)
+        } else if !viewModel.moods.isEmpty {
+            if let family = viewModel.selectedFamily, let sub = chosenSubgenre {
+                pathChips(family: family, subgenre: sub)
+            } else {
+                FilterChipBar(
+                    items: MoodFamily.entries(for: viewModel.moods),
+                    id: \.id,
+                    title: \.title,
+                    isSelected: isSelected,
+                    onTap: tap
+                )
+            }
+        }
+    }
 
     private func isSelected(_ entry: MoodFamily.Entry) -> Bool {
         switch entry.kind {
@@ -182,20 +187,43 @@ struct ExploreView: View {
     }
 
     private var sectionsList: some View {
-        ScrollView {
+        feed(viewModel.sections, newReleases: viewModel.newReleases)
+            .refreshable { await viewModel.refresh() }
+    }
+
+    /// In landscape, one section stays at the left.
+    private func feed(
+        _ sections: [ExploreSection],
+        newReleases: ExploreViewModel.NewReleases? = nil,
+        clearFilter: @escaping () -> Void = {}
+    ) -> some View {
+        let side = sideSection(of: sections, newReleasesId: newReleases?.sectionId)
+        return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 subgenreCards
                 ExploreSectionsList(
-                    sections: viewModel.sections,
+                    sections: sections.filter { $0.id != side?.id },
                     pendingRoute: $pendingRoute,
-                    newReleases: viewModel.newReleases
+                    newReleases: newReleases
                 )
             }
-            .scrollsToTopOnTabReselect(2)
+            .scrollsToTopOnTabReselect(2, clearFilter: clearFilter)
         }
         .scrollIndicators(.automatic)
         .miniPlayerTracksScroll()
-        .refreshable { await viewModel.refresh() }
+        .sideColumn(isShown: side != nil) {
+            if let side {
+                ExploreSectionsList(sections: [side], pendingRoute: $pendingRoute, newReleases: newReleases)
+                    .scrollsToTopOnTabReselect(2)
+            }
+        }
+    }
+
+    /// New Releases, or the first section. None when nothing would be left beside it.
+    private func sideSection(of sections: [ExploreSection], newReleasesId: ExploreSection.ID?) -> ExploreSection? {
+        let shown = sections.filter { $0.kind != .moods }
+        guard verticalSizeClass == .compact, shown.count > 1 else { return nil }
+        return shown.first { $0.id == newReleasesId } ?? shown.first
     }
 
     /// The chosen mood's page in place of the feed: its new releases first,
@@ -210,17 +238,9 @@ struct ExploreView: View {
                     description: Text("Nothing found for \(mood.title).")
                 )
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        subgenreCards
-                        ExploreSectionsList(sections: sections, pendingRoute: $pendingRoute)
-                    }
-                    .scrollsToTopOnTabReselect(2) { viewModel.selectFamily(nil) }
-                }
-                .scrollIndicators(.automatic)
-                .miniPlayerTracksScroll()
-                // Keyed by mood, so switching moods starts at the top.
-                .id(mood.id)
+                feed(sections, clearFilter: { viewModel.selectFamily(nil) })
+                    // Keyed by mood, so switching moods starts at the top.
+                    .id(mood.id)
             }
         } else {
             MoodDetailSkeletonView { subgenreCards }
@@ -329,15 +349,20 @@ struct ExploreSectionsList: View {
 /// Loading placeholder mirroring the Explore tab: new releases, then the
 /// Trending song columns. The section builders mirror
 /// `ExploreSectionsList`, so the mood page skeleton reuses them.
+/// In landscape, both have their first section at the left.
 private struct ExploreSkeletonView: View {
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    private var isLandscape: Bool { verticalSizeClass == .compact }
+
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                NewReleasesSkeleton()
+                if !isLandscape { NewReleasesSkeleton() }
                 Self.songsSection(titleWidth: 120)
             }
         }
         .scrollIndicators(.hidden)
+        .sideColumn(isShown: isLandscape) { NewReleasesSkeleton() }
         .allowsHitTesting(false)
         .shimmerClock()
     }
@@ -391,18 +416,21 @@ private struct ExploreSkeletonView: View {
 /// `ExploreSectionsList`: new releases, song columns, then card carousels.
 private struct MoodDetailSkeletonView<Header: View>: View {
     @ViewBuilder var header: Header
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    private var isLandscape: Bool { verticalSizeClass == .compact }
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 header
                 // The order of `ExploreViewModel.moodOrder`: new releases, songs, the rest.
-                ExploreSkeletonView.cardsSection(titleWidth: 220)
+                if !isLandscape { ExploreSkeletonView.cardsSection(titleWidth: 220) }
                 ExploreSkeletonView.songsSection(titleWidth: 80)
                 ExploreSkeletonView.cardsSection(titleWidth: 200)
             }
         }
         .scrollIndicators(.hidden)
+        .sideColumn(isShown: isLandscape) { ExploreSkeletonView.cardsSection(titleWidth: 220) }
         .allowsHitTesting(false)
         .shimmerClock()
     }
