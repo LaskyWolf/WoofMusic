@@ -106,7 +106,7 @@ struct YouTubeGridItemView: View {
     private var card: some View {
         Button(action: onTap) {
             VStack(alignment: isArtist ? .center : .leading, spacing: 4) {
-                AsyncImageView(url: item.thumbnailUrl)
+                AsyncImageView(url: item.thumbnailUrl, videoId: item.videoId)
                     .aspectRatio(1, contentMode: .fill)
                     .frame(width: Self.artworkSize, height: Self.artworkSize)
                     // Artists are round, albums and playlists are rounded squares.
@@ -143,7 +143,7 @@ struct YouTubeGridItemView: View {
                 .anchorPreference(key: TextBlockBounds.self, value: .bounds) { $0 }
             }
             .frame(width: Self.artworkSize, height: Self.cardHeight + (reservesPlaylistLift ? PlaylistEdgeMetrics.lift : 0), alignment: .top)
-            .greyedOut(songItem?.isAvailable == false)
+            .greyedOut(songItem?.isPlayable == false)
         }
         .buttonStyle(ZoomPressStyle())
         .cardMenu(for: item)
@@ -199,11 +199,11 @@ struct YouTubeListItemView: View {
 
     private func row(subtitle: String) -> some View {
         HStack(spacing: DesignTokens.rowSpacing) {
-            AsyncImageView(url: item.thumbnailUrl)
+            AsyncImageView(url: item.thumbnailUrl, videoId: item.videoId)
                 .frame(width: Self.artSize, height: Self.artSize)
                 .clipShape(RoundedRectangle(cornerRadius: Self.artRadius, style: .continuous))
                 .coverZoomSource(YTItemRouter.detailRoute(for: item))
-                .greyedOut(songItem?.isAvailable == false)
+                .greyedOut(songItem?.isPlayable == false)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
@@ -219,10 +219,9 @@ struct YouTubeListItemView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .greyedOut(songItem?.isAvailable == false)
+            .greyedOut(songItem?.isPlayable == false)
 
             ItemDownloadedBadge(item: item)
-            if case .song(let song) = item { RowHeartButton(song: song) }
         }
         .padding(.horizontal, DesignTokens.screenHPadding)
         .frame(minHeight: Self.rowHeight)

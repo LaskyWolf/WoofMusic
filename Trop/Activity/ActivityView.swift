@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import UserNotifications
 
 /// One entry of Notifications: a new release from a followed artist.
 struct ActivityItem: Identifiable {
@@ -13,6 +14,7 @@ struct ActivityItem: Identifiable {
     let thumbnail: String?
     /// The page it opens: an album, artist, playlist or podcast.
     let route: DetailRoute?
+    let release: ReleaseMatch
     var isRead: Bool
 }
 
@@ -66,27 +68,43 @@ final class ActivityStore {
 
     /// Nil until the first load ends.
     private(set) var sections: [ActivitySection]?
+    /// Goes up when a load finds unread entries that weren't there before. The bell rings on it.
+    private(set) var arrivals = 0
     private var loading: Task<Void, Never>?
     private var loadedAt: Date?
     /// App launches and returns to the app within this reuse the last load; pull to refresh doesn't.
     private static let freshFor: TimeInterval = 60 * 60
 
     var unseen: Int {
-        sections?.reduce(0) { $0 + $1.items.count(where: { !$0.isRead }) } ?? 0
+        unreadIds.count
+    }
+
+    private var unreadIds: Set<String> {
+        Set((sections ?? []).flatMap(\.items).filter { !$0.isRead }.map(\.id))
     }
 
     private static let seenKey = "activity.seen"
-    private static let seenLimit = 500
+    /// Releases already played, which leave the list.
+    private static let heardKey = "activity.heard"
+    private static let savedLimit = 500
+    /// Plays checked on each load, for releases heard before they were listed.
+    private static let historyLimit = 500
 
-    static var seenIds: Set<String> {
-        Set(UserDefaults.standard.stringArray(forKey: seenKey) ?? [])
+    private static func savedIds(_ key: String) -> Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+    }
+
+    private static func save(_ ids: Set<String>, under key: String) {
+        let saved = UserDefaults.standard.stringArray(forKey: key) ?? []
+        UserDefaults.standard.set(Array((saved.filter { !ids.contains($0) } + ids).suffix(savedLimit)), forKey: key)
     }
 
     /// Fetches the releases again. A call during a load waits for that load.
     func refresh() async {
         if let loading { return await loading.value }
         let task = Task {
-            let items = await ReleaseFeed.items(seen: Self.seenIds)
+            let items = await ReleaseFeed.items(seen: Self.savedIds(Self.seenKey))
+            let history = (try? await DatabaseService.shared.fetchHistory(limit: Self.historyLimit)) ?? []
             // A cancelled load is partial: keep what is shown.
             guard !Task.isCancelled else { return }
             guard let items else {
@@ -94,12 +112,34 @@ final class ActivityStore {
                 if sections == nil { sections = [] }
                 return
             }
-            sections = items.isEmpty ? [] : [ActivitySection(title: "New releases", items: items)]
+            let heard = await Self.heard(items, in: history.compactMap(\.song))
+            if !heard.isEmpty { Self.save(heard, under: Self.heardKey) }
+            let heardIds = Self.savedIds(Self.heardKey)
+            // Entries opened while this load ran are in the saved ids, not in `items`.
+            let seenIds = Self.savedIds(Self.seenKey)
+            let known = unreadIds
+            let current = items.filter { !heardIds.contains($0.id) }.map { item in
+                var item = item
+                item.isRead = item.isRead || seenIds.contains(item.id)
+                return item
+            }
+            withAnimation(.snappy) {
+                sections = current.isEmpty ? [] : [ActivitySection(title: "New releases", items: current)]
+            }
+            if !unreadIds.isSubset(of: known) { arrivals += 1 }
             loadedAt = Date()
+            Self.clearNotifications(heardIds.union(seenIds))
         }
         loading = task
         await task.value
         loading = nil
+    }
+
+    /// Off the main thread: it compares every entry with hundreds of plays.
+    nonisolated private static func heard(_ items: [ActivityItem], in songs: [SongEntity]) async -> Set<String> {
+        Set(items.filter { item in
+            songs.contains { item.release.includes(artists: $0.artistName ?? "", title: $0.title, album: $0.albumName, albumId: nil) }
+        }.map(\.id))
     }
 
     /// `refresh`, unless the last load is under an hour old.
@@ -122,21 +162,44 @@ final class ActivityStore {
     /// Saves the ids as seen and updates the rows, which clears them from the badge.
     func markSeen(_ ids: Set<String>) {
         guard !ids.isEmpty else { return }
-        let saved = UserDefaults.standard.stringArray(forKey: Self.seenKey) ?? []
-        let updated = saved.filter { !ids.contains($0) } + ids
-        UserDefaults.standard.set(Array(updated.suffix(Self.seenLimit)), forKey: Self.seenKey)
+        Self.save(ids, under: Self.seenKey)
+        Self.clearNotifications(ids)
         guard var sections else { return }
         for section in sections.indices {
             for row in sections[section].items.indices where ids.contains(sections[section].items[row].id) {
                 sections[section].items[row].isRead = true
             }
         }
-        self.sections = sections
+        withAnimation(.snappy) { self.sections = sections }
+    }
+
+    /// Takes the releases this song belongs to off the list and the badge.
+    func markHeard(_ song: SongItem) {
+        guard var sections else { return }
+        let artists = song.artists.map(\.name).joined(separator: ", ")
+        let heard = Set(sections.flatMap(\.items).filter {
+            $0.release.includes(artists: artists, title: song.title, album: song.album, albumId: song.albumId)
+        }.map(\.id))
+        guard !heard.isEmpty else { return }
+        Self.save(heard, under: Self.heardKey)
+        Self.clearNotifications(heard)
+        for index in sections.indices { sections[index].items.removeAll { heard.contains($0.id) } }
+        sections.removeAll(where: \.items.isEmpty)
+        withAnimation(.snappy) { self.sections = sections }
+    }
+
+    /// Removes their notifications from iOS's Notification Center.
+    private static func clearNotifications(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        let center = UNUserNotificationCenter.current()
+        center.removeDeliveredNotifications(withIdentifiers: Array(ids))
+        center.removePendingNotificationRequests(withIdentifiers: Array(ids))
     }
 }
 
 struct ActivityView: View {
     private let store = ActivityStore.shared
+    @Environment(\.scenePhase) private var scenePhase
     @State private var seenOnPage: Set<String> = []
 
     var body: some View {
@@ -180,10 +243,13 @@ struct ActivityView: View {
             if store.sections == nil { await store.refresh() }
         }
         .refreshable { await store.refresh() }
-        .onDisappear {
-            store.markSeen(seenOnPage)
-            seenOnPage = []
-        }
+        .onDisappear(perform: saveSeen)
+        .onChange(of: scenePhase) { if scenePhase == .background { saveSeen() } }
+    }
+
+    private func saveSeen() {
+        store.markSeen(seenOnPage)
+        seenOnPage = []
     }
 
     private func open(_ item: ActivityItem) {

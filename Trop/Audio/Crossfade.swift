@@ -128,12 +128,11 @@ final class Crossfade {
             if !promoted, let plan, np.nextSong?.videoId != plan.toId { reset(reason: "queue changed") }
             return
         }
-        guard isEnabled, np.hasNext, !np.isRepeatOn, !SleepTimer.shared.stopsAtSongEnd,
+        guard isEnabled, let next = np.nextSong?.videoId, !np.isRepeatOn, !SleepTimer.shared.stopsAtSongEnd,
               let current = np.videoId, np.duration > 30, np.duration < 600 else {
             if phase != .idle { reset(reason: "transitions turned off, repeat, sleep timer or no next song") }
             return
         }
-        let next = np.queueSongs[np.queueIndex + 1].videoId
         if let plan, plan.fromId != current || plan.toId != next {
             reset(reason: "queue changed")
         }

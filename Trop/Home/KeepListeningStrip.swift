@@ -155,7 +155,7 @@ struct KeepListeningStrip: View {
 
     @ViewBuilder
     private func artwork(for item: YTItem) -> some View {
-        let image = AsyncImageView(url: item.thumbnailUrl)
+        let image = AsyncImageView(url: item.thumbnailUrl, videoId: item.videoId)
             .frame(width: Self.coverSize, height: Self.coverSize)
         let shape = RoundedRectangle(cornerRadius: Self.coverRadius, style: .continuous)
         // Artists are round, playlists a rounded square with two layered

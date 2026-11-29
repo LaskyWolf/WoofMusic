@@ -163,8 +163,7 @@ struct HistoryScreenView: View {
             SongRowView(
                 song: row.song,
                 artSize: DesignTokens.artSmall, artRadius: DesignTokens.cardRadius,
-                onTap: { if !isSelecting { play(row.song) } },
-                showsMenuButton: false
+                onTap: { if !isSelecting { play(row.song) } }
             )
         }
     }
@@ -190,8 +189,7 @@ struct HistoryScreenView: View {
             onSelect: {
                 isSelecting = true
                 selectedEvents = [event]
-            },
-            showsMenuButton: false
+            }
         )
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) {

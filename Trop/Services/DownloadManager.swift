@@ -238,8 +238,10 @@ final class DownloadManager: ObservableObject {
             rebuilt.removeValue(forKey: id)
         }
 
+        for track in missing where rebuilt[track.id] == nil { DownloadCovers.shared.remove(track.id) }
         apply(rebuilt)
         isLoaded = true
+        loadCovers()
     }
 
     /// Matches database rows to files in `downloadsDir`. Touches only the
@@ -271,6 +273,11 @@ final class DownloadManager: ObservableObject {
             plan.orphans.append(ReconcilePlan.Orphan(videoId: videoId, url: url, modified: modified))
         }
         return plan
+    }
+
+    private func loadCovers() {
+        let songs = tracks.map { DownloadCovers.Song(id: $0.id, file: $0.localPath, thumbnailUrl: $0.thumbnailUrl) }
+        DownloadCovers.shared.load(for: songs, in: downloadsDir)
     }
 
     private func apply(_ newTracks: [String: DownloadedTrackEntity]) {
@@ -455,7 +462,7 @@ extension DownloadManager {
                 try? fileManager.removeItem(at: fileURL)
             }
 
-            async let artworkData = prefetchArtwork(from: song.thumbnailUrl)
+            async let artworkData = prefetchArtwork(for: song)
 
             setProgress(0.05, for: videoId)
             let resolveStart = CFAbsoluteTimeGetCurrent()
@@ -597,6 +604,7 @@ extension DownloadManager {
     private func register(_ entity: DownloadedTrackEntity) async {
         tracksById[entity.id] = entity
         apply(tracksById)
+        loadCovers()
         do {
             try await DatabaseService.shared.insertOrReplace(entity)
         } catch {
@@ -701,13 +709,11 @@ extension DownloadManager {
         downloads[videoId] = .downloading(clamped)
     }
 
-    private func prefetchArtwork(from thumbnailUrl: String?) async -> Data? {
+    private func prefetchArtwork(for song: SongItem) async -> Data? {
         // Embed the player-size cover: the row thumbnail is ~120px and looks
         // pixelated when the player shows the embedded art full screen.
-        guard let thumbUrl = ArtworkURLs.highRes(thumbnailUrl) ?? thumbnailUrl,
-              let url = URL(string: thumbUrl) else { return nil }
-        guard let image = try? await ArtworkLoader.image(for: url) else { return nil }
-        return image.jpegData(compressionQuality: 0.9)
+        await DownloadCovers.remoteImage(for: song.videoId, thumbnailUrl: song.thumbnailUrl)?
+            .jpegData(compressionQuality: 0.9)
     }
 
     // MARK: - File Transfer (ffmpeg)
@@ -811,6 +817,7 @@ extension DownloadManager {
         lastReportedProgress.removeValue(forKey: videoId)
         downloads[videoId] = .notStarted
         tracksById.removeValue(forKey: videoId)
+        DownloadCovers.shared.remove(videoId)
 
         if let entity = try? await DatabaseService.shared.fetchOne(DownloadedTrackEntity.self, key: videoId) {
             if let url = resolvedURL(for: entity) {
@@ -847,6 +854,7 @@ extension DownloadManager {
         downloads.removeAll()
         lastReportedProgress.removeAll()
         apply([:])
+        DownloadCovers.shared.removeAll()
     }
 
     // MARK: - Local URL Resolution

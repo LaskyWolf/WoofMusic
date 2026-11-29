@@ -71,12 +71,17 @@ final class NowPlaying {
     private var originalQueue: [SongItem]?
     private var originalIndex: Int = 0
 
-    var hasNext: Bool {
-        queueIndex + 1 < queueSongs.count
+    var hasNext: Bool { nextIndex != nil }
+
+    var hasPrevious: Bool { previousIndex != nil }
+
+    /// The songs Next and Previous go to. Offline they pass over the ones that aren't downloaded.
+    private var nextIndex: Int? {
+        Self.playableIndex(in: queueSongs, after: queueIndex, step: 1) { $0.isPlayable }
     }
 
-    var hasPrevious: Bool {
-        queueIndex > 0
+    private var previousIndex: Int? {
+        Self.playableIndex(in: queueSongs, after: queueIndex, step: -1) { $0.isPlayable }
     }
 
     /// The current song and its queue neighbours, the pages the track swipe slides between.
@@ -85,11 +90,11 @@ final class NowPlaying {
     }
 
     var previousSong: SongItem? {
-        queueSongs.indices.contains(queueIndex - 1) ? queueSongs[queueIndex - 1] : nil
+        previousIndex.map { queueSongs[$0] }
     }
 
     var nextSong: SongItem? {
-        queueSongs.indices.contains(queueIndex + 1) ? queueSongs[queueIndex + 1] : nil
+        nextIndex.map { queueSongs[$0] }
     }
 
     var isBarPresented: Bool {
@@ -101,6 +106,8 @@ final class NowPlaying {
     private var isResolvingNext = false
     /// Timestamps of the last mid-play failure per videoId, to bound retries.
     private var lastFailureAt: [String: Date] = [:]
+    /// Songs that failed to start one after the other.
+    private var failuresInARow = 0
     /// Position the progress timer last saw move, and since when it stands still.
     private var stallWatch: (position: TimeInterval, since: Date)?
     /// Seconds a playing song may stand still before its stream is reloaded.
@@ -230,6 +237,16 @@ final class NowPlaying {
         }
     }
 
+    /// The first song past `index` that can play, forwards or backwards.
+    static func playableIndex(in songs: [SongItem], after index: Int, step: Int, canPlay: (SongItem) -> Bool) -> Int? {
+        var candidate = index + step
+        while songs.indices.contains(candidate) {
+            if canPlay(songs[candidate]) { return candidate }
+            candidate += step
+        }
+        return nil
+    }
+
     /// Ensures `queueIndex` points at a valid entry
     func repairQueueIndex() {
         if queueSongs.isEmpty {
@@ -305,10 +322,9 @@ final class NowPlaying {
     }
 
     func playNext(automatic: Bool = false) {
-        guard hasNext else { return }
-        guard !isResolvingNext else { return }
+        guard let next = nextIndex, !isResolvingNext else { return }
         if !automatic { lastManualSkipTime = Date() }
-        queueIndex += 1
+        queueIndex = next
         playCurrentSong(logContext: "playNext", skipsOnFailure: automatic)
     }
 
@@ -326,11 +342,10 @@ final class NowPlaying {
     }
 
     func playPrevious() {
-        guard hasPrevious else { return }
-        guard !isResolvingNext else { return }
+        guard let previous = previousIndex, !isResolvingNext else { return }
         lastManualSkipTime = Date()
         playNextEnd = nil
-        queueIndex -= 1
+        queueIndex = previous
         playCurrentSong(logContext: "playPrevious")
     }
 
@@ -351,24 +366,38 @@ final class NowPlaying {
         update(with: song)
         persistQueueState()
         Task {
-            var skipsSong = false
+            var failure: Error?
             do {
                 try await PlaybackManager.shared.resolveAndPlay(videoId: song.videoId)
+                failuresInARow = 0
             } catch {
                 Log.nowPlaying.error("\(logContext) failed: \(error)")
                 if self.videoId == song.videoId {
                     // The previous song's audio must not go on under this title. Play tries again.
                     PlayerController.shared.stop()
-                    // One bad song doesn't end the queue. Offline, the next ones would fail too.
-                    skipsSong = skipsOnFailure && !(error is URLError)
+                    // One bad song doesn't end the queue.
+                    if !error.isCancellation, skipsOnFailure || error is URLError { failure = error }
                 }
             }
             if manageResolvingFlag {
                 isResolvingNext = false
             }
             afterResolve?()
-            if skipsSong { playNext(automatic: true) }
+            if let failure { skipFailedSong(after: failure) }
         }
+    }
+
+    /// Moves past a song that couldn't play. After a network error, or several failures
+    /// in a row, only a downloaded song can follow: the others would fail too.
+    func skipFailedSong(after error: Error?) {
+        failuresInARow += 1
+        let needsDownload = error is URLError || failuresInARow >= Self.maxFailuresInARow
+        let next = Self.playableIndex(in: queueSongs, after: queueIndex, step: 1) {
+            $0.isPlayable && (!needsDownload || DownloadManager.shared.downloadedIds.contains($0.videoId))
+        }
+        guard let next, !isResolvingNext else { return }
+        queueIndex = next
+        playCurrentSong(logContext: "skipFailedSong", skipsOnFailure: true)
     }
 
     func update(title: String, artist: String?, videoId: String, album: String? = nil, artists: [YTArtist] = [], thumbnailUrl: String? = nil) {
@@ -408,7 +437,8 @@ final class NowPlaying {
             .compactMap(\.thumbnailUrl)
             .compactMap { URL(string: ArtworkURLs.highRes($0) ?? $0) }
         let neighborIds = queueSongs.indices.compactMap { index -> String? in
-            guard index == queueIndex - 1 || (index > queueIndex && index <= queueIndex + 3) else { return nil }
+            guard index == queueIndex - 1 || (index > queueIndex && index <= queueIndex + 3),
+                  !LocalSong.isLocal(queueSongs[index].videoId) else { return nil }
             return queueSongs[index].videoId
         }
         urls.append(contentsOf: neighborIds.compactMap { URL(string: Self.artworkURL(for: $0)) })
@@ -524,6 +554,7 @@ final class NowPlaying {
         }
         if let last = lastFailureAt[videoId], Date().timeIntervalSince(last) < 30 {
             isPlaying = false
+            skipFailedSong(after: nil)
             return
         }
         lastFailureAt[videoId] = Date()
@@ -541,10 +572,13 @@ final class NowPlaying {
                 Log.nowPlaying.error("Mid-play recovery failed: \(error)")
                 if self.videoId == videoId {
                     isPlaying = false
+                    if !error.isCancellation { skipFailedSong(after: error) }
                 }
             }
         }
     }
+
+    private static let maxFailuresInARow = 3
 
     static func artworkURL(for videoId: String) -> String {
         ArtworkURLs.fallback(for: videoId)
@@ -577,17 +611,9 @@ final class NowPlaying {
 
     private func loadArtworkFromLocalFile(_ fileURL: URL, videoId: String, thumbnailUrl: String?) {
         Task {
-            let asset = AVURLAsset(url: fileURL)
-            let metadata = try? await asset.load(.metadata)
-            var artworkImage: UIImage?
-            if let metadata {
-                for item in metadata {
-                    if let data = try? await item.load(.dataValue),
-                       let image = UIImage(data: data) {
-                        artworkImage = image
-                        break
-                    }
-                }
+            var artworkImage = await DownloadCovers.embeddedImage(in: fileURL)
+            if artworkImage == nil, let cover = DownloadCovers.shared.fileURL(for: videoId) {
+                artworkImage = try? await ArtworkLoader.image(for: cover)
             }
 
             await MainActor.run {
@@ -596,7 +622,8 @@ final class NowPlaying {
                 // CDN cover unless the embedded one is player-sized.
                 if let artworkImage {
                     publishArtwork(artworkImage, videoId: videoId)
-                    if min(artworkImage.size.width, artworkImage.size.height) * artworkImage.scale >= 600 { return }
+                    let isSharp = min(artworkImage.size.width, artworkImage.size.height) * artworkImage.scale >= 600
+                    if isSharp || Connectivity.shared.isOffline { return }
                 }
                 loadThumbnailFromCDN(videoId: videoId, thumbnailUrl: thumbnailUrl)
             }
@@ -629,21 +656,7 @@ final class NowPlaying {
     private func loadThumbnailFromCDN(videoId: String, thumbnailUrl: String? = nil) {
         // Best source first: the track's own artwork upgraded to full
         // resolution, then ytimg step-downs, then the guaranteed hqdefault.
-        var candidates: [String] = []
-        if let upgraded = ArtworkURLs.highRes(thumbnailUrl) {
-            if let maxRes = ArtworkURLs.maxResVariant(upgraded) {
-                candidates.append(maxRes)
-            }
-            if let standard = ArtworkURLs.sdVariant(upgraded) {
-                candidates.append(standard)
-            }
-            candidates.append(upgraded)
-        }
-        let fallback = Self.artworkURL(for: videoId)
-        if !candidates.contains(fallback) {
-            candidates.append(fallback)
-        }
-        let urls = candidates.compactMap(URL.init(string:))
+        let urls = DownloadCovers.remoteURLs(for: videoId, thumbnailUrl: thumbnailUrl)
         guard !urls.isEmpty else {
             thumbnailUIImage = nil
             thumbnailImage = Image(systemName: "music.note")
@@ -700,8 +713,7 @@ final class NowPlaying {
     }
 
     private func preloadNextTrack() {
-        guard hasNext else { return }
-        let nextId = queueSongs[queueIndex + 1].videoId
+        guard let nextId = nextSong?.videoId, !DownloadManager.shared.downloadedIds.contains(nextId) else { return }
         Task {
             do {
                 _ = try await PlaybackManager.shared.resolve(videoId: nextId)

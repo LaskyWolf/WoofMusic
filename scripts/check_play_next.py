@@ -86,7 +86,17 @@ q.originalQueue = [SongItem("b"), SongItem("a")]
 q.appendToQueue([SongItem("added")])
 expect(["a", "b", "added"])
 assert(q.originalQueue!.map(\.videoId) == ["b", "a", "added"])
-print("PASS: FIFO, advancement, removal, persistence, radio completion, jumps, reset, duplicates and empty queue")
+let mixed = ["a", "b", "saved", "c", "saved2"].map { SongItem($0) }
+func playable(after index: Int, step: Int) -> Int? {
+    QueueCheck.playableIndex(in: mixed, after: index, step: step) { $0.videoId.hasPrefix("saved") }
+}
+assert(playable(after: -1, step: 1) == 2)
+assert(playable(after: 2, step: 1) == 4)
+assert(playable(after: 4, step: 1) == nil)
+assert(playable(after: 4, step: -1) == 2)
+assert(playable(after: 2, step: -1) == nil)
+assert(QueueCheck.playableIndex(in: [], after: 0, step: 1) { _ in true } == nil)
+print("PASS: offline songs, FIFO, advancement, removal, persistence, radio completion, jumps, reset, duplicates and empty queue")
 '''
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory) / "main.swift"

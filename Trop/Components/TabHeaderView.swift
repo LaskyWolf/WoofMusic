@@ -58,9 +58,10 @@ struct TabHeaderView: View {
                     Button { path.append(DetailRoute.activity) } label: {
                         Image(systemName: "bell")
                             .font(.title3)
+                            .glyphMotion(.bellRing, trigger: activity.arrivals)
                             .foregroundStyle(.secondary)
                             .frame(width: 36, height: 36)
-                            .overlay(alignment: .topTrailing) { unseenBadge }
+                            .overlay(alignment: .topTrailing) { unseenBadge.animation(.snappy, value: activity.unseen) }
                             .tapArea(outset: 4)
                     }
                     .buttonStyle(IconPressStyle())
@@ -94,6 +95,7 @@ struct TabHeaderView: View {
         if activity.unseen > 0 {
             Text(activity.unseen > 9 ? "9+" : "\(activity.unseen)")
                 .font(.caption2.bold().monospacedDigit())
+                .contentTransition(.numericText(value: Double(activity.unseen)))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 4)
                 .frame(minWidth: 16, minHeight: 16)

@@ -274,7 +274,8 @@ private struct MiniPlayerProgressLine: View {
 /// resolution, else the ytimg default.
 @MainActor
 private func miniArtworkURL(for song: SongItem) -> URL? {
-    URL(string: ArtworkURLs.highRes(song.thumbnailUrl) ?? NowPlaying.artworkURL(for: song.videoId))
+    if let saved = DownloadCovers.shared.fileURL(for: song.videoId) { return saved }
+    return DownloadCovers.shared.address(for: song.videoId, url: ArtworkURLs.highRes(song.thumbnailUrl)).flatMap(URL.init(string:))
 }
 
 /// A queued song's cover. The full player's swipe pages use it too, so both

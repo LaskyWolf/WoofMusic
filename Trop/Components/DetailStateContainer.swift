@@ -48,8 +48,8 @@ struct RetryStateView: View {
 
 /// The scrolling page with its loading / error / empty / content states,
 /// shared by the detail screens.
-/// `noun` derives the standard copy ("Loading album…", "Couldn't load album",
-/// "No album data", "Could not parse album details").
+/// `noun` derives the error copy ("Couldn't load album", "No album data",
+/// "Could not parse album details").
 struct DetailStateContainer<Data, Content: View>: View {
     var isLoading: Bool
     var error: Error?
@@ -62,7 +62,7 @@ struct DetailStateContainer<Data, Content: View>: View {
     var body: some View {
         ScrollView {
             if isLoading {
-                LoadingStateView("Loading \(noun)...")
+                LoadingStateView("Loading…")
                     .containerRelativeFrame(.vertical)
             } else if let error = error {
                 RetryStateView(

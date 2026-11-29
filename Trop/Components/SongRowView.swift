@@ -8,24 +8,7 @@
 import Combine
 import SwiftUI
 
-/// Trailing ⋮ button shared by every song row.
-/// Label for a row's "⋯" song menu.
-struct MoreGlyph: View {
-    @Environment(SettingsStore.self) private var settings
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        Image(systemName: "ellipsis")
-            .font(.body.weight(.semibold))
-            // A pale accent like Amber nearly disappears on white.
-            .foregroundStyle(colorScheme == .light ? settings.accentColor.darkened(toLuminance: 0.3) : settings.accentColor)
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
-            .accessibilityLabel("More")
-    }
-}
-
-/// Round glass button to like or unlike a song: beside a row's ⋯, on a card's cover.
+/// Round glass button to like or unlike a song, on a card.
 struct RowHeartButton: View {
     let song: SongItem
     var size: CGFloat = 34
@@ -50,7 +33,7 @@ struct RowHeartButton: View {
     }
 }
 
-/// Unified song row: artwork + title + artists • duration + overflow menu.
+/// Unified song row: artwork + title + artists • duration. A long press opens its menu.
 /// Replaces AlbumSongRow, PlaylistSongRow, PodcastEpisodeRow, DownloadedSongRow
 /// and the song branch of YouTubeListItemView.
 struct SongRowView: View {
@@ -59,16 +42,14 @@ struct SongRowView: View {
     var artRadius: CGFloat = DesignTokens.thumbRadius
     var onTap: () -> Void
     var onNavigate: ((DetailRoute) -> Void)?
-    /// Multi-select: shows a checkmark instead of the ⋯ button; `onTap` toggles the song.
+    /// Multi-select: shows a checkmark; `onTap` toggles the song.
     var isSelecting = false
     var isSelected = false
-    /// Starts multi-select from the song menu (⋯ or long press).
+    /// Starts multi-select from the song menu.
     var onSelect: (() -> Void)?
     var onRemove: (() -> Void)?
     /// Off on the Downloads page, where every row would show it.
     var showsDownloadBadge = true
-    /// Off where a long press is the only way to the menu (History).
-    var showsMenuButton = true
 
     @State private var durations = DurationResolver()
     @Environment(SettingsStore.self) private var settings
@@ -77,8 +58,7 @@ struct SongRowView: View {
         if isSelecting {
             rowContent
         } else {
-            // Long pressing anywhere on the row opens the same menu as ⋯. No
-            // background of its own, so the page behind (a blurred cover) shows through.
+            // No background of its own, so the page behind (a blurred cover) shows through.
             SongActionsMenu(song: song, onNavigate: { onNavigate?($0) }, onSelect: onSelect,
                             onRemove: onRemove, asContextMenu: true, menuBackground: nil) {
                 rowContent
@@ -88,10 +68,10 @@ struct SongRowView: View {
 
     private var rowContent: some View {
         HStack(spacing: DesignTokens.rowSpacing) {
-            AsyncImageView(url: song.thumbnailUrl)
+            AsyncImageView(url: song.thumbnailUrl, videoId: song.videoId)
                 .frame(width: artSize, height: artSize)
                 .clipShape(RoundedRectangle(cornerRadius: artRadius, style: .continuous))
-                .greyedOut(!song.isAvailable)
+                .greyedOut(!song.isPlayable)
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -106,11 +86,11 @@ struct SongRowView: View {
                     .foregroundColor(.secondary)
                     .lineLimit(1)
             }
-            .greyedOut(!song.isAvailable)
+            .greyedOut(!song.isPlayable)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-            .accessibilityValue(song.isAvailable ? "" : "Unavailable")
-            .accessibilityAction { if isSelecting || song.isAvailable { onTap() } }
+            .accessibilityValue(song.isPlayable ? "" : song.isAvailable ? "Not downloaded" : "Unavailable")
+            .accessibilityAction { if isSelecting || song.isPlayable { onTap() } }
 
             Spacer()
 
@@ -124,12 +104,6 @@ struct SongRowView: View {
                         .glyphMotion(isSelected ? .pop : .deflate, trigger: isSelected)
                         .frame(minWidth: 44, minHeight: 44)
                         .accessibilityHidden(true)
-                } else if showsMenuButton {
-                    RowHeartButton(song: song)
-                    SongActionsMenu(song: song, onNavigate: { onNavigate?($0) },
-                                    onSelect: onSelect, onRemove: onRemove) {
-                        MoreGlyph()
-                    }
                 }
             }
         }
@@ -139,7 +113,7 @@ struct SongRowView: View {
         .background(isSelected ? settings.accentColor.opacity(0.12) : .clear)
         .contentShape(Rectangle())
         .onTapGesture {
-            if isSelecting || song.isAvailable { onTap() }
+            if isSelecting || song.isPlayable { onTap() }
         }
         .rowPressFeedback()
         .task(id: song.videoId) { await durations.resolve(videoId: song.videoId, knownDuration: song.duration) }

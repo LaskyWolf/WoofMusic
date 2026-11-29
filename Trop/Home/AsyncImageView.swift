@@ -10,18 +10,23 @@ import SwiftUI
 
 struct AsyncImageView: View {
     let url: String?
+    /// The song this cover belongs to. A downloaded song shows its saved cover.
+    var videoId: String?
     var contentMode: ContentMode = .fill
     @Environment(\.displayScale) private var displayScale
     @State private var loadedImage: UIImage?
 
+    private var source: String? { DownloadCovers.shared.address(for: videoId, url: url) }
+
     var body: some View {
+        let source = source
         GeometryReader { geometry in
             let request = imageRequest(targetSize: geometry.size, scale: displayScale)
             Group {
                 // A memory-cache hit shows at once, so scrolling back doesn't flash the placeholder.
                 // The same artwork already shown at another size (a library row, a
                 // grid tile) stands in until this size loads, so headers open with art.
-                if let image = request.flatMap({ Self.cachedImage(for: $0) }) ?? loadedImage ?? Self.anySizeImage(for: url) {
+                if let image = request.flatMap({ Self.cachedImage(for: $0) }) ?? loadedImage ?? Self.anySizeImage(for: source) {
                     Image(uiImage: image)
                         .resizable()
                         .aspectRatio(contentMode: contentMode)
@@ -31,7 +36,7 @@ struct AsyncImageView: View {
                     placeholderView
                 }
             }
-            .task(id: url) {
+            .task(id: source) {
                 await loadImage(request)
             }
         }
@@ -76,7 +81,7 @@ struct AsyncImageView: View {
     }
 
     private func imageRequest(targetSize: CGSize, scale: CGFloat) -> ImageRequest? {
-        guard let urlString = url else { return nil }
+        guard let urlString = source else { return nil }
         // Zero-size layout passes would otherwise make degenerate cache requests.
         let fallbackPixels: CGFloat = 120 * scale
         let displaySize = targetSize.width > 0 && targetSize.height > 0
@@ -85,6 +90,8 @@ struct AsyncImageView: View {
         let imageURL: URL
         if let file = LocalPlaylistCover.fileURL(for: urlString) {
             // Each saved cover gets a new file name, so caching by URL never goes stale.
+            imageURL = file
+        } else if let file = URL(string: urlString), file.isFileURL {
             imageURL = file
         } else {
             // Request the ladder rung covering this surface (BitChord-style),
@@ -101,13 +108,14 @@ struct AsyncImageView: View {
     }
 
     private func loadImage(_ request: ImageRequest?) async {
+        let source = source
         guard let request else {
             loadedImage = nil
             return
         }
         if let cached = Self.cachedImage(for: request) {
             loadedImage = cached
-            Self.rememberAnySize(cached, for: url)
+            Self.rememberAnySize(cached, for: source)
             return
         }
         // This task only runs again when the view reappears, so a failure
@@ -117,7 +125,7 @@ struct AsyncImageView: View {
             do {
                 let image = try await ImagePipeline.shared.image(for: request)
                 guard !Task.isCancelled else { return }
-                Self.rememberAnySize(image, for: url)
+                Self.rememberAnySize(image, for: source)
                 withAnimation(.easeInOut(duration: 0.2)) {
                     loadedImage = image
                 }

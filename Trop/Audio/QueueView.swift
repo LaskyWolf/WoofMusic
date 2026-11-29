@@ -182,7 +182,7 @@ struct QueueView: View {
     }
 
     private func playSong(at index: Int) {
-        guard np.queueSongs.indices.contains(index) else { return }
+        guard np.queueSongs.indices.contains(index), np.queueSongs[index].isPlayable else { return }
         np.lastManualSkipTime = Date()
         np.moveQueueIndex(to: index)
         np.playCurrentSong(logContext: "resolveAndPlay", manageResolvingFlag: false)
@@ -203,11 +203,7 @@ struct QueueView: View {
             }
             let nextIndex = min(index, np.queueSongs.count - 1)
             np.queueIndex = nextIndex
-            let song = np.queueSongs[nextIndex]
-            np.update(with: song)
-            loggedTask(Log.nowPlaying, "removeSong auto-play failed") {
-                try await PlaybackManager.shared.resolveAndPlay(videoId: song.videoId)
-            }
+            np.playCurrentSong(logContext: "removeSong", manageResolvingFlag: false, skipsOnFailure: true)
         } else {
             np.repairQueueIndex()
         }
@@ -227,10 +223,11 @@ struct QueueSongRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            AsyncImageView(url: song.thumbnailUrl)
+            AsyncImageView(url: song.thumbnailUrl, videoId: song.videoId)
                 .frame(width: 44, height: 44)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .opacity(isPlayed ? 0.5 : 1)
+                .greyedOut(!isCurrent && !song.isPlayable)
 
             VStack(alignment: .leading, spacing: 2) {
                 MarqueeText(
@@ -248,6 +245,7 @@ struct QueueSongRow: View {
                         .lineLimit(1)
                 }
             }
+            .greyedOut(!isCurrent && !song.isPlayable)
 
             Spacer()
 

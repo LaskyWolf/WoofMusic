@@ -17,12 +17,21 @@ enum PlaybackQueue {
         #if DEBUG
         selfCheck()
         #endif
-        let (songs, index) = available(songs, startIndex: startIndex)
+        let (songs, start) = available(songs, startIndex: startIndex)
         guard !songs.isEmpty else { return }
+        // Offline, the first downloaded song from there on starts. With none, what is playing goes on.
+        guard let index = NowPlaying.playableIndex(in: songs, after: start - 1, step: 1, canPlay: { $0.isPlayable }) else { return }
         let first = songs[index]
         NowPlaying.shared.setQueue(songs, startIndex: index)
         loggedTask(log, "\(context) failed") {
-            try await PlaybackManager.shared.resolveAndPlay(videoId: first.videoId)
+            do {
+                try await PlaybackManager.shared.resolveAndPlay(videoId: first.videoId)
+            } catch let error as URLError where !error.isCancellation {
+                if NowPlaying.shared.currentSong?.videoId == first.videoId {
+                    NowPlaying.shared.skipFailedSong(after: error)
+                }
+                throw error
+            }
         }
     }
 
@@ -55,7 +64,7 @@ enum PlaybackQueue {
 
     /// Plays `song`, reusing `songs` as the queue when it contains it.
     static func play(_ song: SongItem, in songs: [SongItem], log: AppLogger, context: String) {
-        guard song.isAvailable else { return }
+        guard song.isPlayable else { return }
         if let index = songs.firstIndex(where: { $0.videoId == song.videoId }) {
             play(songs, startIndex: index, log: log, context: context)
         } else {
@@ -92,7 +101,7 @@ enum PlaybackQueue {
     /// Plays a single song, then continues with its radio queue when available.
     /// Used by Home/Search/Explore tap-to-play.
     static func playSingleWithRadio(_ song: SongItem, log: AppLogger) {
-        guard song.isAvailable else { return }
+        guard song.isPlayable else { return }
         NowPlaying.shared.setQueue([song], startIndex: 0)
         Task { @MainActor in
             do {

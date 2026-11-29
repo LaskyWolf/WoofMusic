@@ -108,7 +108,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 detailText: song.artists.map(\.name).joined(separator: ", "),
                 image: UIImage(systemName: "music.note")
             )
-            loadArtwork(song.thumbnailUrl, into: item)
+            loadArtwork(DownloadCovers.shared.address(for: song.videoId, url: song.thumbnailUrl), into: item)
             item.handler = { [weak self] _, completion in
                 MainActor.assumeIsolated {
                     guard let self else { return }

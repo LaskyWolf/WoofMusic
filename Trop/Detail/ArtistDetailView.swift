@@ -309,7 +309,8 @@ struct ArtistDetailView: View {
             isLoading: viewModel.isLoading,
             error: viewModel.error,
             data: viewModel.artist,
-            noun: "artist",
+            // Profiles and channels open here too.
+            noun: "page",
             emptyIcon: "music.mic",
             retry: { await viewModel.load() }
         ) { artist in

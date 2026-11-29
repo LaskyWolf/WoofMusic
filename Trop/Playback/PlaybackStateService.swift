@@ -164,6 +164,12 @@ actor PlaybackStateService {
     }
 
     private func recordPlayback(videoId: String, playTimeMs: Int64) async {
+        if !SettingsStore.shared.isIncognito {
+            await MainActor.run {
+                guard let song = NowPlaying.shared.queueSongs.first(where: { $0.videoId == videoId }) else { return }
+                ActivityStore.shared.markHeard(song)
+            }
+        }
         guard SettingsStore.shared.trackPlayHistory, !SettingsStore.shared.isIncognito else {
             Log.playbackState.debug("Play history tracking disabled — skipping recording")
             return

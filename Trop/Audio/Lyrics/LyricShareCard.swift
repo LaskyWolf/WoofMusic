@@ -216,7 +216,7 @@ struct SongShareSheet: View {
     /// ImageRenderer can't wait for async images, so the cover is loaded first.
     /// Without it the card shows a note on the cover's colours.
     private func load() async {
-        let address = song.thumbnailUrl.map { ArtworkURLs.highRes($0) ?? $0 }
+        let address = DownloadCovers.shared.address(for: song.videoId, url: ArtworkURLs.highRes(song.thumbnailUrl))
         var loaded: UIImage?
         if let url = address.flatMap(URL.init(string:)) {
             loaded = try? await ArtworkLoader.image(for: url)

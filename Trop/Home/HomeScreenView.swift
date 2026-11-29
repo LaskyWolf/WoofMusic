@@ -424,7 +424,7 @@ private struct QuickPickCard: View {
         Button(action: onTap) {
             Color.clear
                 .aspectRatio(1, contentMode: .fit)
-                .overlay { AsyncImageView(url: song.thumbnailUrl).scaledToFill() }
+                .overlay { AsyncImageView(url: song.thumbnailUrl, videoId: song.videoId).scaledToFill() }
                 .overlay(alignment: .bottom) {
                     HStack(spacing: 4) {
                         Text(song.title)
@@ -451,7 +451,7 @@ private struct QuickPickCard: View {
                     .glyphMotion(isPinned ? .pinStick : nil, trigger: isPinned)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .greyedOut(!song.isAvailable)
+                .greyedOut(!song.isPlayable)
         }
         .buttonStyle(ZoomPressStyle())
     }

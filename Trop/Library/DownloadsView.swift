@@ -82,7 +82,7 @@ struct DownloadsView: View {
     private func header(songs: [SongItem]) -> some View {
         PlaylistHeaderView(
             title: "Downloads",
-            thumbnails: Array(tracks.prefix(4).compactMap(\.thumbnailUrl)),
+            thumbnails: Array(tracks.prefix(4).compactMap { DownloadCovers.shared.address(for: $0.id, url: $0.thumbnailUrl) }),
             songCount: tracks.count,
             duration: tracks.reduce(0) { $0 + $1.duration },
             accentColor: settings.accentColor,
@@ -126,43 +126,14 @@ struct DownloadsView: View {
     }
 
     private func playAll() {
-        let songs = songs
-        guard !songs.isEmpty else { return }
-        NowPlaying.shared.setQueue(songs, startIndex: 0)
-        NowPlaying.shared.update(with: songs[0])
-        Task { await playLocal(songs[0]) }
+        PlaybackQueue.play(songs, log: Log.player, context: "downloads")
     }
 
     private func shufflePlay() {
-        let songs = songs.shuffled()
-        guard !songs.isEmpty else { return }
-        NowPlaying.shared.setQueue(songs, startIndex: 0)
-        NowPlaying.shared.update(with: songs[0])
-        Task { await playLocal(songs[0]) }
+        PlaybackQueue.playShuffled(songs, log: Log.player, context: "downloads shuffle")
     }
 
     private func playSong(_ song: SongItem) {
-        let songs = songs
-        if let index = songs.firstIndex(where: { $0.videoId == song.videoId }) {
-            NowPlaying.shared.setQueue(songs, startIndex: index)
-        } else {
-            NowPlaying.shared.setQueue([song], startIndex: 0)
-        }
-        NowPlaying.shared.update(with: song)
-        Task { await playLocal(song) }
-    }
-
-    private func playLocal(_ song: SongItem) async {
-        guard let localURL = await downloadManager.localURL(for: song.videoId) else { return }
-        let artists = song.artists
-        let displayArtist = artists.map(\.name).joined(separator: ", ")
-        await PlayerController.shared.play(
-            url: localURL.absoluteString,
-            title: song.title,
-            artist: displayArtist,
-            videoId: song.videoId,
-            duration: TimeInterval(song.duration),
-            artists: artists
-        )
+        PlaybackQueue.play(song, in: songs, log: Log.player, context: "downloads song")
     }
 }
