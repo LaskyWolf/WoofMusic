@@ -166,7 +166,7 @@ final class SearchViewModel {
     // MARK: - Derived content
 
     /// Canonical display order: songs first, then albums, artists, playlists, podcasts.
-    static let displayOrder = ["Songs", "Albums", "Artists", "Playlists", "Podcasts"]
+    static let displayOrder = ["Songs", SearchParser.otherVersionsTitle, "Albums", "Artists", "Playlists", "Podcasts"]
 
     var availableFilters: [String] {
         var filters = ["Library"]

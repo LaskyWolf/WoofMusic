@@ -13,8 +13,10 @@ struct FullPlayerView: View {
 
     @Environment(SettingsStore.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     private let player = PlayerController.shared
     @Bindable private var np = NowPlaying.shared
+    private let videos = MusicVideos.shared
 
     @ObservedObject private var likeStore = LikeStore.shared
     private var isLiked: Bool {
@@ -66,7 +68,9 @@ struct FullPlayerView: View {
     @State private var isLandscape = false
     @State private var radioReplacesPlay = false
     private var playerBackgroundColors: [Color] { np.dominantColors }
-    private var showsCardCover: Bool { settings.playerStyle == .card }
+    private var showsVideo: Bool { np.currentSong.map { videos.showsVideo($0) } ?? false }
+    /// A video always uses the Card layout: the Immersive cover's crop and fade would hide its edges.
+    private var showsCardCover: Bool { settings.playerStyle == .card || showsVideo }
 
     /// The landscape Immersive cover: from the screen's leading edge to a little past the middle.
     private func landscapeCoverWidth(_ geometry: GeometryProxy) -> CGFloat {
@@ -266,6 +270,7 @@ struct FullPlayerView: View {
             .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.25), value: showLyrics)
             .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.25), value: showComments)
             .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.25), value: showsKaraoke)
+            .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.25), value: showsVideo)
             .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.42, bounce: 0.22), value: showsSpeedDial)
             .offset(y: pullDistance)
             .gesture(pullToDismiss(height: geometry.size.height))
@@ -314,6 +319,9 @@ struct FullPlayerView: View {
             }
             .task { np.preloadNeighborArtwork() }
             .task(id: np.videoId) { await loadCurrentLyrics() }
+            .task(id: "\(np.currentSong?.videoId ?? "") \(settings.hideVideos) \(Connectivity.shared.isOffline)") {
+                if let song = np.currentSong { await videos.find(for: song) }
+            }
             .alert("Artist unavailable", isPresented: $artistUnavailable) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -414,6 +422,29 @@ struct FullPlayerView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(showQueue ? "Close queue" : showLyrics ? "Close lyrics" : showComments ? "Close comments" : "Collapse player")
+        .overlay(alignment: .trailing) {
+            if !showsPanel, np.currentSong.map({ videos.hasVideo($0) }) == true {
+                videoChip
+                    // In landscape the column already has a margin.
+                    .padding(.trailing, isLandscape ? 0 : 24)
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    /// Filled with the accent colour while the video shows.
+    private var videoChip: some View {
+        Button {
+            Haptics.selection()
+            videos.toggle()
+        } label: {
+            Label("Video", systemImage: "play.rectangle.fill")
+                .playerChip(isOn: showsVideo)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityValue(showsVideo ? "On" : "Off")
+        .accessibilityHint("Switches between the song and its video")
     }
 
     @ViewBuilder
@@ -495,7 +526,7 @@ struct FullPlayerView: View {
     private var fullscreenCoverPinch: some Gesture {
         MagnifyGesture()
             .onChanged { value in
-                guard value.magnification > 1.25, !showsFullscreenCover, !showQueue, !showLyrics else { return }
+                guard value.magnification > 1.25, !showsFullscreenCover, !showsVideo, !showQueue, !showLyrics else { return }
                 showsFullscreenCover = true
             }
     }
@@ -655,8 +686,11 @@ struct FullPlayerView: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { page in
             pagerFrame.rect = page
             if showsCardCover {
-                let side = Self.cardCoverSide(in: page.size)
-                coverFrame.rect = CGRect(x: page.midX - side / 2, y: page.midY - side / 2, width: side, height: side)
+                let size = Self.cardCoverSize(in: page.size, isVideo: showsVideo)
+                coverFrame.rect = CGRect(
+                    x: page.midX - size.width / 2, y: page.midY - size.height / 2,
+                    width: size.width, height: size.height
+                )
             } else {
                 coverFrame.rect = page
             }
@@ -666,17 +700,30 @@ struct FullPlayerView: View {
 
     private static let cardCoverRadius: CGFloat = 16
 
-    /// The Card cover is a square inset from the page's sides.
-    private static func cardCoverSide(in size: CGSize) -> CGFloat {
-        max(0, min(size.width - 64, size.height))
+    private static let videoShape: CGFloat = 16 / 9
+
+    /// The Card cover is a square inset from the page's sides. A video is wider and keeps its shape.
+    private static func cardCoverSize(in size: CGSize, isVideo: Bool) -> CGSize {
+        if isVideo {
+            let width = max(0, min(size.width - 32, size.height * videoShape))
+            return CGSize(width: width, height: width / videoShape)
+        }
+        let side = max(0, min(size.width - 64, size.height))
+        return CGSize(width: side, height: side)
     }
 
     @ViewBuilder
     private func artworkPage(for song: SongItem, size: CGSize) -> some View {
         if showsCardCover {
-            let side = Self.cardCoverSide(in: size)
+            let isVideo = showsVideo && song.videoId == np.currentSong?.videoId
+            let coverSize = Self.cardCoverSize(in: size, isVideo: isVideo)
             cover(for: song)
-                .frame(width: side, height: side)
+                .frame(width: coverSize.width, height: coverSize.height)
+                .overlay {
+                    if isVideo {
+                        MusicVideoView(videoId: song.videoId, isActive: scenePhase == .active && !showsPanel)
+                    }
+                }
                 .clipShape(RoundedRectangle(cornerRadius: Self.cardCoverRadius, style: .continuous))
                 .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
                 .frame(width: size.width, height: size.height)
@@ -699,6 +746,21 @@ struct FullPlayerView: View {
             MiniArtworkView(song: song, placeholderIconSize: 64)
                 .id(song.videoId)
         }
+    }
+}
+
+private extension View {
+    /// The player's small speed and video buttons, filled with the accent colour when on.
+    func playerChip(isOn: Bool) -> some View {
+        font(.caption2.weight(.bold).monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(isOn ? SettingsStore.shared.accentColor.opacity(0.55) : .white.opacity(0.14)))
+            .overlay { Capsule().strokeBorder(isOn ? SettingsStore.shared.accentColor : .white.opacity(0.2), lineWidth: 1) }
+            .padding(.vertical, 4)
+            .padding(.horizontal, 8)
+            .tapArea(outset: 8)
     }
 }
 
@@ -810,15 +872,7 @@ private struct PlayerProgressSection: View {
             onChipTap()
         } label: {
             Text(PlaybackSpeed.label(rate))
-                .font(.caption2.weight(.bold).monospacedDigit())
-                .foregroundStyle(.white)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 3)
-                .background(Capsule().fill(isChanged ? SettingsStore.shared.accentColor.opacity(0.55) : .white.opacity(0.14)))
-                .overlay { Capsule().strokeBorder(isChanged ? SettingsStore.shared.accentColor : .white.opacity(0.2), lineWidth: 1) }
-                .padding(.vertical, 4)
-                .padding(.horizontal, 8)
-                .tapArea(outset: 8)
+                .playerChip(isOn: isChanged)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Playback speed, \(PlaybackSpeed.label(rate))")

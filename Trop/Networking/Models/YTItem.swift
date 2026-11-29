@@ -291,8 +291,13 @@ struct SongItem: Codable, Hashable {
     /// The id of this row in its playlist, for moving or removing it. A song listed twice has two.
     var setVideoId: String?
 
-    /// True for music-video results (subtitle starts with "Video").
-    var isMusicVideo: Bool { isVideo == true }
+    /// The types with a moving picture. Songs have a still cover, and uploads have no video.
+    static let videoTypes: Set<String> = [
+        "MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_UGC", "MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC"
+    ]
+
+    /// A row without a type can still say "Video" in its subtitle.
+    var isMusicVideo: Bool { musicVideoType.map { Self.videoTypes.contains($0) } ?? (isVideo == true) }
 
     /// Unavailable songs show greyed out and never enter the queue or the download counts.
     var isAvailable: Bool { isUnavailable != true }

@@ -338,6 +338,11 @@ final class SettingsStore {
         didSet { Self.defaults.set(artworkSwipeNavigation, forKey: Keys.artworkSwipeNavigation) }
     }
 
+    /// Music videos show their cover, and their picture never loads.
+    var hideVideos: Bool {
+        didSet { Self.defaults.set(hideVideos, forKey: Keys.hideVideos) }
+    }
+
     /// Skip intros, skits and other non-music parts using SponsorBlock.
     var skipNonMusic: Bool {
         didSet { Self.defaults.set(skipNonMusic, forKey: Keys.skipNonMusic) }
@@ -459,6 +464,7 @@ final class SettingsStore {
         static let lastRadioLimit = "settings.lastRadioLimit"
         static let lastRadioAllowExplicit = "settings.lastRadioAllowExplicit"
         static let artworkSwipeNavigation = "settings.artworkSwipeNavigation"
+        static let hideVideos = "settings.hideVideos"
         static let skipNonMusic = "settings.skipNonMusic"
         static let hideExplicit = "settings.hideExplicit"
         static let showQuickPicks = "settings.showQuickPicks"
@@ -535,6 +541,7 @@ final class SettingsStore {
         lastRadioLimit = Self.load(Keys.lastRadioLimit, default: 25)
         lastRadioAllowExplicit = Self.load(Keys.lastRadioAllowExplicit, default: true)
         artworkSwipeNavigation = Self.load(Keys.artworkSwipeNavigation, default: true)
+        hideVideos = Self.load(Keys.hideVideos, default: false)
         skipNonMusic = Self.load(Keys.skipNonMusic, default: true)
         hideExplicit = Self.load(Keys.hideExplicit, default: false)
         showQuickPicks = Self.load(Keys.showQuickPicks, default: true)

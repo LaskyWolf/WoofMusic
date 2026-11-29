@@ -78,6 +78,14 @@ struct PlayerSettingsView: View {
             }
 
             Section {
+                SettingsToggleRow("Never Show Videos", icon: "photo", isOn: $settings.hideVideos)
+            } header: {
+                Text("Music Videos")
+            } footer: {
+                Text("Music videos play as songs and show their picture as a cover. Off: the Video button in the full player shows or hides the video.")
+            }
+
+            Section {
                 SettingsToggleRow("Swipe Artwork to Skip", icon: "hand.draw", isOn: $settings.artworkSwipeNavigation)
             } header: {
                 Text("Gestures")

@@ -101,10 +101,12 @@ struct AsyncImageView: View {
             imageURL = remote
         }
         guard contentMode == .fill else { return ImageRequest(url: imageURL) }
-        return ImageRequest(
-            url: imageURL,
-            processors: [.resize(size: displaySize, unit: .pixels, contentMode: .aspectFill)]
-        )
+        var processors: [any ImageProcessing] = [.resize(size: displaySize, unit: .pixels, contentMode: .aspectFill)]
+        // A video's picture becomes a square cover, without its black bars.
+        if imageURL.host() == "i.ytimg.com" {
+            processors.insert(ImageProcessors.Anonymous(id: "video-cover") { $0.centerCroppedSquare() }, at: 0)
+        }
+        return ImageRequest(url: imageURL, processors: processors)
     }
 
     private func loadImage(_ request: ImageRequest?) async {

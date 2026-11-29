@@ -1,0 +1,256 @@
+//
+//  MusicVideos.swift
+//  Trop
+//
+
+import AVFoundation
+import Observation
+import SwiftUI
+
+/// Knows which songs are music videos, and finds the other version of the song in the player:
+/// a song's video, or the song a video belongs to.
+@MainActor
+@Observable
+final class MusicVideos {
+    static let shared = MusicVideos()
+
+    private static let songType = "MUSIC_VIDEO_TYPE_ATV"
+    /// YouTube Music's search filters.
+    private static let songFilter = "EgWKAQIIAWoMEA4QChADEAQQCRAF"
+    private static let videoFilter = "EgWKAQIQAWoMEA4QChADEAQQCRAF"
+
+    private var counterparts: [String: SongItem] = [:]
+    /// The types of songs whose row didn't have one, such as saved songs.
+    private var types: [String: String] = [:]
+    @ObservationIgnored private var searched: Set<String> = []
+    /// Off while the cover of a video without a song is preferred.
+    private var showsPicture = true
+
+    private init() {}
+
+    private var isAllowed: Bool { !SettingsStore.shared.hideVideos && !Connectivity.shared.isOffline }
+
+    private func videoType(of song: SongItem) -> String? { song.musicVideoType ?? types[song.videoId] }
+
+    private func isVideo(_ song: SongItem) -> Bool {
+        videoType(of: song).map { SongItem.videoTypes.contains($0) } ?? song.isMusicVideo
+    }
+
+    /// Whether the song is a video, or has one.
+    func hasVideo(_ song: SongItem) -> Bool {
+        isAllowed && (isVideo(song) || counterparts[song.videoId] != nil)
+    }
+
+    /// Whether the player shows this song's video instead of its cover.
+    func showsVideo(_ song: SongItem) -> Bool {
+        isAllowed && showsPicture && isVideo(song)
+    }
+
+    /// Shows or hides the current song's video. A song and its video can be timed differently,
+    /// so switching between them also changes the sound.
+    func toggle() {
+        guard let song = NowPlaying.shared.currentSong else { return }
+        if let other = counterparts[song.videoId], showsVideo(song) || !isVideo(song) {
+            showsPicture = true
+            NowPlaying.shared.replaceCurrent(with: other)
+        } else {
+            showsPicture.toggle()
+        }
+    }
+
+    /// Looks up the song's type when its row didn't have one, then its other version.
+    func find(for song: SongItem) async {
+        let id = song.videoId
+        guard isAllowed, !LocalSong.isLocal(id), !searched.contains(id) else { return }
+        if videoType(of: song) == nil {
+            let response = try? await InnerTubeClient.tropShared.playerResponse(videoId: id, client: .webRemix, as: PlayerResponse.self)
+            guard !Task.isCancelled, let found = response?.videoDetails?.musicVideoType else { return }
+            types[id] = found
+        }
+        let isVideo = self.isVideo(song)
+        // Podcasts and uploads have no other version.
+        guard isVideo || videoType(of: song) == Self.songType else { return }
+        let query = "\(SongTitle.display(song.title)) \(song.artistNamesDisplay)"
+        guard let answer = try? await InnerTubeClient.tropShared.search(
+            query: query, params: isVideo ? Self.songFilter : Self.videoFilter, client: .webRemix
+        ), !Task.isCancelled else { return }
+        searched.insert(id)
+        let track = song.matchTrack
+        for case .song(var other) in SearchParser.parseSearchResults(from: answer).flatMap(\.items)
+        where other.isAvailable && other.isMusicVideo != isVideo {
+            let isMatch = isVideo
+                ? VideoMatch.isSameSong(other.matchTrack, video: track)
+                : VideoMatch.isSameSong(track, video: other.matchTrack)
+            guard isMatch else { continue }
+            var original = song
+            original.musicVideoType = videoType(of: song)
+            // It stands in for the song in this queue, so it keeps its place there.
+            other.playlistId = song.playlistId
+            counterparts[id] = other
+            counterparts[other.videoId] = original
+            searched.insert(other.videoId)
+            return
+        }
+    }
+}
+
+extension SongItem {
+    /// Saved songs keep all their artists in one name, so each part counts too.
+    var matchTrack: VideoMatch.Track {
+        let names = artists.flatMap { artist in
+            [artist.name] + artist.name.components(separatedBy: CharacterSet(charactersIn: ",&"))
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+        }
+        return VideoMatch.Track(title: title, artists: names, duration: duration)
+    }
+}
+
+/// A music video's picture. mpv plays the sound, and the picture follows its time.
+@MainActor
+@Observable
+final class MusicVideoPicture {
+    @ObservationIgnored let player: AVPlayer
+    private(set) var isReady = false
+    private(set) var hasFailed = false
+    @ObservationIgnored private var isSeeking = false
+
+    /// Sharp enough for the player's width. Mobile data gets a lighter picture.
+    private static let maxSize = CGSize(width: 1280, height: 720)
+    private static let maxMobileSize = CGSize(width: 854, height: 480)
+    /// Seconds apart from the sound: closer than the first is in time, and further
+    /// than the second jumps. In between, the picture runs a little faster or slower.
+    private static let inTime = 0.04
+    private static let maxDrift = 0.7
+    private static let maxPausedDrift = 0.1
+    private static let maxCorrection = 0.1
+
+    private init(url: URL) {
+        let item = AVPlayerItem(url: url)
+        item.preferredMaximumResolution = Self.maxSize
+        item.preferredMaximumResolutionForExpensiveNetworks = Self.maxMobileSize
+        player = AVPlayer(playerItem: item)
+        player.isMuted = true
+        player.allowsExternalPlayback = false
+        player.audiovisualBackgroundPlaybackPolicy = .pauses
+    }
+
+    /// These clients give HLS, which iOS plays by itself.
+    static func load(_ videoId: String) async -> MusicVideoPicture? {
+        for client in [YouTubeClient.visionOS, .iOS] {
+            let response = try? await InnerTubeClient.tropShared.playerResponse(videoId: videoId, client: client, as: PlayerResponse.self)
+            guard !Task.isCancelled else { return nil }
+            guard let response, response.isPlayable,
+                  let url = response.streamingData?.hlsManifestUrl.flatMap(URL.init(string:)) else { continue }
+            return MusicVideoPicture(url: url)
+        }
+        Log.nowPlaying.notice("No HLS video for \(videoId)")
+        return nil
+    }
+
+    func follow(_ time: TimeInterval, isPlaying: Bool) {
+        guard let item = player.currentItem, item.status == .readyToPlay else {
+            if player.currentItem?.status == .failed, !hasFailed { hasFailed = true }
+            return
+        }
+        if !isReady { isReady = true }
+        let drift = time - player.currentTime().seconds
+        if !isSeeking, abs(drift) > (isPlaying ? Self.maxDrift : Self.maxPausedDrift) {
+            isSeeking = true
+            player.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                Task { @MainActor in self?.isSeeking = false }
+            }
+        }
+        guard isPlaying else {
+            player.pause()
+            return
+        }
+        let correction = abs(drift) < Self.inTime ? 0 : min(max(drift / 2, -Self.maxCorrection), Self.maxCorrection)
+        let rate = Float(PlaybackSpeed.shared.rate * (1 + correction))
+        if abs(player.rate - rate) > 0.005 { player.rate = rate }
+    }
+}
+
+/// Covers the song's cover with its music video, once it's ready.
+struct MusicVideoView: View {
+    let videoId: String
+    /// Off while something covers the video, or the app is in the background.
+    let isActive: Bool
+
+    private let np = NowPlaying.shared
+    @State private var picture: MusicVideoPicture?
+    @State private var isUnavailable = false
+
+    private static let followInterval = Duration.milliseconds(500)
+
+    /// The song's sound is what is playing now.
+    private var isInPlayer: Bool { np.videoId == videoId && !np.isLoadingTrack }
+
+    var body: some View {
+        ZStack {
+            if let picture {
+                VideoLayer(player: picture.player)
+                    .opacity(picture.isReady ? 1 : 0)
+                    .animation(.easeOut(duration: 0.25), value: picture.isReady)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if isUnavailable || picture?.hasFailed == true {
+                Text("The video couldn't load")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.black.opacity(0.7), in: .capsule)
+                    .padding(.bottom, 12)
+            }
+        }
+        .allowsHitTesting(false)
+        .task(id: videoId) {
+            isUnavailable = false
+            let loaded = await MusicVideoPicture.load(videoId)
+            guard !Task.isCancelled else { return }
+            picture = loaded
+            isUnavailable = loaded == nil
+        }
+        // Starts again whenever one of these changes, so the picture pauses and plays with the sound.
+        .task(id: [isActive, np.isPlaying, isInPlayer, picture != nil]) {
+            while !Task.isCancelled {
+                if isInPlayer {
+                    picture?.follow(playbackClock(), isPlaying: isActive && np.isPlaying)
+                } else {
+                    picture?.player.pause()
+                }
+                // The app can't keep working on it in the background.
+                if !isActive { return }
+                try? await Task.sleep(for: Self.followInterval)
+            }
+        }
+        .onDisappear {
+            picture?.player.replaceCurrentItem(with: nil)
+            picture = nil
+        }
+    }
+}
+
+private struct VideoLayer: UIViewRepresentable {
+    let player: AVPlayer
+
+    final class LayerView: UIView {
+        override static var layerClass: AnyClass { AVPlayerLayer.self }
+    }
+
+    func makeUIView(context: Context) -> LayerView {
+        let view = LayerView()
+        view.backgroundColor = .black
+        update(view)
+        return view
+    }
+
+    func updateUIView(_ view: LayerView, context: Context) { update(view) }
+
+    private func update(_ view: LayerView) {
+        guard let layer = view.layer as? AVPlayerLayer, layer.player !== player else { return }
+        layer.videoGravity = .resizeAspect
+        layer.player = player
+    }
+}

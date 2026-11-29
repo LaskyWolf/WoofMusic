@@ -19,7 +19,11 @@ struct SearchSection: Identifiable {
 enum SearchParser {
 
     /// Shelves the app can't play or open; their results are dropped.
-    private static let unsupportedSections: Set<String> = ["Videos", "Episodes"]
+    private static let unsupportedSections: Set<String> = ["Episodes"]
+
+    private static let topResultTitle = "Top result"
+    /// Videos that aren't the video of a listed song: live versions, covers and the like.
+    static let otherVersionsTitle = "Other Versions"
 
     static func parseSearchResults(from json: [String: Any]) -> [SearchSection] {
         guard let contents = json["contents"] as? [String: Any] else { return [] }
@@ -51,7 +55,7 @@ enum SearchParser {
             if let cardShelf = sectionDict["musicCardShelfRenderer"] as? [String: Any] {
 
                 let basicHeader = (cardShelf["header"] as? [String: Any])?["musicCardShelfHeaderBasicRenderer"] as? [String: Any]
-                let title = runsText(basicHeader?["title"]) ?? "Top result"
+                let title = runsText(basicHeader?["title"]) ?? topResultTitle
 
                 var items: [YTItem] = []
 
@@ -110,8 +114,9 @@ enum SearchParser {
         }
 
         let sectionOrder = [
-            "Top result",
+            topResultTitle,
             "Songs",
+            otherVersionsTitle,
             "Albums",
             "Artists",
             "Playlists",
@@ -119,7 +124,7 @@ enum SearchParser {
             "Profiles"
         ]
 
-        let supported = allSections.filter { !unsupportedSections.contains($0.title) }
+        let supported = mergingVideos(in: allSections.filter { !unsupportedSections.contains($0.title) })
         let grouped = Dictionary(grouping: supported, by: { $0.title })
 
         let merged = grouped.map { key, value in
@@ -134,6 +139,29 @@ enum SearchParser {
 
     // MARK: - Private
 
+    /// Leaves out each video whose song is also in the results. The other videos go to
+    /// their own section, except the top result, which stays where it is.
+    private static func mergingVideos(in sections: [SearchSection]) -> [SearchSection] {
+        let songs = sections.flatMap(\.items).compactMap { item -> VideoMatch.Track? in
+            guard case .song(let song) = item, !song.isMusicVideo else { return nil }
+            return song.matchTrack
+        }
+        var others: [YTItem] = []
+        var merged: [SearchSection] = []
+        for var section in sections {
+            let staysHere = section.title == topResultTitle
+            section.items = section.items.filter { item in
+                guard case .song(let video) = item, video.isMusicVideo else { return true }
+                guard !songs.contains(where: { VideoMatch.isSameSong($0, video: video.matchTrack) }) else { return false }
+                if !staysHere { others.append(item) }
+                return staysHere
+            }
+            if !section.items.isEmpty { merged.append(section) }
+        }
+        if !others.isEmpty { merged.append(SearchSection(title: otherVersionsTitle, items: others)) }
+        return merged
+    }
+
     private static func groupItemsByType(_ items: [YTItem]) -> [SearchSection] {
         var groups: [String: [YTItem]] = [:]
 
@@ -141,7 +169,7 @@ enum SearchParser {
             let key: String
 
             switch item {
-            case .song(let s): key = s.isMusicVideo ? "Videos" : "Songs"
+            case .song: key = "Songs"
             case .album: key = "Albums"
             case .artist: key = "Artists"
             case .playlist: key = "Playlists"
@@ -174,15 +202,18 @@ enum SearchParser {
 
         if let watch = nav?["watchEndpoint"] as? [String: Any],
            let videoId = watch["videoId"] as? String {
+            // "Video • Artist • 12M views • 4:23"
+            let runs = ((cardShelf["subtitle"] as? [String: Any])?["runs"] as? [[String: Any]]) ?? []
             return .song(SongItem(
                 videoId: videoId,
                 title: title,
-                artists: [],
+                artists: ArtistCredits.parse(runs: runs).map { YTArtist(name: $0.name, id: $0.browseId) },
                 album: nil,
-                duration: 0,
+                duration: (runs.last?["text"] as? String).flatMap(DurationFormat.parseClock) ?? 0,
                 thumbnailUrl: thumbnailUrl,
                 isExplicit: false,
-                playlistId: watch["playlistId"] as? String
+                playlistId: watch["playlistId"] as? String,
+                musicVideoType: VideoAvailability.rowMusicVideoType(["navigationEndpoint": nav ?? [:]])
             ))
         }
 

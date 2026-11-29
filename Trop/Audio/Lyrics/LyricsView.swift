@@ -567,13 +567,13 @@ private struct CascadeMotion {
 
 // MARK: - Playback Tracking
 
-/// The lyrics clock, shared by the active line and the karaoke fill so both
-/// switch together. `np.currentTime` only moves every 0.25 s, so while playing
+/// The playing song's time, shared by the lyrics, the karaoke fill and the music video
+/// so they move together. `np.currentTime` only moves every 0.25 s, so while playing
 /// the clock counts forward from the last progress update (read up to 80
 /// times a second, too often to ask mpv). An estimate off by a second or more
 /// means a seek or song change set `currentTime` directly; then that is used.
 @MainActor
-private func playbackClock() -> TimeInterval {
+func playbackClock() -> TimeInterval {
     let np = NowPlaying.shared
     guard np.isPlaying, let last = PlayerController.shared.lastProgress else { return np.currentTime }
     let live = last.position + Date().timeIntervalSince(last.at) * PlaybackSpeed.shared.rate

@@ -315,6 +315,22 @@ final class NowPlaying {
         persistQueueState()
     }
 
+    /// Puts another version of the current song in its place: its video, or a video's song.
+    /// It goes on from the same time when both are as long, and starts over otherwise.
+    func replaceCurrent(with other: SongItem) {
+        guard let current = currentSong, !isResolvingNext else { return }
+        let isAsLong = other.duration > 0 && abs(duration - TimeInterval(other.duration)) <= Self.sameLengthTolerance
+        queueSongs[queueIndex] = other
+        if let index = originalQueue?.firstIndex(where: { $0.videoId == current.videoId }) {
+            originalQueue?[index] = other
+        }
+        PlayerController.shared.resumeOnLoad(videoId: other.videoId, at: isAsLong ? currentTime : 0)
+        playCurrentSong(logContext: "replaceCurrent")
+    }
+
+    /// Seconds two versions can differ by and still be as long.
+    private static let sameLengthTolerance: TimeInterval = 2
+
     func repeatCurrent() {
         guard queueSongs.indices.contains(queueIndex) else { return }
         playCurrentSong(logContext: "repeatCurrent")

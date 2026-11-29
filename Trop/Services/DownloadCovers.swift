@@ -135,7 +135,9 @@ final class DownloadCovers {
         folder.appending(path: "\(videoId).jpg")
     }
 
-    nonisolated private static func save(_ image: UIImage, to file: URL) -> Bool {
+    nonisolated private static func save(_ picture: UIImage, to file: URL) -> Bool {
+        // A video's picture is wide, and can have black bars.
+        let image = picture.size.width == picture.size.height ? picture : picture.centerCroppedSquare()
         let scale = min(1, maxSide / max(image.size.width, image.size.height, 1))
         let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
         guard let data = (image.preparingThumbnail(of: size) ?? image).jpegData(compressionQuality: 0.85) else { return false }

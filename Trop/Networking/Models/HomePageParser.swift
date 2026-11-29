@@ -211,7 +211,7 @@ extension HomePageParser {
             return ExploreSection(title: title, kind: .moods, items: [], moods: moods)
         }
 
-        // Video shelf: videos aren't supported.
+        // Explore is for music. Videos are found through search, playlists and their songs.
         if headerBrowseId == "FEmusic_new_releases_videos" { return nil }
 
         let items = parseItems(from: rawItems)
