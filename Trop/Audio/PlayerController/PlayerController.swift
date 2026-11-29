@@ -267,9 +267,12 @@ extension PlayerController {
         updateNowPlayingProgress()
     }
 
-    func togglePlayPause() {
-        setPaused(NowPlaying.shared.isLoadingTrack ? !pausedWhileLoading : playState.value == .playing)
+    /// Whether it's paused. While a song loads, whether it will start paused.
+    var isPaused: Bool {
+        NowPlaying.shared.isLoadingTrack ? pausedWhileLoading : playState.value != .playing
     }
+
+    func togglePlayPause() { setPaused(!isPaused) }
 
     /// mpv keeps the pitch at any speed (its default scaletempo filter).
     /// Called by `PlaybackSpeed`, which owns the chosen speed.

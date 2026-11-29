@@ -21,11 +21,12 @@ actor PlaybackManager {
 
     /// Resolve a video and start playback. Returns the result used, or throws.
     /// `NowPlaying.isLoadingTrack` stays on until mpv reports the file loaded.
+    /// With `startsPaused` the song loads and waits for Play.
     @discardableResult
-    func resolveAndPlay(videoId: String) async throws -> PlaybackResult {
+    func resolveAndPlay(videoId: String, startsPaused: Bool = false) async throws -> PlaybackResult {
         await MainActor.run {
             NowPlaying.shared.isLoadingTrack = true
-            PlayerController.shared.pausedWhileLoading = false
+            PlayerController.shared.pausedWhileLoading = startsPaused
         }
         do {
             return try await resolveAndPlayUnflagged(videoId: videoId)

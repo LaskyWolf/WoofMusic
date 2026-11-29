@@ -317,6 +317,7 @@ final class NowPlaying {
 
     /// Puts another version of the current song in its place: its video, or a video's song.
     /// It goes on from the same time when both are as long, and starts over otherwise.
+    /// A paused song stays paused.
     func replaceCurrent(with other: SongItem) {
         guard let current = currentSong, !isResolvingNext else { return }
         let isAsLong = other.duration > 0 && abs(duration - TimeInterval(other.duration)) <= Self.sameLengthTolerance
@@ -325,7 +326,7 @@ final class NowPlaying {
             originalQueue?[index] = other
         }
         PlayerController.shared.resumeOnLoad(videoId: other.videoId, at: isAsLong ? currentTime : 0)
-        playCurrentSong(logContext: "replaceCurrent")
+        playCurrentSong(logContext: "replaceCurrent", startsPaused: PlayerController.shared.isPaused)
     }
 
     /// Seconds two versions can differ by and still be as long.
@@ -371,6 +372,7 @@ final class NowPlaying {
         logContext: String,
         manageResolvingFlag: Bool = true,
         skipsOnFailure: Bool = false,
+        startsPaused: Bool = false,
         afterResolve: (() -> Void)? = nil
     ) {
         guard queueSongs.indices.contains(queueIndex) else { return }
@@ -383,7 +385,7 @@ final class NowPlaying {
         Task {
             var failure: Error?
             do {
-                try await PlaybackManager.shared.resolveAndPlay(videoId: song.videoId)
+                try await PlaybackManager.shared.resolveAndPlay(videoId: song.videoId, startsPaused: startsPaused)
                 failuresInARow = 0
             } catch {
                 Log.nowPlaying.error("\(logContext) failed: \(error)")
