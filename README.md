@@ -39,8 +39,8 @@ It plays without ads and mixes songs like a DJ.
 - Playlists you can edit can be reordered by dragging their songs
 - Audio files can be added from the Files app
 - Music videos matched with their songs, with a setting to never show video
-- Monthly Woof Recap with badges
-- Optional settings sync with Woof Music on your computer, using a private code
+- Monthly Woof Recap with 50 badges
+- Optional settings sync with Woof Music on your computer, using one private code for every Woof app
 - Listen Together rooms that work with Metrolist
 - Synced lyrics from five providers, translated on the device
 - Several Google accounts, search and Incognito mode

@@ -24,6 +24,7 @@ struct WelcomeView: View {
     @State private var isSaved = false
     @State private var isCopied = false
     @State private var confirmsLater = false
+    @State private var asksForCode = false
 
     @State private var entry = ""
     @State private var isChecking = false
@@ -70,6 +71,7 @@ struct WelcomeView: View {
         .onChange(of: makeError) { isTitleFocused = true }
         .saveCodeSheet(isPresented: $isSaving, code: code) { isSaved = true }
         .loginSheet()
+        .newCodeAlert(isPresented: $asksForCode, onUse: { go(to: .existing) }, onMake: makeCode)
         .alert("Save your code later?", isPresented: $confirmsLater) {
             Button("Go Back", role: .cancel) {}
             Button("Save Later", action: finishCode)
@@ -167,7 +169,8 @@ struct WelcomeView: View {
         case .code:
             switch tag {
             case .paw:
-                return "A sync code keeps your settings the same here and in Woof Music on your computer. It needs no email or password."
+                return "A sync code keeps your settings the same here and in Woof Music on your computer. "
+                    + "The same code works in every Woof app, with no email or password."
             case .making, .code:
                 return "Its sync code brings your settings to your other devices. Keep it private. If you lose it, nobody can get it back for you."
             case .missing:
@@ -202,7 +205,7 @@ struct WelcomeView: View {
     private var codeButtons: some View {
         switch tag {
         case .paw:
-            button("Make My Code", .main, action: makeCode)
+            button("Make My Code", .main) { asksForCode = true }
             button("Set Up Sync Later", .plain, action: finishCode)
         case .making:
             button("Making Your Code…", .main, isBusy: true) {}
