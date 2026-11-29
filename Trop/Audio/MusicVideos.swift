@@ -17,7 +17,7 @@ final class MusicVideos {
     private static let songType = "MUSIC_VIDEO_TYPE_ATV"
     /// YouTube Music's search filters.
     private static let songFilter = "EgWKAQIIAWoMEA4QChADEAQQCRAF"
-    private static let videoFilter = "EgWKAQIQAWoMEA4QChADEAQQCRAF"
+    static let videoFilter = "EgWKAQIQAWoMEA4QChADEAQQCRAF"
 
     private var counterparts: [String: SongItem] = [:]
     /// The types of songs whose row didn't have one, such as saved songs.
@@ -114,9 +114,11 @@ final class MusicVideoPicture {
     private(set) var hasFailed = false
     @ObservationIgnored private var isSeeking = false
 
-    /// Sharp enough for the player's width. Mobile data gets a lighter picture.
-    private static let maxSize = CGSize(width: 1280, height: 720)
-    private static let maxMobileSize = CGSize(width: 854, height: 480)
+    /// The most detail it loads. A cropped picture is enlarged, so it needs more.
+    /// Mobile data gets a lighter picture.
+    private static let fullHD = CGSize(width: 1920, height: 1080)
+    private static let hd = CGSize(width: 1280, height: 720)
+    private static let sd = CGSize(width: 854, height: 480)
     /// Seconds apart from the sound: closer than the first is in time, and further
     /// than the second jumps. In between, the picture runs a little faster or slower.
     private static let inTime = 0.04
@@ -124,10 +126,10 @@ final class MusicVideoPicture {
     private static let maxPausedDrift = 0.1
     private static let maxCorrection = 0.1
 
-    private init(url: URL) {
+    private init(url: URL, isCropped: Bool) {
         let item = AVPlayerItem(url: url)
-        item.preferredMaximumResolution = Self.maxSize
-        item.preferredMaximumResolutionForExpensiveNetworks = Self.maxMobileSize
+        item.preferredMaximumResolution = isCropped ? Self.fullHD : Self.hd
+        item.preferredMaximumResolutionForExpensiveNetworks = isCropped ? Self.hd : Self.sd
         player = AVPlayer(playerItem: item)
         player.isMuted = true
         player.allowsExternalPlayback = false
@@ -135,13 +137,13 @@ final class MusicVideoPicture {
     }
 
     /// These clients give HLS, which iOS plays by itself.
-    static func load(_ videoId: String) async -> MusicVideoPicture? {
+    static func load(_ videoId: String, isCropped: Bool) async -> MusicVideoPicture? {
         for client in [YouTubeClient.visionOS, .iOS] {
             let response = try? await InnerTubeClient.tropShared.playerResponse(videoId: videoId, client: client, as: PlayerResponse.self)
             guard !Task.isCancelled else { return nil }
             guard let response, response.isPlayable,
                   let url = response.streamingData?.hlsManifestUrl.flatMap(URL.init(string:)) else { continue }
-            return MusicVideoPicture(url: url)
+            return MusicVideoPicture(url: url, isCropped: isCropped)
         }
         Log.nowPlaying.notice("No HLS video for \(videoId)")
         return nil
@@ -173,6 +175,8 @@ final class MusicVideoPicture {
 /// Covers the song's cover with its music video, once it's ready.
 struct MusicVideoView: View {
     let videoId: String
+    /// Fills its frame and crops the rest. Otherwise the whole picture shows.
+    let fillsFrame: Bool
     /// Off while something covers the video, or the app is in the background.
     let isActive: Bool
 
@@ -188,12 +192,13 @@ struct MusicVideoView: View {
     var body: some View {
         ZStack {
             if let picture {
-                VideoLayer(player: picture.player)
+                VideoLayer(player: picture.player, fillsFrame: fillsFrame)
                     .opacity(picture.isReady ? 1 : 0)
                     .animation(.easeOut(duration: 0.25), value: picture.isReady)
             }
         }
-        .overlay(alignment: .bottom) {
+        // In the middle of a picture that fills its frame: the Immersive one fades out at the bottom.
+        .overlay(alignment: fillsFrame ? .center : .bottom) {
             if isUnavailable || picture?.hasFailed == true {
                 Text("The video couldn't load")
                     .font(.caption.weight(.semibold))
@@ -207,7 +212,7 @@ struct MusicVideoView: View {
         .allowsHitTesting(false)
         .task(id: videoId) {
             isUnavailable = false
-            let loaded = await MusicVideoPicture.load(videoId)
+            let loaded = await MusicVideoPicture.load(videoId, isCropped: fillsFrame)
             guard !Task.isCancelled else { return }
             picture = loaded
             isUnavailable = loaded == nil
@@ -234,6 +239,7 @@ struct MusicVideoView: View {
 
 private struct VideoLayer: UIViewRepresentable {
     let player: AVPlayer
+    let fillsFrame: Bool
 
     final class LayerView: UIView {
         override static var layerClass: AnyClass { AVPlayerLayer.self }
@@ -249,8 +255,8 @@ private struct VideoLayer: UIViewRepresentable {
     func updateUIView(_ view: LayerView, context: Context) { update(view) }
 
     private func update(_ view: LayerView) {
-        guard let layer = view.layer as? AVPlayerLayer, layer.player !== player else { return }
-        layer.videoGravity = .resizeAspect
-        layer.player = player
+        guard let layer = view.layer as? AVPlayerLayer else { return }
+        layer.videoGravity = fillsFrame ? .resizeAspectFill : .resizeAspect
+        if layer.player !== player { layer.player = player }
     }
 }

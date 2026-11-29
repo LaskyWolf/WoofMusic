@@ -69,8 +69,7 @@ struct FullPlayerView: View {
     @State private var radioReplacesPlay = false
     private var playerBackgroundColors: [Color] { np.dominantColors }
     private var showsVideo: Bool { np.currentSong.map { videos.showsVideo($0) } ?? false }
-    /// A video always uses the Card layout: the Immersive cover's crop and fade would hide its edges.
-    private var showsCardCover: Bool { settings.playerStyle == .card || showsVideo }
+    private var showsCardCover: Bool { settings.playerStyle == .card }
 
     /// The landscape Immersive cover: from the screen's leading edge to a little past the middle.
     private func landscapeCoverWidth(_ geometry: GeometryProxy) -> CGFloat {
@@ -82,8 +81,6 @@ struct FullPlayerView: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack {
-                // A gradient's colours don't animate: each palette is its own
-                // view, and the new one fades in over the old one.
                 ZStack {
                 if settings.playerBackgroundStyle == .solid {
                     Color.black
@@ -92,25 +89,16 @@ struct FullPlayerView: View {
                     // The cover's colour, brighter at the top and dark enough for
                     // white text from the middle down, where the controls sit.
                     let base = playerBackgroundColors.first ?? .black
-                    LinearGradient(
-                        stops: [
-                            .init(color: base.mix(with: .black, by: 0.15), location: 0),
-                            .init(color: base.mix(with: .black, by: 0.6), location: 0.55)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
+                    PlayerGradient(
+                        top: base.mix(with: .black, by: 0.15),
+                        bottom: base.mix(with: .black, by: 0.6),
+                        end: 0.55
                     )
                     .ignoresSafeArea()
-                    .id(playerBackgroundColors)
-                    .transition(.opacity)
                 } else {
-                    LinearGradient(
-                        colors: [
-                            readableBackgroundColors.first ?? Color(red: 0.15, green: 0.15, blue: 0.2),
-                            readableBackgroundColors.last ?? Color(red: 0.05, green: 0.05, blue: 0.08)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
+                    PlayerGradient(
+                        top: readableBackgroundColors.first ?? Color(red: 0.15, green: 0.15, blue: 0.2),
+                        bottom: readableBackgroundColors.last ?? Color(red: 0.05, green: 0.05, blue: 0.08)
                     )
                     // An overlay, not a ZStack sibling: on a screen narrower than
                     // 400 points the glow's fixed width would widen the player,
@@ -124,8 +112,6 @@ struct FullPlayerView: View {
                             .offset(y: -150)
                     }
                     .ignoresSafeArea()
-                    .id(playerBackgroundColors)
-                    .transition(.opacity)
                 }
                 }
                 .animation(.easeInOut(duration: 0.8), value: playerBackgroundColors)
@@ -422,29 +408,6 @@ struct FullPlayerView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(showQueue ? "Close queue" : showLyrics ? "Close lyrics" : showComments ? "Close comments" : "Collapse player")
-        .overlay(alignment: .trailing) {
-            if !showsPanel, np.currentSong.map({ videos.hasVideo($0) }) == true {
-                videoChip
-                    // In landscape the column already has a margin.
-                    .padding(.trailing, isLandscape ? 0 : 24)
-                    .transition(.opacity)
-            }
-        }
-    }
-
-    /// Filled with the accent colour while the video shows.
-    private var videoChip: some View {
-        Button {
-            Haptics.selection()
-            videos.toggle()
-        } label: {
-            Label("Video", systemImage: "play.rectangle.fill")
-                .playerChip(isOn: showsVideo)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(.isToggle)
-        .accessibilityValue(showsVideo ? "On" : "Off")
-        .accessibilityHint("Switches between the song and its video")
     }
 
     @ViewBuilder
@@ -702,7 +665,7 @@ struct FullPlayerView: View {
 
     private static let videoShape: CGFloat = 16 / 9
 
-    /// The Card cover is a square inset from the page's sides. A video is wider and keeps its shape.
+    /// The Card cover is a square inset from the page's sides. A video is wider and shows whole.
     private static func cardCoverSize(in size: CGSize, isVideo: Bool) -> CGSize {
         if isVideo {
             let width = max(0, min(size.width - 32, size.height * videoShape))
@@ -714,24 +677,30 @@ struct FullPlayerView: View {
 
     @ViewBuilder
     private func artworkPage(for song: SongItem, size: CGSize) -> some View {
+        let isVideo = showsVideo && song.videoId == np.currentSong?.videoId
         if showsCardCover {
-            let isVideo = showsVideo && song.videoId == np.currentSong?.videoId
             let coverSize = Self.cardCoverSize(in: size, isVideo: isVideo)
             cover(for: song)
                 .frame(width: coverSize.width, height: coverSize.height)
-                .overlay {
-                    if isVideo {
-                        MusicVideoView(videoId: song.videoId, isActive: scenePhase == .active && !showsPanel)
-                    }
-                }
+                .overlay { if isVideo { video(song) } }
                 .clipShape(RoundedRectangle(cornerRadius: Self.cardCoverRadius, style: .continuous))
                 .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
                 .frame(width: size.width, height: size.height)
         } else {
             cover(for: song)
                 .frame(width: size.width, height: size.height)
+                .overlay { if isVideo { video(song) } }
                 .clipped()
         }
+    }
+
+    /// The Immersive video fills the cover's area, so only its middle shows.
+    private func video(_ song: SongItem) -> some View {
+        MusicVideoView(
+            videoId: song.videoId,
+            fillsFrame: !showsCardCover,
+            isActive: scenePhase == .active && !showsPanel
+        )
     }
 
     /// The player's own artwork once it belongs to this song; until then,
@@ -749,8 +718,29 @@ struct FullPlayerView: View {
     }
 }
 
+/// A gradient whose colours animate, which a `LinearGradient`'s don't. It's never see-through:
+/// the player's own background is clear, so the app would show.
+private struct PlayerGradient: View {
+    let top: Color
+    let bottom: Color
+    /// How far down it reaches the bottom colour.
+    var end: CGFloat = 1
+
+    var body: some View {
+        bottom.overlay {
+            top.mask {
+                LinearGradient(
+                    stops: [.init(color: .black, location: 0), .init(color: .clear, location: end)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+        }
+    }
+}
+
 private extension View {
-    /// The player's small speed and video buttons, filled with the accent colour when on.
+    /// The player's small speed button, filled with the accent colour when on.
     func playerChip(isOn: Bool) -> some View {
         font(.caption2.weight(.bold).monospacedDigit())
             .foregroundStyle(.white)
@@ -891,7 +881,7 @@ private struct PlayerSongMenu: View, Equatable {
     }
 
     var body: some View {
-        SongActionsMenu(song: song, showsQueueActions: false, showsSleepTimer: true, onNavigate: { AppRouter.shared.presentSheet($0) }) {
+        SongActionsMenu(song: song, showsQueueActions: false, isPlayerMenu: true, onNavigate: { AppRouter.shared.presentSheet($0) }) {
             PlayerOptionsGlyph()
         }
     }

@@ -82,7 +82,7 @@ struct PlayerSettingsView: View {
             } header: {
                 Text("Music Videos")
             } footer: {
-                Text("Music videos play as songs and show their picture as a cover. Off: the Video button in the full player shows or hides the video.")
+                Text("Music videos play as songs and show their picture as a cover. Off: Show Video in the full player's ⋯ menu shows the video.")
             }
 
             Section {

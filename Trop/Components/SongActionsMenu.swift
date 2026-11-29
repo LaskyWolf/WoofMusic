@@ -13,8 +13,8 @@ import SwiftUI
 struct SongActionsMenu<MenuLabel: View>: View {
     let song: SongItem
     var showsQueueActions = true
-    /// The full player's menu also offers the sleep timer.
-    var showsSleepTimer = false
+    /// The full player's menu also offers the video, the sleep timer and Listen Together.
+    var isPlayerMenu = false
     /// Collapses the full player so a pushed page is visible underneath.
     var onCollapseRequest: (() -> Void)?
     var onNavigate: ((DetailRoute) -> Void)?
@@ -81,7 +81,8 @@ struct SongActionsMenu<MenuLabel: View>: View {
                 DownloadMenuButton(song: song)
             }
 
-            if showsSleepTimer {
+            if isPlayerMenu {
+                VideoMenuButton(song: song)
                 sleepTimerMenu
                 Button(
                     ListenTogether.shared.roomCode.map { "Listen Together · \($0)" } ?? "Listen Together…",
@@ -303,6 +304,22 @@ private struct LikeMenuButton: View {
         Button(liked ? "Unlike" : "Like", systemImage: liked ? "heart.fill" : "heart") {
             if liked { Haptics.impact() } else { Haptics.success() }
             Task { await likeStore.toggle(song: song) }
+        }
+    }
+}
+
+/// Switches the full player between the song and its video. Only for songs that have one.
+private struct VideoMenuButton: View {
+    let song: SongItem
+    private let videos = MusicVideos.shared
+
+    var body: some View {
+        if videos.hasVideo(song) {
+            let isShown = videos.showsVideo(song)
+            Button(isShown ? "Hide Video" : "Show Video", systemImage: isShown ? "photo" : "play.rectangle") {
+                Haptics.selection()
+                videos.toggle()
+            }
         }
     }
 }
