@@ -59,7 +59,7 @@ extension TropLibraryStore {
 
     func applyPlaylistSync(items: [ParsedPlaylist]) async throws -> Set<String> {
         // SwiftyTube hands over only the first 25; see `LibraryPages`.
-        // Dropping "Episodes for Later" here also clears a copy saved by an older sync.
+        // Dropping the hidden lists here also clears copies saved by an older sync.
         let all = await LibraryPages.allPlaylists(firstPage: items)
         // An incomplete list adds and updates, but removes nothing.
         let complete = all != nil

@@ -33,9 +33,10 @@ struct PlaylistEntity: Codable, Hashable, FetchableRecord, PersistableRecord {
 }
 
 extension PlaylistEntity {
-    /// YouTube Music's built-in "Episodes for Later" list ("SE", or "VLSE" as a
-    /// browse id). Trop has no use for it, so no playlist list shows it.
-    static let hiddenIds: Set<String> = ["SE", "VLSE"]
+    /// YouTube Music's built-in lists that no playlist list shows, also as browse ids ("VL…"):
+    /// "Episodes for Later" (SE), which Trop has no use for, and "Liked Music" (LM),
+    /// whose songs are in Liked Songs.
+    static let hiddenIds: Set<String> = ["SE", "VLSE", "LM", "VLLM"]
 
     /// Merges fetched playlist metadata over the stored row, preserving the
     /// user's name/editability/bookmark/thumbnail. Used when materializing a
