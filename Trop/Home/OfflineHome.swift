@@ -6,11 +6,14 @@
 import GRDB
 import SwiftUI
 
-/// Home while offline: the Library shortcuts, then everything that's saved on this iPhone.
+/// Home while offline: the Crate Dig game and the Library shortcuts, then everything that's saved on this iPhone.
 struct OfflineHome: View {
     @ObservedObject private var downloads = DownloadManager.shared
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var playlists: [SavedPlaylist] = []
+    @State private var game = CrateDigGame()
+
+    private static let gameId = "crateDig"
 
     private var isLandscape: Bool { verticalSizeClass == .compact }
 
@@ -28,8 +31,29 @@ struct OfflineHome: View {
     var body: some View {
         // Built once per update: `songs` converts every download each time it's read.
         let songs = songs
+        ScrollViewReader { proxy in
+            page(songs)
+                // Dragging flips the records.
+                .scrollDisabled(game.isPlaying)
+                .onChange(of: game.isPlaying) { _, isPlaying in
+                    if isPlaying { withAnimation(.smooth) { proxy.scrollTo(Self.gameId, anchor: .top) } }
+                }
+        }
+        .sideColumn(isShown: isLandscape, width: LibraryShortcuts.columnWidth) {
+            LibraryShortcuts()
+                .scrollsToTopOnTabReselect(0)
+        }
+        .task(id: downloads.downloadedIds) { await loadPlaylists() }
+        .onReceive(NotificationCenter.default.publisher(for: .libraryDidChange)) { _ in
+            Task { await loadPlaylists() }
+        }
+    }
+
+    private func page(_ songs: [SongItem]) -> some View {
         ScrollView {
             LazyVStack(spacing: 0) {
+                CrateDigCard(game: game)
+                    .id(Self.gameId)
                 if !isLandscape { LibraryShortcuts() }
                 if !playlists.isEmpty { playlistsSection }
                 if !songs.isEmpty {
@@ -51,14 +75,6 @@ struct OfflineHome: View {
             .scrollsToTopOnTabReselect(0)
         }
         .miniPlayerTracksScroll()
-        .sideColumn(isShown: isLandscape, width: LibraryShortcuts.columnWidth) {
-            LibraryShortcuts()
-                .scrollsToTopOnTabReselect(0)
-        }
-        .task(id: downloads.downloadedIds) { await loadPlaylists() }
-        .onReceive(NotificationCenter.default.publisher(for: .libraryDidChange)) { _ in
-            Task { await loadPlaylists() }
-        }
     }
 
     private var playlistsSection: some View {
@@ -99,7 +115,7 @@ struct OfflineHome: View {
 
     private var emptyView: some View {
         ContentUnavailableView {
-            Label("Nothing Saved Yet", systemImage: "arrow.down.to.line")
+            PupLabel(title: "Nothing Saved Yet", page: .downloads)
         } description: {
             Text("Songs you download play here without a connection. You can also add songs from Files now.")
         } actions: {

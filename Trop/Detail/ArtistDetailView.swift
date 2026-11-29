@@ -311,7 +311,6 @@ struct ArtistDetailView: View {
             data: viewModel.artist,
             // Profiles and channels open here too.
             noun: "page",
-            emptyIcon: "music.mic",
             retry: { await viewModel.load() }
         ) { artist in
             artistContent(for: artist)
@@ -564,7 +563,9 @@ struct ArtistDetailView: View {
                     content()
                 }
                 .padding(.horizontal, 16)
+                .padding(.top, DesignTokens.markRoom)
             }
+            .padding(.top, -DesignTokens.markRoom)
         }
         .padding(.bottom, 8)
     }

@@ -8,10 +8,14 @@ import SwiftUI
 struct DownloadsView: View {
     @Environment(SettingsStore.self) private var settings
     @ObservedObject private var downloadManager = DownloadManager.shared
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var showMoreSheet = false
 
     private var tracks: [DownloadedTrackEntity] { downloadManager.tracks }
     private var songs: [SongItem] { tracks.map { SongItem(entity: $0) } }
+    private var covers: [String] {
+        tracks.prefix(4).compactMap { DownloadCovers.shared.address(for: $0.id, url: $0.thumbnailUrl) }
+    }
     private var activeDownloads: [(videoId: String, progress: Double)] {
         downloadManager.activeDownloads
     }
@@ -42,6 +46,10 @@ struct DownloadsView: View {
                 }
             }
         }
+        // Not on the header: turning the iPhone replaces it, which would close the sheet.
+        .sheet(isPresented: $showMoreSheet) {
+            DownloadsMoreSheet(songs: songs)
+        }
         .refreshable { await downloadManager.reload() }
         .task {
             if !downloadManager.isLoaded {
@@ -52,7 +60,7 @@ struct DownloadsView: View {
 
     private var emptyView: some View {
         ContentUnavailableView {
-            Label("No Downloads Yet", systemImage: "arrow.down.to.line")
+            PupLabel(title: "No Downloads Yet", page: .downloads)
         } description: {
             Text("Save songs for offline listening from the player menu, or enable auto-download when you like a track. You can also add songs from Files.")
         } actions: {
@@ -75,8 +83,10 @@ struct DownloadsView: View {
         let songs = songs
         return ScrollView {
             LazyVStack(spacing: 0) {
-                header(songs: songs)
-                    .padding(.bottom, 8)
+                if verticalSizeClass != .compact {
+                    header
+                        .padding(.bottom, 8)
+                }
 
                 if !activeDownloads.isEmpty {
                     activeDownloadsSection
@@ -89,12 +99,13 @@ struct DownloadsView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .miniPlayerTracksScroll()
+        .detailSideHeader(url: covers.first) { header }
     }
 
-    private func header(songs: [SongItem]) -> some View {
+    private var header: some View {
         PlaylistHeaderView(
             title: "Downloads",
-            thumbnails: Array(tracks.prefix(4).compactMap { DownloadCovers.shared.address(for: $0.id, url: $0.thumbnailUrl) }),
+            thumbnails: covers,
             songCount: tracks.count,
             duration: tracks.reduce(0) { $0 + $1.duration },
             accentColor: settings.accentColor,
@@ -102,9 +113,6 @@ struct DownloadsView: View {
             onShuffle: shufflePlay,
             onMore: { showMoreSheet = true }
         )
-        .sheet(isPresented: $showMoreSheet) {
-            DownloadsMoreSheet(songs: songs)
-        }
     }
 
     private var activeDownloadsSection: some View {

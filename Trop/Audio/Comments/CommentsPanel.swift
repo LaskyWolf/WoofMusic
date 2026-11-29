@@ -89,15 +89,12 @@ struct CommentsPanel: View {
             message("Comments Are Off", symbol: "bubble.left.and.exclamationmark.bubble.right",
                     detail: "YouTube has no comments for this song.")
         case .failed(let text):
-            VStack(spacing: 12) {
-                message("Couldn't Load", symbol: "exclamationmark.triangle", detail: text)
-                Button("Try Again") {
-                    guard let videoId = np.videoId else { return }
-                    Task { await model.load(videoId: videoId) }
-                }
-                .buttonStyle(.bordered)
-                .tint(.white)
+            RetryStateView(title: "Couldn't Load", message: text) {
+                guard let videoId = np.videoId else { return }
+                await model.load(videoId: videoId)
             }
+            .tint(.white)
+            .environment(\.colorScheme, .dark)
             .frame(maxHeight: .infinity)
         case .loaded where model.items.isEmpty:
             message("No Comments Yet", symbol: "bubble.left", detail: model.canPost ? "Be the first to write one." : nil)

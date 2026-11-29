@@ -38,7 +38,7 @@ jobs:
       - name: Check player song titles
         run: python3 scripts/check_song_title.py
 
-      - name: Check release, playlist and video rules
+      - name: Check release, playlist, video and game rules
         run: python3 scripts/check_rules.py
 
       - name: Check settings sync

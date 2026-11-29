@@ -57,6 +57,75 @@ struct StickerLabel: View {
     }
 }
 
+/// An empty page's title under the pup and a sticker that goes with the page. It's the label of a `ContentUnavailableView`.
+struct PupLabel: View {
+    enum Page {
+        case downloads, search, notifications, error
+    }
+
+    let title: String
+    let page: Page
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private static let size = CGSize(width: 230, height: 172)
+    /// Landscape has little height.
+    private static let landscapeScale: CGFloat = 0.6
+
+    var body: some View {
+        let scale: CGFloat = verticalSizeClass == .compact ? Self.landscapeScale : 1
+        VStack(spacing: DesignTokens.rowSpacing) {
+            Canvas { context, _ in
+                context.scaleBy(x: scale, y: scale)
+                draw(in: context)
+            }
+            .frame(width: Self.size.width * scale, height: Self.size.height * scale)
+            .stickerShadow()
+            .accessibilityHidden(true)
+            Text(title)
+                .font(.title2.bold())
+                .foregroundStyle(Color.primary)
+                .multilineTextAlignment(.center)
+        }
+    }
+
+    private func draw(in context: GraphicsContext) {
+        switch page {
+        case .downloads: drawFace(isSad: false, beside: .download, in: context)
+        case .search: drawFace(isSad: false, beside: .search, in: context)
+        case .error: drawFace(isSad: true, beside: .unplugged, in: context)
+        case .notifications: drawAsleep(in: context)
+        }
+    }
+
+    private func drawFace(isSad: Bool, beside art: StickerArt, in context: GraphicsContext) {
+        var pup = context
+        pup.translateBy(x: 97, y: 114)
+        pup.scaleBy(x: 2.63, y: 2.63)
+        pup.drawSticker(edge: PupBrush.pupEdge) { brush in
+            brush.drawFrontCollar()
+            brush.drawFrontFace(isSad: isSad)
+        }
+
+        var sticker = context
+        sticker.translateBy(x: 172, y: 114)
+        sticker.rotate(by: .degrees(9))
+        sticker.scaleBy(x: 0.83, y: 0.83)
+        sticker.translateBy(x: -50, y: -50)
+        sticker.drawSticker(art)
+    }
+
+    /// The bell hangs from the collar, where the tag usually is.
+    private func drawAsleep(in context: GraphicsContext) {
+        var pup = context
+        pup.translateBy(x: -2, y: -8)
+        pup.scaleBy(x: 1.86, y: 1.86)
+        pup.drawSticker(edge: PupBrush.pupEdge) { $0.drawAsleep(hasTag: false) }
+        pup.translateBy(x: 75, y: 62)
+        pup.scaleBy(x: 0.21, y: 0.21)
+        pup.drawSticker(.bell)
+    }
+}
+
 /// The whole pup from the front, as a sticker.
 struct StandingPup: View {
     /// What the drawing covers, with the neck `neck` from its top left corner.

@@ -162,7 +162,7 @@ struct NewReleaseCard: View {
         .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
         .background(Self.backdrop(colors))
         .clipShape(shape)
-        // Same glow as the Library shortcuts, in the card's bottom colour (the darkened one).
+        // A glow in the card's bottom colour (the darkened one).
         .shadow(color: glowColor.opacity(0.5), radius: 8, y: 5)
         .contentShape(shape)
         .contentShape(.contextMenuPreview, shape)
@@ -201,6 +201,9 @@ struct NewReleaseCard: View {
                     // Explore opens it through YTItemRouter, so the same route.
                     .coverZoomSource(YTItemRouter.detailRoute(for: .album(album)))
                     .shadow(color: .black.opacity(0.35), radius: 6, x: 2, y: 4)
+                    .coverMark {
+                        if isDownloaded { DownloadedGlyph(isOnCover: true) }
+                    }
             }
             .frame(width: Self.coverSize, height: Self.coverSize)
             .padding(.bottom, 8)
@@ -211,16 +214,10 @@ struct NewReleaseCard: View {
                     .foregroundStyle(.white.opacity(0.75))
                     .lineLimit(1)
             }
-            HStack(spacing: 4) {
-                Text(album.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                if isDownloaded {
-                    Spacer(minLength: 0)
-                    DownloadedGlyph()
-                }
-            }
+            Text(album.title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
             if !artistLine.isEmpty {
                 Text(artistLine)
                     .font(.caption)

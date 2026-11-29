@@ -364,7 +364,9 @@ struct SearchResultsView: View {
                 }
             }
             .padding(.horizontal, DesignTokens.screenHPadding)
+            .padding(.top, DesignTokens.markRoom)
         }
+        .padding(.top, -DesignTokens.markRoom)
     }
 
     /// Podcast shows as radio-dial tiles, like Home's podcast shelves.
@@ -455,17 +457,16 @@ struct SearchResultsView: View {
     }
 
     private var noRecentSearchesView: some View {
-        ContentUnavailableView(
-            "No Recent Searches",
-            systemImage: "magnifyingglass",
-            description: settings.isIncognito ? nil : Text("Your recent searches will appear here.")
-        )
+        ContentUnavailableView {
+            PupLabel(title: "No Recent Searches", page: .search)
+        } description: {
+            if !settings.isIncognito { Text("Your recent searches will appear here.") }
+        }
     }
 
     private func errorView(_ error: Error?) -> some View {
         RetryStateView(
             title: "Search failed",
-            systemImage: "exclamationmark.triangle",
             message: error?.localizedDescription ?? "Something went wrong.",
             retry: { viewModel.submit(viewModel.submittedQuery) }
         )

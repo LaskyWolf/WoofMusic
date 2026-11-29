@@ -23,9 +23,9 @@ struct AccountButtonView: View {
                 .contentShape(Circle())
                 .overlay(alignment: .topTrailing) {
                     if updater.hasUpdate {
-                        // Red like an iOS badge; the ring keeps it apart from the glass.
+                        // The ring keeps it apart from the glass.
                         Circle()
-                            .fill(.red)
+                            .fill(SettingsStore.shared.accentColor)
                             .frame(width: 10, height: 10)
                             .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 2))
                             .transition(.scale.combined(with: .opacity))

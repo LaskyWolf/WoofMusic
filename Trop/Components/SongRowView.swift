@@ -131,31 +131,49 @@ extension View {
     }
 }
 
-/// The arrow that marks a song, playlist or album saved on this iPhone.
+/// The sticker that marks a song, playlist or album saved on this iPhone.
 struct DownloadedGlyph: View {
-    @Environment(SettingsStore.self) private var settings
+    /// Bigger than in a row. It goes in `coverMark`.
+    var isOnCover = false
+
+    static let coverSize: CGFloat = 36
+    private static let rowSize: CGFloat = 28
 
     var body: some View {
-        Image(systemName: "arrow.down.to.line")
-            .font(.system(size: 11, weight: .bold))
-            .foregroundStyle(.white)
-            .frame(width: 22, height: 22)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(settings.accentColor))
+        let size = isOnCover ? Self.coverSize : Self.rowSize
+        Sticker(art: .download)
+            .frame(width: size, height: size)
+            .rotationEffect(.degrees(8))
+            .accessibilityElement()
             .accessibilityLabel("Downloaded")
+    }
+}
+
+extension View {
+    /// Sticks a mark over the cover's top right corner. It goes after the cover's corners are cut,
+    /// or they'd cut the mark too. A sideways row also needs `DesignTokens.markRoom`.
+    func coverMark<Mark: View>(@ViewBuilder _ mark: () -> Mark) -> some View {
+        overlay(alignment: .topTrailing) {
+            mark()
+                .offset(x: DesignTokens.markOverhang, y: -DesignTokens.markOverhang)
+                .allowsHitTesting(false)
+        }
     }
 }
 
 /// `DownloadedGlyph` for one song, once that song is saved.
 struct DownloadedBadge: View {
     let videoId: String
+    let isOnCover: Bool
     /// Only this song's answer, like `DownloadCellProgressView`.
     @State private var isDownloaded: Bool
     /// The song `isDownloaded` belongs to: a list can reuse this view for another song.
     @State private var shownVideoId: String
     @State private var finishedDownloads = 0
 
-    init(videoId: String) {
+    init(videoId: String, isOnCover: Bool = false) {
         self.videoId = videoId
+        self.isOnCover = isOnCover
         _shownVideoId = State(initialValue: videoId)
         _isDownloaded = State(initialValue: DownloadManager.shared.downloadedIds.contains(videoId))
     }
@@ -163,9 +181,9 @@ struct DownloadedBadge: View {
     var body: some View {
         // The ZStack stays when empty: it keeps the subscription, at no width.
         ZStack {
-            if isDownloaded { DownloadedGlyph() }
+            if isDownloaded { DownloadedGlyph(isOnCover: isOnCover) }
         }
-        .glyphMotion(.downloadDone, trigger: finishedDownloads)
+        .glyphMotion(.arrowDrop, trigger: finishedDownloads)
         .onReceive(DownloadManager.shared.$downloadedIds.map { [videoId] in $0.contains(videoId) }.removeDuplicates()) { downloaded in
             if shownVideoId == videoId, downloaded, !isDownloaded { finishedDownloads += 1 }
             shownVideoId = videoId
@@ -174,19 +192,20 @@ struct DownloadedBadge: View {
     }
 }
 
-/// The arrow for any feed item that can be saved: a song, episode, album or playlist.
+/// The sticker for any feed item that can be saved: a song, episode, album or playlist.
 struct ItemDownloadedBadge: View {
     let item: YTItem
+    var isOnCover = false
 
     var body: some View {
         switch item {
         case .song(let song):
-            DownloadedBadge(videoId: song.videoId)
+            DownloadedBadge(videoId: song.videoId, isOnCover: isOnCover)
         case .episode(let episode):
-            DownloadedBadge(videoId: episode.videoId)
+            DownloadedBadge(videoId: episode.videoId, isOnCover: isOnCover)
         default:
             if DownloadedCollections.shared.isComplete(YTItemRouter.detailRoute(for: item)) {
-                DownloadedGlyph()
+                DownloadedGlyph(isOnCover: isOnCover)
             }
         }
     }

@@ -167,7 +167,6 @@ struct ExploreView: View {
         case .empty:
             RetryStateView(
                 title: "Nothing to explore",
-                systemImage: "flame",
                 message: "YouTube Music sent nothing for this region.",
                 retry: { await viewModel.refresh() }
             )
@@ -176,7 +175,6 @@ struct ExploreView: View {
             ScrollView {
                 RetryStateView(
                     title: "Explore failed",
-                    systemImage: "exclamationmark.triangle",
                     message: "Couldn't load Explore.",
                     retry: { await viewModel.refresh() }
                 )

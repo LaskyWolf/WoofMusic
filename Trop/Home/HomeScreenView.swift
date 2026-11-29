@@ -300,10 +300,12 @@ struct HomeScreenView: View {
                         }
                     }
                     .scrollTargetLayout()
+                    .padding(.top, DesignTokens.markRoom)
                 }
                 .contentMargins(.horizontal, DesignTokens.screenHPadding, for: .scrollContent)
                 .scrollTargetBehavior(.viewAligned)
                 .scrollPosition(id: $quickPicksPage)
+                .padding(.top, -DesignTokens.markRoom)
 
                 if pages.count > 1 {
                     HStack(spacing: 6) {
@@ -333,8 +335,11 @@ struct HomeScreenView: View {
                 HStack(spacing: 8) {
                     ForEach(Array(rows[row].enumerated()), id: \.offset) { _, card in
                         let (song, isPinned) = card
-                        // Long press: the song menu, which also pins and unpins.
-                        SongActionsMenu(song: song, onNavigate: { AppRouter.shared.open($0) }, asContextMenu: true) {
+                        // Long press: the song menu, which also pins and unpins. A clear background,
+                        // because a filled one would cover the stickers of the card beside it.
+                        SongActionsMenu(
+                            song: song, onNavigate: { AppRouter.shared.open($0) }, asContextMenu: true, menuBackground: .clear
+                        ) {
                             QuickPickCard(song: song, isPinned: isPinned) {
                                 handleSongTap(song, in: queue)
                             }
@@ -448,7 +453,6 @@ struct HomeScreenView: View {
     private func errorView(_ error: Error) -> some View {
         RetryStateView(
             title: "Couldn't load your homescreen",
-            systemImage: "wifi.slash",
             message: error.localizedDescription,
             retry: { await viewModel.refresh() }
         )
@@ -461,7 +465,6 @@ struct HomeScreenView: View {
 
 /// Square cover with the title over a dark fade at the bottom.
 private struct QuickPickCard: View {
-    @Environment(SettingsStore.self) private var settings
     let song: SongItem
     let isPinned: Bool
     let onTap: () -> Void
@@ -472,32 +475,33 @@ private struct QuickPickCard: View {
                 .aspectRatio(1, contentMode: .fit)
                 .overlay { AsyncImageView(url: song.thumbnailUrl, videoId: song.videoId).scaledToFill() }
                 .overlay(alignment: .bottom) {
-                    HStack(spacing: 4) {
-                        Text(song.title)
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
-                        DownloadedBadge(videoId: song.videoId)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 6)
-                    .padding(.top, 28)
-                    .background(LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom))
-                }
-                .overlay(alignment: .topTrailing) {
-                    ZStack {
-                        if isPinned {
-                            Image(systemName: "pin.fill")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(settings.accentColor)
-                                .padding(6)
-                        }
-                    }
-                    .glyphMotion(isPinned ? .pinStick : nil, trigger: isPinned)
+                    Text(song.title)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 6)
+                        .padding(.top, 28)
+                        .background(LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom))
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .greyedOut(!song.isPlayable)
+                .coverMark { DownloadedBadge(videoId: song.videoId, isOnCover: true) }
+                .overlay(alignment: .topLeading) {
+                    ZStack {
+                        if isPinned {
+                            Sticker(art: .pin)
+                                .frame(width: DownloadedGlyph.coverSize, height: DownloadedGlyph.coverSize)
+                                .rotationEffect(.degrees(-16))
+                                .accessibilityElement()
+                                .accessibilityLabel("Pinned")
+                        }
+                    }
+                    .glyphMotion(isPinned ? .pinStick : nil, trigger: isPinned)
+                    .offset(x: -DesignTokens.markOverhang - 1, y: -DesignTokens.markOverhang - 1)
+                    .allowsHitTesting(false)
+                }
         }
         .buttonStyle(ZoomPressStyle())
     }

@@ -436,7 +436,6 @@ struct PodcastDetailView: View {
             error: viewModel.error,
             data: viewModel.podcast,
             noun: "podcast",
-            emptyIcon: "antenna.radiowaves.left.and.right",
             retry: { await viewModel.load() }
         ) { podcast in
             podcastContent(for: podcast)
@@ -735,6 +734,7 @@ private struct EpisodeDialTile: View {
 
     static let size = CGSize(width: 160, height: 286)
     static let artSize: CGFloat = 118
+    private static let statusHeight: CGFloat = 16
 
     init(episode: EpisodeItem, onPlay: @escaping () -> Void) {
         self.episode = episode
@@ -778,7 +778,9 @@ private struct EpisodeDialTile: View {
         HStack(spacing: 4) {
             EpisodeStatusTag(isCurrent: isCurrent, saved: saved)
             Spacer(minLength: 0)
+            // The sticker is taller than this row, and the card's height is fixed.
             DownloadedBadge(videoId: episode.videoId)
+                .frame(height: Self.statusHeight)
             if episode.duration > 0 {
                 Text(episode.duration.formattedDuration)
                     .font(.caption2.weight(.semibold))
@@ -786,7 +788,7 @@ private struct EpisodeDialTile: View {
                     .foregroundStyle(.white.opacity(0.75))
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 16, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: Self.statusHeight, alignment: .leading)
         .padding(.bottom, 6)
 
         AsyncImageView(url: episode.thumbnailUrl)

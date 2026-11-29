@@ -30,13 +30,12 @@ struct LoadingStateView: View {
 /// An error state with a button to try again.
 struct RetryStateView: View {
     let title: String
-    let systemImage: String
     let message: String
     let retry: () async -> Void
 
     var body: some View {
         ContentUnavailableView {
-            Label(title, systemImage: systemImage)
+            PupLabel(title: title, page: .error)
         } description: {
             Text(message)
         } actions: {
@@ -56,7 +55,6 @@ struct DetailStateContainer<Data, Content: View>: View {
     var error: Error?
     var data: Data?
     var noun: String
-    var emptyIcon: String
     var isList = false
     var retry: () async -> Void
     @ViewBuilder var content: (Data) -> Content
@@ -81,7 +79,6 @@ struct DetailStateContainer<Data, Content: View>: View {
             } else if let error = error {
                 RetryStateView(
                     title: "Couldn't load \(noun)",
-                    systemImage: "exclamationmark.circle",
                     message: error.localizedDescription,
                     retry: retry
                 )
@@ -91,7 +88,6 @@ struct DetailStateContainer<Data, Content: View>: View {
             } else {
                 RetryStateView(
                     title: "No \(noun) data",
-                    systemImage: emptyIcon,
                     message: "Could not parse \(noun) details",
                     retry: retry
                 )

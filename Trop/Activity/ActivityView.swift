@@ -228,11 +228,11 @@ struct ActivityView: View {
             if store.sections == nil {
                 ProgressView()
             } else if store.sections?.isEmpty == true {
-                ContentUnavailableView(
-                    "No Notifications",
-                    systemImage: "bell",
-                    description: Text("New releases from artists you follow will appear here.")
-                )
+                ContentUnavailableView {
+                    PupLabel(title: "No Notifications", page: .notifications)
+                } description: {
+                    Text("New releases from artists you follow will appear here.")
+                }
             }
         }
         .navigationTitle("Notifications")

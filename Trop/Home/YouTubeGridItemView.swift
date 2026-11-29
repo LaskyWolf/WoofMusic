@@ -114,7 +114,7 @@ struct YouTubeGridItemView: View {
                     .coverZoomSource(YTItemRouter.detailRoute(for: item))
                     .opensPageBadge(opensPage)
                     .playlistEdges(isPlaylist)
-                    .overlay(alignment: .bottomTrailing) { ItemDownloadedBadge(item: item).padding(6) }
+                    .coverMark { ItemDownloadedBadge(item: item, isOnCover: true) }
                     .padding(.top, reservesPlaylistLift ? PlaylistEdgeMetrics.lift : 0)
 
                 VStack(alignment: isArtist ? .center : .leading, spacing: 4) {

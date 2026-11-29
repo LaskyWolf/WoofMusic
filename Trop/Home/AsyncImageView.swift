@@ -70,16 +70,6 @@ struct AsyncImageView: View {
         anySizeCache.setObject(image, forKey: anySizeKey(for: url))
     }
 
-    /// Loads a cover ahead of time, so a square view of this side shows it at once.
-    /// Returns when the cover is in the cache or its load failed.
-    static func preload(_ url: String, side: CGFloat, scale: CGFloat) async {
-        let targetSize = CGSize(width: side, height: side)
-        guard let request = AsyncImageView(url: url).imageRequest(targetSize: targetSize, scale: scale) else { return }
-        if let image = try? await ImagePipeline.shared.image(for: request) {
-            rememberAnySize(image, for: url)
-        }
-    }
-
     private func imageRequest(targetSize: CGSize, scale: CGFloat) -> ImageRequest? {
         guard let urlString = source else { return nil }
         // Zero-size layout passes would otherwise make degenerate cache requests.

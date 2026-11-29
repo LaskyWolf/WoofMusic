@@ -19,7 +19,7 @@ struct MediaListRow: View {
     var isCircular = false
     var artSize = DesignTokens.artMedium
     /// The route this row pushes; its page zooms out of the artwork. A fully
-    /// downloaded album or playlist shows the arrow at the right of the row.
+    /// downloaded album or playlist shows the sticker at the right of the row.
     var zoomRoute: DetailRoute? = nil
 
     var body: some View {

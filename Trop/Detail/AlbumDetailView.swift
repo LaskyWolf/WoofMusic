@@ -279,7 +279,6 @@ struct AlbumDetailView: View {
             error: viewModel.error,
             data: viewModel.album,
             noun: "album",
-            emptyIcon: "music.note",
             retry: { await viewModel.load() }
         ) { album in
             albumContent(for: album)

@@ -26,6 +26,12 @@ enum DesignTokens {
     static let titleContentGap: CGFloat = 4
     /// Space between cards in a carousel.
     static let cardSpacing: CGFloat = 12
+    /// How far a sticker hangs over a cover's edge. A card's long-press copy stops 6 pt out
+    /// (`liftedMenu`), so any more would be cut off there.
+    static let markOverhang: CGFloat = 5
+    /// Room above a carousel's covers for their stickers, which the scroll view would cut off.
+    /// The scroll view takes it back as negative padding, so nothing moves.
+    static let markRoom: CGFloat = 12
 
     // MARK: - Padding
 

@@ -431,7 +431,7 @@ struct LibraryView: View {
     private var librarySkeleton: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if !isLandscape { LibraryShortcutsSkeleton() }
+                if !isLandscape { LibraryShortcuts() }
 
                 ForEach(0..<(isLandscape ? 1 : 2), id: \.self) { _ in
                     VStack(alignment: .leading, spacing: DesignTokens.titleContentGap) {
@@ -457,7 +457,7 @@ struct LibraryView: View {
         .scrollIndicators(.hidden)
         .sideColumn(isShown: isLandscape, width: LibraryShortcuts.columnWidth) {
             VStack(spacing: 0) {
-                LibraryShortcutsSkeleton()
+                LibraryShortcuts()
                 ForEach(LibraryFilter.allCases, id: \.self) { _ in pickerRowSkeleton }
             }
         }

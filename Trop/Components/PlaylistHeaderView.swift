@@ -70,11 +70,7 @@ struct PlaylistHeaderView: View {
                     .accessibilityLabel("Play all")
             }
         }
-        .padding(.vertical, 20)
-        // Same backdrop as the playlist, album and artist headers.
-        .background(alignment: .top) {
-            BlurredArtworkBackdrop(url: thumbnailUrl ?? thumbnails.first)
-        }
+        .detailHeaderBackdrop(url: thumbnailUrl ?? thumbnails.first)
     }
 
     @ViewBuilder
@@ -220,8 +216,8 @@ extension View {
     }
 }
 
-/// Round icon face for the header card buttons (same shape as the New
-/// Releases card buttons). `primary` fills it with that colour and a white glyph.
+/// Round glass icon face for the header card buttons. `primary` tints the glass
+/// with that colour and makes the glyph white.
 struct HeaderRoundIcon: View {
     let systemImage: String
     var primary: Color?
@@ -233,7 +229,7 @@ struct HeaderRoundIcon: View {
     @Environment(\.controlSize) private var controlSize
 
     private var scale: CGFloat { controlSize == .large ? 1.3 : 1 }
-    /// The filled play button is larger than the other buttons beside it.
+    /// The tinted play button is larger than the other buttons beside it.
     private var size: CGFloat { (primary == nil ? 38 : 50) * scale }
 
     var body: some View {
@@ -243,7 +239,7 @@ struct HeaderRoundIcon: View {
             .glyphMotion(motion, trigger: trigger)
             .foregroundStyle(primary == nil ? tint : .white)
             .frame(width: size, height: size)
-            .background(Circle().fill(primary ?? Color.primary.opacity(0.1)))
+            .glassEffect((primary.map { Glass.regular.tint($0) } ?? Glass.regular).interactive(), in: .circle)
             .contentShape(Circle())
     }
 }

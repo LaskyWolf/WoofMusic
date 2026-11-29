@@ -204,29 +204,40 @@ struct PupBrush {
         fill(PupShape.frontTorso, PupShape.body)
         for half in halves { half.frontLeg(at: -7, isFar: false) }
         oval(0, 12, 7, 9, PupShape.cream)
-        // The collar is a ring all the way around the neck. The head hides the back.
+        drawFrontCollar()
+    }
+
+    /// The neck and the collar, a ring all the way around it. The head hides the back.
+    func drawFrontCollar() {
         fill(PupShape.frontCollar, PupShape.body)
         line(PupShape.frontCollar, PupShape.red, width: 4)
         oval(0, 7.8, 2.6, 2.6, PupShape.gold)
     }
 
-    /// The smiling head from the front. (0, 0) is the neck, and the middle of the face is 11 units above it.
-    func drawFrontFace() {
+    /// The head from the front: smiling, or frowning with its ears folded down. It goes over the collar.
+    /// (0, 0) is the neck, and the middle of the face is 11 units above it.
+    func drawFrontFace(isSad: Bool = false) {
+        let earTurn: Double = isSad ? 64 : 0
         for half in [self, flipped()] {
-            let ear = half.moved(x: -7.2, y: 1.4).turned(-9, around: CGPoint(x: 0.5, y: -15))
+            let ear = half.moved(x: -7.2, y: 1.4).turned(-9 - earTurn, around: CGPoint(x: 0.5, y: -15))
             ear.fill(PupShape.nearEar, PupShape.body)
             // Rounds the ear's corners, which show when the face is big.
             ear.line(PupShape.nearEar, PupShape.body, width: 1.4)
             ear.fill(PupShape.innerEar, PupShape.pink)
         }
         oval(0, -11, 15.5, 12.5, PupShape.body)
-        oval(0, -4.4, 9.5, 6.2, PupShape.cream)
-        draw(.open, at: -8.2)
-        draw(.open, at: 8.2)
-        fill(PupShape.frontOpenMouth, PupShape.mouth)
-        oval(0, 0.3, 2.2, 1.4, PupShape.tongue)
-        line(PupShape.frontMouth, PupShape.nose, width: 1.4)
-        oval(0, -8.7, 3.6, 2.6, PupShape.nose)
+        let face = moved(x: 0, y: isSad ? 2.4 : 0)
+        face.oval(0, -4.4, 9.5, 6.2, PupShape.cream)
+        face.draw(.open, at: -8.2)
+        face.draw(.open, at: 8.2)
+        if isSad {
+            face.line(PupShape.frontFrown, PupShape.nose, width: 1.4)
+        } else {
+            face.fill(PupShape.frontOpenMouth, PupShape.mouth)
+            face.oval(0, 0.3, 2.2, 1.4, PupShape.tongue)
+            face.line(PupShape.frontMouth, PupShape.nose, width: 1.4)
+        }
+        face.oval(0, -8.7, 3.6, 2.6, PupShape.nose)
     }
 
     private func draw(_ eye: PupEye, at x: CGFloat) {
@@ -327,6 +338,7 @@ enum PupShape {
     /// A short line down from the nose, then a curve to each side.
     static let frontMouth = path("M0-6.5L0-3.2M-5-3.2Q-2.6-0.6 0-3.2Q2.6-0.6 5-3.2")
     static let frontOpenMouth = path("M-4-2.5Q0 6.5 4-2.5Z")
+    static let frontFrown = path("M-3.4-1Q0-4.4 3.4-1")
 
     /// Reads the only SVG commands these paths use: M, L, Q, C and Z. SwiftUI can't read SVG paths itself.
     static func path(_ commands: String) -> Path {

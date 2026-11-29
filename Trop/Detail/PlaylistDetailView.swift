@@ -547,7 +547,6 @@ struct PlaylistDetailView: View {
             error: viewModel.error,
             data: viewModel.playlist,
             noun: "playlist",
-            emptyIcon: "music.note.list",
             isList: true,
             retry: { await viewModel.load() }
         ) { playlist in
