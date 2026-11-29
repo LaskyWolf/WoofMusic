@@ -27,6 +27,10 @@ final class AccountState {
     private(set) var isLoggedIn = false
     private(set) var accountName = "Guest"
     private(set) var accountImageUrl: String?
+    /// What YouTube last said about this account. This copy is never saved.
+    private var accountInfo: AccountInfo?
+    var accountHandle: String? { accountInfo?.channelHandle }
+    var accountEmail: String? { accountInfo?.email }
     var isLoginSheetPresented = false
     let loginModel = LoginViewModel()
     private(set) var profiles: [SavedProfile] = []
@@ -77,6 +81,7 @@ final class AccountState {
         } else {
             accountName = "Guest"
             accountImageUrl = nil
+            accountInfo = nil
         }
     }
 
@@ -133,6 +138,7 @@ final class AccountState {
                 return
             }
             accountName = info.name
+            accountInfo = info
             if let url = info.thumbnailUrl {
                 accountImageUrl = url
             }
@@ -215,6 +221,7 @@ final class AccountState {
         await AuthService.clearGoogleWebsiteData()
         accountName = profile.name
         accountImageUrl = profile.thumbnailUrl
+        accountInfo = nil
         await openStorage(of: profile.id)
         startAccountWork()
     }
@@ -261,6 +268,7 @@ final class AccountState {
         if wasAdding {
             accountName = name ?? ""
             accountImageUrl = info?.thumbnailUrl
+            accountInfo = nil
         }
         await openStorage(of: id)
         isChangingSession = false

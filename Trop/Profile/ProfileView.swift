@@ -6,22 +6,27 @@
 import Combine
 import SwiftUI
 
-/// The account page pushed from Settings: picture, name, sign in or out,
-/// Woof Recap and the badge shelf. Recap and badges come from this device's
-/// history, so they work signed out too.
+/// The account page pushed from Settings: picture, name and email, Woof Recap,
+/// the badges, the accounts and the app's version. Recap and badges come from
+/// this device's history, so they work signed out too.
 struct ProfileView: View {
     @Environment(SettingsStore.self) private var settings
     private let account = AccountState.shared
 
     @State private var isEditingPicture = false
     @State private var confirmsSignOut = false
+    /// The newest earned first, then the closest to being earned.
     @State private var badges: [RecapBadge] = []
+    @State private var showsAllBadges = false
     @State private var lastMonthHasHistory = false
     @State private var recapInterval = RecapService.monthToDate()
     @State private var showsRecap = false
     @State private var selectedBadge: RecapBadge?
     /// Changing account while a song downloads would save it into the wrong profile.
     @State private var isDownloading = DownloadManager.shared.hasActiveDownloads
+
+    /// Three rows, so the accounts under them stay close.
+    private static let firstBadges = 9
 
     var body: some View {
         List {
@@ -31,62 +36,26 @@ struct ProfileView: View {
                     .listRowBackground(Color.clear)
             }
 
-            if account.isLoggedIn {
-                accountsSection
+            if !account.isLoggedIn {
+                signInSection
+            } else if let email = account.accountEmail {
+                Section {
+                    LabeledContent("Email", value: email)
+                }
             }
 
-            Section {
-                if account.isLoggedIn {
+            recapSection
+            if !badges.isEmpty { badgesSection }
+
+            if account.isLoggedIn {
+                accountsSection
+                Section {
                     Button("Sign Out", role: .destructive) { confirmsSignOut = true }
                         .disabled(isDownloading && account.profiles.count > 1)
-                } else {
-                    Button {
-                        account.isLoginSheetPresented = true
-                    } label: {
-                        Label("Sign In to YouTube Music", systemImage: "person.crop.circle.badge.plus")
-                    }
-                    .tint(settings.accentColor)
-                }
-            } footer: {
-                if !account.isLoggedIn {
-                    Text("Sign in to sync your library.")
                 }
             }
 
             AppUpdateSection()
-
-            Section {
-                recapRow("This Month's Recap", icon: "calendar", interval: RecapService.monthToDate())
-                if lastMonthHasHistory {
-                    let last = RecapService.lastMonth()
-                    recapRow("\(RecapService.monthName(last)) Recap", icon: "calendar", interval: last)
-                }
-            } header: {
-                Text("Woof Recap")
-            } footer: {
-                if !settings.trackPlayHistory {
-                    Text("Turn on Track Play History in Settings to build your recap.")
-                }
-            }
-            // The recap is built from play history.
-            .disabled(!settings.trackPlayHistory)
-
-            Section {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .top), count: 3), spacing: 18) {
-                    ForEach(badges) { badge in
-                        Button { selectedBadge = badge } label: {
-                            BadgeTile(badge: badge)
-                        }
-                        .buttonStyle(ZoomPressStyle())
-                    }
-                }
-                .padding(.vertical, 8)
-                .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
-            } header: {
-                Text("Badges, \(badges.filter(\.isUnlocked).count) of \(badges.count)")
-            } footer: {
-                Text("Badges come from what this account played on this iPhone.")
-            }
         }
         .listSectionSpacing(.compact)
         .navigationTitle("Profile")
@@ -123,6 +92,65 @@ struct ProfileView: View {
             // Also runs when the recap closes, so badges match what it showed.
             badges = await RecapService.lifetimeBadges()
             lastMonthHasHistory = await RecapService.hasHistory(in: RecapService.lastMonth())
+        }
+    }
+
+    private var signInSection: some View {
+        Section {
+            Button {
+                account.isLoginSheetPresented = true
+            } label: {
+                Label("Sign In to YouTube Music", systemImage: "person.crop.circle.badge.plus")
+            }
+            .tint(settings.accentColor)
+        } footer: {
+            Text("Sign in to sync your library.")
+        }
+    }
+
+    private var recapSection: some View {
+        Section {
+            recapRow("This Month's Recap", icon: "calendar", interval: RecapService.monthToDate())
+            if lastMonthHasHistory {
+                let last = RecapService.lastMonth()
+                recapRow("\(RecapService.monthName(last)) Recap", icon: "calendar", interval: last)
+            }
+        } header: {
+            Text("Woof Recap")
+        } footer: {
+            if !settings.trackPlayHistory {
+                Text("Turn on Track Play History in Settings to build your recap.")
+            }
+        }
+        // The recap is built from play history.
+        .disabled(!settings.trackPlayHistory)
+    }
+
+    private var badgesSection: some View {
+        let shown = showsAllBadges ? badges : Array(badges.prefix(Self.firstBadges))
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .top), count: 3)
+        return Section {
+            LazyVGrid(columns: columns, spacing: 18) {
+                ForEach(shown) { badge in
+                    Button { selectedBadge = badge } label: {
+                        BadgeTile(badge: badge)
+                    }
+                    .buttonStyle(ZoomPressStyle())
+                }
+            }
+            .padding(.vertical, 8)
+            .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
+            .listRowSeparator(.hidden)
+            Button(showsAllBadges ? "Show Fewer Badges" : "Show All \(badges.count) Badges") {
+                showsAllBadges.toggle()
+            }
+            .tint(settings.accentColor)
+            .frame(maxWidth: .infinity)
+            .listRowSeparator(.hidden)
+        } header: {
+            Text("Badges, \(badges.filter(\.isUnlocked).count) of \(badges.count)")
+        } footer: {
+            Text("Badges come from what this account played on this iPhone.")
         }
     }
 
@@ -193,10 +221,12 @@ struct ProfileView: View {
             Text(account.isLoggedIn ? account.accountName : "Not Signed In")
                 .font(.title2.weight(.bold))
                 .lineLimit(1)
-            Text(account.isLoggedIn ? "YouTube Music" : "Recap and badges use this iPhone's history")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+            if let detail = account.isLoggedIn ? account.accountHandle : "Recap and badges use this iPhone's history" {
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
         }
         .padding(.vertical, 8)
     }
@@ -268,7 +298,9 @@ private struct BadgeDetailView: View {
                 Text(badge.kind.summary)
                     .font(.body)
                     .foregroundStyle(.secondary)
-                if badge.isUnlocked {
+                if let day = badge.earnedOn {
+                    Text("Earned on \(day.formatted(date: .long, time: .omitted))").font(.headline)
+                } else if badge.isUnlocked {
                     Text("Earned").font(.headline)
                 } else {
                     ProgressView(value: badge.progress)

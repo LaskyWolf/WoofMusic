@@ -35,113 +35,14 @@ struct RecapStats: Sendable {
     let topArtists: [Artist]
     /// Every badge, as of the end of the period.
     let badges: [RecapBadge]
-    /// Badges locked at the start of the period and unlocked at its end.
+    /// Badges earned in the period.
     let newBadges: [RecapBadge]
 
     var isEmpty: Bool { plays == 0 }
     var unlocked: [RecapBadge] { badges.filter(\.isUnlocked) }
 }
 
-/// A badge computed from history, with no table of its own: it is unlocked
-/// while the history meets its rule, so deleting history can lock it again.
-struct RecapBadge: Sendable, Hashable, Identifiable {
-    typealias Kind = BadgeKind
-
-    let kind: Kind
-    let isUnlocked: Bool
-    /// 0...1 toward unlocking.
-    let progress: Double
-    /// "4/7 days".
-    let progressText: String
-
-    var id: Kind { kind }
-}
-
-extension RecapBadge.Kind {
-    var name: String {
-        switch self {
-        case .nightOwl: "Night Owl"
-        case .earlyBird: "Early Bird"
-        case .loyalPup: "Loyal Pup"
-        case .streak: "Streak Dragon"
-        case .explorer: "Explorer"
-        case .podcastSage: "Podcast Sage"
-        case .timeBender: "Time Bender"
-        case .firstSteps: "First Steps"
-        case .thousandClub: "Thousand Club"
-        case .hundredHours: "Hundred Hours"
-        case .marathon: "Marathon"
-        case .weekendWarrior: "Weekend Warrior"
-        case .lunchBreak: "Lunch Break"
-        case .insomniac: "Insomniac"
-        case .ironPaw: "Iron Paw"
-        case .oldFriend: "Old Friend"
-        case .onRepeat: "On Repeat"
-        case .superfan: "Superfan"
-        case .deepDiver: "Deep Diver"
-        case .collector: "Collector"
-        case .varietyPack: "Variety Pack"
-        case .podcastPup: "Podcast Pup"
-        case .bingeListener: "Binge Listener"
-        }
-    }
-
-    var summary: String {
-        let t = RecapService.self
-        return switch self {
-        case .nightOwl: "\(Int(t.nightOwlShare * 100))% of your listening between midnight and 5 am"
-        case .earlyBird: "\(Int(t.earlyBirdShare * 100))% of your listening between 5 and 9 am"
-        case .loyalPup: "Played one song \(t.loyalPupPlays) times"
-        case .streak: "Listened \(t.streakDays) days in a row"
-        case .explorer: "Played songs by \(t.explorerArtists) different artists"
-        case .podcastSage: "Listened to \(t.podcastSageHours) hours of episodes"
-        case .timeBender: "Played a show at a speed other than 1×"
-        case .firstSteps: "Played your first \(t.firstStepsPlays) songs"
-        case .thousandClub: "Played \(t.thousandClubPlays.formatted()) songs"
-        case .hundredHours: "Listened for \(t.hundredHoursHours) hours"
-        case .marathon: "Listened \(t.marathonMinutes / 60) hours in a single day"
-        case .weekendWarrior: "\(Int(t.weekendShare * 100))% of your listening on weekends"
-        case .lunchBreak: "\(Int(t.lunchShare * 100))% of your listening between noon and 2 pm"
-        case .insomniac: "Listened between 3 and 5 am on \(t.insomniacNights) nights"
-        case .ironPaw: "Listened \(t.ironPawDays) days in a row"
-        case .oldFriend: "Listened on \(t.oldFriendDays) different days"
-        case .onRepeat: "Played one song \(t.onRepeatPlays) times in a single day"
-        case .superfan: "Played one artist \(t.superfanPlays) times"
-        case .deepDiver: "Played \(t.deepDiverSongs) different songs by one artist"
-        case .collector: "Played \(t.collectorSongs) different songs"
-        case .varietyPack: "Played \(t.varietyArtists) different artists in a single day"
-        case .podcastPup: "Listened to your first hour of episodes"
-        case .bingeListener: "Played \(t.bingeEpisodes) episodes in a single day"
-        }
-    }
-}
-
 enum RecapService {
-    // Badge rules. Shares need `ratioMinimumMinutes` of listening first, so a
-    // single late-night song can't make a Night Owl.
-    static let nightOwlShare = 0.4
-    static let earlyBirdShare = 0.3
-    static let ratioMinimumMinutes = 120
-    static let loyalPupPlays = 50
-    static let streakDays = 7
-    static let explorerArtists = 50
-    static let podcastSageHours = 10
-    static let firstStepsPlays = 10
-    static let thousandClubPlays = 1000
-    static let hundredHoursHours = 100
-    static let marathonMinutes = 180
-    static let weekendShare = 0.4
-    static let lunchShare = 0.25
-    static let insomniacNights = 10
-    static let ironPawDays = 30
-    static let oldFriendDays = 100
-    static let onRepeatPlays = 10
-    static let superfanPlays = 300
-    static let deepDiverSongs = 25
-    static let collectorSongs = 500
-    static let varietyArtists = 15
-    static let podcastPupMinutes = 60
-    static let bingeEpisodes = 5
     /// Length counted for a YouTube history song that came without one.
     static let unknownSongSeconds = 180
 
@@ -151,7 +52,7 @@ enum RecapService {
         let remote = await remoteHistory(in: interval, calendar: calendar)
         do {
             return try await DatabaseService.shared.read { db in
-                let plays = try fetchPlays(before: interval.end, calendar: calendar, db: db)
+                let plays = try fetchPlays(before: interval.end, db: db)
                 return try stats(plays: plays, remote: remote, interval: interval, calendar: calendar, db: db)
             }
         } catch {
@@ -163,10 +64,9 @@ enum RecapService {
 
     /// Every badge as of now, for the profile.
     static func lifetimeBadges() async -> [RecapBadge] {
-        let calendar = Calendar.current
         do {
             return try await DatabaseService.shared.read { db in
-                try badges(fetchPlays(before: .distantFuture, calendar: calendar, db: db), calendar: calendar)
+                try badges(fetchPlays(before: .distantFuture, db: db)).newestFirst
             }
         } catch {
             if error.isCancellation { return [] }
@@ -301,21 +201,12 @@ enum RecapService {
 
     // MARK: - Aggregation
 
-    private struct Play {
-        let songId: String
-        let date: Date
-        let day: Date
-        let hour: Int
-        let ms: Int64
-        let artist: String?
-        let isEpisode: Bool
-    }
-
     // ponytail: loads every event up to `end` to compute lifetime badges;
     // move the badge counts into SQL if histories reach hundreds of thousands of rows.
-    private static func fetchPlays(before end: Date, calendar: Calendar, db: Database) throws -> [Play] {
+    private static func fetchPlays(before end: Date, db: Database) throws -> [RecapPlay] {
         try Row.fetchAll(db, sql: """
-            SELECT event.song_id, event.timestamp, event.play_time, song.artist_name,
+            SELECT event.song_id, event.timestamp, event.play_time, song.artist_name, song.duration,
+                   COALESCE(episode.podcast_id, episode.podcast_name, song.artist_name) AS show,
                    (COALESCE(song.is_episode, 0) = 1 OR episode.id IS NOT NULL) AS is_ep
             FROM event
             LEFT JOIN song ON song.id = event.song_id
@@ -324,22 +215,26 @@ enum RecapService {
             ORDER BY event.timestamp
             """, arguments: [end])
             .map { row in
-                let date: Date = row["timestamp"]
+                let id: String = row["song_id"]
                 let artist: String? = row["artist_name"]
-                return Play(
-                    songId: row["song_id"],
-                    date: date,
-                    day: calendar.startOfDay(for: date),
-                    hour: calendar.component(.hour, from: date),
+                let show: String? = row["show"]
+                // Nil when the song isn't saved any more.
+                let length: Int? = row["duration"]
+                return RecapPlay(
+                    songId: id,
+                    date: row["timestamp"],
                     ms: row["play_time"],
                     artist: artist.flatMap { $0.isEmpty ? nil : $0 },
-                    isEpisode: row["is_ep"]
+                    isEpisode: row["is_ep"],
+                    show: show.flatMap { $0.isEmpty ? nil : $0 },
+                    length: length ?? 0,
+                    isOwnFile: LocalSong.isLocal(id)
                 )
             }
     }
 
     private static func stats(
-        plays: [Play], remote: [RemotePlay], interval: DateInterval, calendar: Calendar, db: Database
+        plays: [RecapPlay], remote: [RemotePlay], interval: DateInterval, calendar: Calendar, db: Database
     ) throws -> RecapStats {
         let local = plays.filter { $0.date >= interval.start }
         // A song this iPhone played in the period is already counted: YouTube
@@ -348,11 +243,9 @@ enum RecapService {
         let remoteSongs = Dictionary(remote.map { ($0.song.videoId, $0.song) }, uniquingKeysWith: { first, _ in first })
         // Badges read local plays only (`plays`): a history song's hour is unknown.
         let remotePlays = remote.filter { !localIds.contains($0.song.videoId) }.map { entry in
-            Play(
+            RecapPlay(
                 songId: entry.song.videoId,
                 date: entry.date,
-                day: calendar.startOfDay(for: entry.date),
-                hour: 12,
                 ms: Int64(entry.song.duration > 0 ? entry.song.duration : Self.unknownSongSeconds) * 1000,
                 artist: entry.song.artists.first?.name,
                 isEpisode: entry.song.musicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
@@ -413,9 +306,7 @@ enum RecapService {
             )
         }
 
-        let before = badges(plays.filter { $0.date < interval.start }, calendar: calendar)
-        let after = badges(plays, calendar: calendar)
-        let lockedBefore = Set(before.filter { !$0.isUnlocked }.map(\.kind))
+        let badges = Self.badges(plays)
 
         return RecapStats(
             interval: interval,
@@ -424,102 +315,14 @@ enum RecapService {
             weeklyMinutes: weekly.map { Int($0 / 60_000) },
             topSong: topSong,
             topArtists: topArtists,
-            badges: after,
-            newBadges: after.filter { $0.isUnlocked && lockedBefore.contains($0.kind) }
+            badges: badges,
+            newBadges: badges.filter { $0.earnedOn.map { $0 >= interval.start } ?? false }
         )
     }
 
-    private static func badges(_ plays: [Play], calendar: Calendar) -> [RecapBadge] {
-        let totalMs = plays.reduce(Int64(0)) { $0 + $1.ms }
-        let totalMinutes = Int(totalMs / 60_000)
-
-        func share(needed: Double, label: String, _ counts: (Play) -> Bool) -> RecapBadge.Values {
-            let ms = plays.filter(counts).reduce(Int64(0)) { $0 + $1.ms }
-            let ratio = totalMs > 0 ? Double(ms) / Double(totalMs) : 0
-            let hasEnough = totalMinutes >= ratioMinimumMinutes
-            let text = hasEnough
-                ? "\(Int(ratio * 100))% \(label)"
-                : "\(totalMinutes)/\(ratioMinimumMinutes) min listened"
-            let progress = ratio / needed * min(1, Double(totalMinutes) / Double(ratioMinimumMinutes))
-            return (hasEnough && ratio >= needed, progress, text)
-        }
-
-        func tally(_ value: Int, of goal: Int, _ unit: String) -> RecapBadge.Values {
-            (value >= goal, Double(value) / Double(goal), "\(min(value, goal))/\(goal) \(unit)")
-        }
-
-        let music = plays.filter { !$0.isEpisode }
-        let episodes = plays.filter(\.isEpisode)
-        let byArtist = Dictionary(grouping: music.filter { $0.artist != nil }, by: { $0.artist ?? "" })
-        let musicDays = Dictionary(grouping: music, by: \.day)
-        let bestSongPlays = Dictionary(grouping: music, by: \.songId).values.map(\.count).max() ?? 0
-        let artists = byArtist.count
-        let episodeMs = episodes.reduce(Int64(0)) { $0 + $1.ms }
-        let episodeHours = Int(episodeMs / 3_600_000)
-        let bestDayMinutes = Dictionary(grouping: plays, by: \.day).values
-            .map { Int($0.reduce(Int64(0)) { $0 + $1.ms } / 60_000) }.max() ?? 0
-        let lateNights = Set(plays.filter { (3..<5).contains($0.hour) }.map(\.day)).count
-        let bestDaySongRepeats = musicDays.values
-            .map { Dictionary(grouping: $0, by: \.songId).values.map(\.count).max() ?? 0 }.max() ?? 0
-        let bestArtistPlays = byArtist.values.map(\.count).max() ?? 0
-        let bestArtistSongs = byArtist.values.map { Set($0.map(\.songId)).count }.max() ?? 0
-        let bestDayArtists = musicDays.values.map { Set($0.compactMap(\.artist)).count }.max() ?? 0
-        let bestDayEpisodes = Dictionary(grouping: episodes, by: \.day).values
-            .map { Set($0.map(\.songId)).count }.max() ?? 0
-
-        var longest = 0
-        var run = 0
-        var previous: Date?
-        for day in Set(plays.map(\.day)).sorted() {
-            if let previous, calendar.date(byAdding: .day, value: 1, to: previous) == day {
-                run += 1
-            } else {
-                run = 1
-            }
-            longest = max(longest, run)
-            previous = day
-        }
-
-        let values: [(RecapBadge.Kind, RecapBadge.Values)] = [
-            (.nightOwl, share(needed: nightOwlShare, label: "after midnight") { (0..<5).contains($0.hour) }),
-            (.earlyBird, share(needed: earlyBirdShare, label: "before 9 am") { (5..<9).contains($0.hour) }),
-            (.loyalPup, tally(bestSongPlays, of: loyalPupPlays, "plays")),
-            (.streak, tally(longest, of: streakDays, "days")),
-            (.explorer, tally(artists, of: explorerArtists, "artists")),
-            (.podcastSage, tally(episodeHours, of: podcastSageHours, "h")),
-            (.timeBender, timeBender()),
-            (.firstSteps, tally(plays.count, of: firstStepsPlays, "plays")),
-            (.thousandClub, tally(plays.count, of: thousandClubPlays, "plays")),
-            (.hundredHours, tally(totalMinutes / 60, of: hundredHoursHours, "h")),
-            (.marathon, tally(bestDayMinutes, of: marathonMinutes, "min in a day")),
-            (.weekendWarrior, share(needed: weekendShare, label: "on weekends") { calendar.isDateInWeekend($0.date) }),
-            (.lunchBreak, share(needed: lunchShare, label: "at lunch") { (12..<14).contains($0.hour) }),
-            (.insomniac, tally(lateNights, of: insomniacNights, "nights")),
-            (.ironPaw, tally(longest, of: ironPawDays, "days")),
-            (.oldFriend, tally(Set(plays.map(\.day)).count, of: oldFriendDays, "days")),
-            (.onRepeat, tally(bestDaySongRepeats, of: onRepeatPlays, "plays in a day")),
-            (.superfan, tally(bestArtistPlays, of: superfanPlays, "plays")),
-            (.deepDiver, tally(bestArtistSongs, of: deepDiverSongs, "songs")),
-            (.collector, tally(Set(music.map(\.songId)).count, of: collectorSongs, "songs")),
-            (.varietyPack, tally(bestDayArtists, of: varietyArtists, "artists in a day")),
-            (.podcastPup, tally(Int(episodeMs / 60_000), of: podcastPupMinutes, "min")),
-            (.bingeListener, tally(bestDayEpisodes, of: bingeEpisodes, "episodes in a day"))
-        ]
-        return values.map { kind, value in
-            RecapBadge(kind: kind, isUnlocked: value.0, progress: min(1, max(0, value.1)), progressText: value.2)
-        }
-    }
-
-    /// The speed picked per podcast show is the only speed the app stores, and
-    /// it has no date: the badge is lifetime only and never counts as new in a recap.
-    private static func timeBender() -> RecapBadge.Values {
+    /// The speed picked per podcast show is the only speed the app stores, and it has no date.
+    private static func badges(_ plays: [RecapPlay]) -> [RecapBadge] {
         let rates = UserDefaults.standard.dictionary(forKey: PlaybackSpeed.showRatesKey) as? [String: Double] ?? [:]
-        let bent = rates.values.contains { abs($0 - 1) > 0.001 }
-        return (bent, bent ? 1 : 0, bent ? "Speed changed" : "Try a show at 1.5×")
+        return BadgeTally.badges(of: plays, changedSpeed: rates.values.contains { abs($0 - 1) > 0.001 })
     }
-}
-
-extension RecapBadge {
-    /// unlocked, progress, progress text.
-    typealias Values = (Bool, Double, String)
 }

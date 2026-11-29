@@ -184,8 +184,8 @@ final class WidgetSync {
             artists.append(StatsSnapshot.Artist(name: artist.name, minutes: artist.minutes,
                                                 artwork: await smallCover(artist.thumbnailUrl)))
         }
-        // Unlocked first: the widget has room for 7 of the 23.
-        let badges = (stats.unlocked + stats.badges.filter { !$0.isUnlocked }).map {
+        // The widget has room for the first 7.
+        let badges = stats.badges.newestFirst.map {
             StatsSnapshot.Badge(kind: $0.kind, name: $0.kind.name, isUnlocked: $0.isUnlocked)
         }
         let snapshot = StatsSnapshot(
@@ -193,7 +193,7 @@ final class WidgetSync {
             minutes: stats.totalMinutes,
             weeklyMinutes: stats.weeklyMinutes,
             streakDays: streak,
-            streakGoal: RecapService.streakDays,
+            streakGoal: BadgeTally.streakDays,
             topSong: topSong,
             topSongPlays: stats.topSong?.plays ?? 0,
             topArtists: artists,

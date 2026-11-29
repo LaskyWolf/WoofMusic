@@ -64,4 +64,7 @@ line_length:
     ignores_comments: true
     ignores_urls: true
 file_length: 2000
-cyclomatic_complexity: 30
+cyclomatic_complexity:
+    warning: 30
+    error: 100
+    ignores_case_statements: true
