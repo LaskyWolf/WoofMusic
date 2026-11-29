@@ -46,14 +46,6 @@ struct SettingsView: View {
             }
 
             Section {
-                SettingsNavigationRow("Settings Sync", icon: "arrow.triangle.2.circlepath") {
-                    SyncSettingsView()
-                }
-            } header: {
-                Text("Sync")
-            }
-
-            Section {
                 SettingsNavigationRow("Integrations", icon: "puzzlepiece.extension") {
                     IntegrationsSettingsView()
                 }
@@ -69,7 +61,7 @@ struct SettingsView: View {
         .miniPlayerTracksScroll()
     }
 
-    /// Opens the profile: sign in or out, the picture, Woof Recap and badges.
+    /// Opens the profile: the picture, Woof Recap, badges, Settings Sync, the accounts and updates.
     private var accountRow: some View {
         NavigationLink {
             ProfileView()

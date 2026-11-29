@@ -7,8 +7,8 @@ import Combine
 import SwiftUI
 
 /// The account page pushed from Settings: picture, name and email, Woof Recap,
-/// the badges, the accounts and the app's version. Recap and badges come from
-/// this device's history, so they work signed out too.
+/// the badges, Settings Sync, the accounts and the app's version. Recap and badges
+/// come from this device's history and sync has its own code, so they work signed out too.
 struct ProfileView: View {
     @Environment(SettingsStore.self) private var settings
     private let account = AccountState.shared
@@ -46,6 +46,15 @@ struct ProfileView: View {
 
             recapSection
             if !badges.isEmpty { badgesSection }
+
+            Section {
+                // Not the sync arrows: Check for Updates has them, further down.
+                SettingsNavigationRow("Settings Sync", icon: "icloud") {
+                    SyncSettingsView()
+                }
+            } header: {
+                Text("Sync")
+            }
 
             if account.isLoggedIn {
                 accountsSection

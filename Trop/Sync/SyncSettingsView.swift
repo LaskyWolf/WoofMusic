@@ -5,7 +5,7 @@
 
 import SwiftUI
 
-/// Settings › Settings Sync: shows and saves the code, makes one, or takes one from another Woof app.
+/// Settings › the account page › Settings Sync: shows and saves the code, makes one, or takes one from another Woof app.
 struct SyncSettingsView: View {
     @State private var entry = ""
     @State private var work: Work?
