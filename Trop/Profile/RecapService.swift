@@ -39,17 +39,13 @@ struct RecapStats: Sendable {
     let newBadges: [RecapBadge]
 
     var isEmpty: Bool { plays == 0 }
-    var unlockedCount: Int { badges.filter(\.isUnlocked).count }
+    var unlocked: [RecapBadge] { badges.filter(\.isUnlocked) }
 }
 
 /// A badge computed from history, with no table of its own: it is unlocked
 /// while the history meets its rule, so deleting history can lock it again.
 struct RecapBadge: Sendable, Hashable, Identifiable {
-    enum Kind: String, Sendable, CaseIterable {
-        case nightOwl, earlyBird, loyalPup, streak, explorer, podcastSage, timeBender
-        case firstSteps, thousandClub, hundredHours, marathon, weekendWarrior, lunchBreak, insomniac, ironPaw
-        case oldFriend, onRepeat, superfan, deepDiver, collector, varietyPack, podcastPup, bingeListener
-    }
+    typealias Kind = BadgeKind
 
     let kind: Kind
     let isUnlocked: Bool
@@ -87,34 +83,6 @@ extension RecapBadge.Kind {
         case .varietyPack: "Variety Pack"
         case .podcastPup: "Podcast Pup"
         case .bingeListener: "Binge Listener"
-        }
-    }
-
-    var emoji: String {
-        switch self {
-        case .nightOwl: "🦉"
-        case .earlyBird: "🌅"
-        case .loyalPup: "🐶"
-        case .streak: "🐉"
-        case .explorer: "🧭"
-        case .podcastSage: "📻"
-        case .timeBender: "⏩"
-        case .firstSteps: "🐣"
-        case .thousandClub: "🎟️"
-        case .hundredHours: "⏳"
-        case .marathon: "🏃"
-        case .weekendWarrior: "🎉"
-        case .lunchBreak: "🥪"
-        case .insomniac: "🌙"
-        case .ironPaw: "🐾"
-        case .oldFriend: "🦴"
-        case .onRepeat: "🔁"
-        case .superfan: "⭐"
-        case .deepDiver: "🤿"
-        case .collector: "📚"
-        case .varietyPack: "🎨"
-        case .podcastPup: "🎙️"
-        case .bingeListener: "📺"
         }
     }
 

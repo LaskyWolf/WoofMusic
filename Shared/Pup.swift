@@ -1,6 +1,6 @@
 //
 //  Pup.swift
-//  Trop
+//  Compiled into both targets: the app (Trop) and the widget extension (WoofWidgets).
 //
 
 import SwiftUI
@@ -130,17 +130,17 @@ struct PupStance {
     }
 }
 
-/// Paints one part at a time: in its own colour, or in white and a bit bigger for the sticker's edge.
+/// Paints one part at a time: in its own colour, or in white and `edge` / 2 bigger all round for the sticker's edge.
 struct PupBrush {
-    /// How much bigger the white edge makes a part, counting both sides.
-    private static let edge: CGFloat = 4
+    static let pupEdge: CGFloat = 4
 
     var context: GraphicsContext
     var isEdge = false
+    var edge = PupBrush.pupEdge
 
     func fill(_ path: Path, _ color: Color) {
         context.fill(path, with: .color(isEdge ? .white : color))
-        if isEdge { stroke(path, .white, width: Self.edge) }
+        if isEdge { stroke(path, .white, width: edge) }
     }
 
     func oval(_ x: CGFloat, _ y: CGFloat, _ radiusX: CGFloat, _ radiusY: CGFloat, _ color: Color) {
@@ -148,7 +148,7 @@ struct PupBrush {
     }
 
     func line(_ path: Path, _ color: Color, width: CGFloat) {
-        stroke(path, isEdge ? .white : color, width: isEdge ? width + Self.edge : width)
+        stroke(path, isEdge ? .white : color, width: isEdge ? width + edge : width)
     }
 
     /// The pup on its feet, 71 units down, facing right.
@@ -195,6 +195,40 @@ struct PupBrush {
         if head.hasTag { oval(1, 4.5, 2.6, 2.6, PupShape.gold) }
     }
 
+    /// The standing body from the front, with its collar. `drawFrontFace` goes over it.
+    /// (0, 0) is the neck, and its feet are 38 units down.
+    func drawFrontBody() {
+        line(PupShape.frontTail, PupShape.body, width: 6.5)
+        let halves = [self, flipped()]
+        for half in halves { half.frontLeg(at: -12.5, isFar: true) }
+        fill(PupShape.frontTorso, PupShape.body)
+        for half in halves { half.frontLeg(at: -7, isFar: false) }
+        oval(0, 12, 7, 9, PupShape.cream)
+        // The collar is a ring all the way around the neck. The head hides the back.
+        fill(PupShape.frontCollar, PupShape.body)
+        line(PupShape.frontCollar, PupShape.red, width: 4)
+        oval(0, 7.8, 2.6, 2.6, PupShape.gold)
+    }
+
+    /// The smiling head from the front. (0, 0) is the neck, and the middle of the face is 11 units above it.
+    func drawFrontFace() {
+        for half in [self, flipped()] {
+            let ear = half.moved(x: -7.2, y: 1.4).turned(-9, around: CGPoint(x: 0.5, y: -15))
+            ear.fill(PupShape.nearEar, PupShape.body)
+            // Rounds the ear's corners, which show when the face is big.
+            ear.line(PupShape.nearEar, PupShape.body, width: 1.4)
+            ear.fill(PupShape.innerEar, PupShape.pink)
+        }
+        oval(0, -11, 15.5, 12.5, PupShape.body)
+        oval(0, -4.4, 9.5, 6.2, PupShape.cream)
+        draw(.open, at: -8.2)
+        draw(.open, at: 8.2)
+        fill(PupShape.frontOpenMouth, PupShape.mouth)
+        oval(0, 0.3, 2.2, 1.4, PupShape.tongue)
+        line(PupShape.frontMouth, PupShape.nose, width: 1.4)
+        oval(0, -8.7, 3.6, 2.6, PupShape.nose)
+    }
+
     private func draw(_ eye: PupEye, at x: CGFloat) {
         let brush = moved(x: x, y: -14)
         switch eye {
@@ -208,6 +242,12 @@ struct PupBrush {
     private func leg(at x: CGFloat, isFar: Bool) {
         fill(Path(roundedRect: CGRect(x: x, y: 47, width: 8.5, height: 20), cornerRadius: 4.25), isFar ? PupShape.dark : PupShape.body)
         oval(x + 6.5, 67.5, 6.5, 3.6, isFar ? PupShape.dark : PupShape.cream)
+    }
+
+    /// Here `x` is the middle of the leg.
+    private func frontLeg(at x: CGFloat, isFar: Bool) {
+        fill(Path(roundedRect: CGRect(x: x - 4.25, y: 14, width: 8.5, height: 20), cornerRadius: 4.25), isFar ? PupShape.dark : PupShape.body)
+        oval(x, 34.5, 5.6, 3.6, isFar ? PupShape.dark : PupShape.cream)
     }
 
     private func bentLeg(at x: CGFloat, isFar: Bool) {
@@ -235,6 +275,12 @@ struct PupBrush {
         return copy
     }
 
+    private func flipped() -> PupBrush {
+        var copy = self
+        copy.context.scaleBy(x: -1, y: 1)
+        return copy
+    }
+
     private func faded(_ opacity: Double) -> PupBrush {
         var copy = self
         copy.context.opacity = opacity
@@ -247,6 +293,7 @@ struct PupBrush {
 }
 
 /// HowlStore's colours, and its paths with the spaces around each letter removed.
+/// HowlStore has no front view, so it's drawn to match.
 enum PupShape {
     static let body = Color(hex: 0x62d946)
     static let dark = Color(hex: 0x3a9c2d)
@@ -273,6 +320,13 @@ enum PupShape {
 
     // Around the middle of the eye.
     static let shutEye = path("M-3.5 1Q-0.5 3.5 2.5 1")
+
+    static let frontTail = path("M-8 21C-12 20-15.5 15-15.5 7")
+    static let frontTorso = path("M-9-2C-13 5-15 12-14.5 18C-14 24-9 26 0 26C9 26 14 24 14.5 18C15 12 13 5 9-2Z")
+    static let frontCollar = Path(ellipseIn: CGRect(x: -11.5, y: -7.6, width: 23, height: 11.2))
+    /// A short line down from the nose, then a curve to each side.
+    static let frontMouth = path("M0-6.5L0-3.2M-5-3.2Q-2.6-0.6 0-3.2Q2.6-0.6 5-3.2")
+    static let frontOpenMouth = path("M-4-2.5Q0 6.5 4-2.5Z")
 
     /// Reads the only SVG commands these paths use: M, L, Q, C and Z. SwiftUI can't read SVG paths itself.
     static func path(_ commands: String) -> Path {

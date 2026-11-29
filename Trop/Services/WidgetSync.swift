@@ -185,10 +185,8 @@ final class WidgetSync {
                                                 artwork: await smallCover(artist.thumbnailUrl)))
         }
         // Unlocked first: the widget has room for 7 of the 23.
-        let badges = (stats.badges.filter(\.isUnlocked) + stats.badges.filter { !$0.isUnlocked }).map { badge in
-            let pair = badge.kind.hexPair
-            return StatsSnapshot.Badge(emoji: badge.kind.emoji, name: badge.kind.name,
-                                       isUnlocked: badge.isUnlocked, colors: [pair.0, pair.1])
+        let badges = (stats.unlocked + stats.badges.filter { !$0.isUnlocked }).map {
+            StatsSnapshot.Badge(kind: $0.kind, name: $0.kind.name, isUnlocked: $0.isUnlocked)
         }
         let snapshot = StatsSnapshot(
             monthName: RecapService.monthName(interval),
