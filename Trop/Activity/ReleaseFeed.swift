@@ -12,6 +12,8 @@ import GRDB
 /// supplies the exact day, matched by artist name and title; a release Deezer
 /// can't date stays out, since a year can't tell January from last week.
 enum ReleaseFeed {
+    /// An entry's id is this and its album's id.
+    nonisolated static let idPrefix = "release-"
     /// A guard against an endless list, far above what anyone follows; releases kept per artist.
     private static let artistLimit = 500
     private static let perArtist = 2
@@ -85,7 +87,7 @@ enum ReleaseFeed {
         for (album, title, row) in candidates {
             guard let date = dates[SongTitle.key(title)], date >= oldest,
                   titles.insert(SongTitle.key(title)).inserted else { continue }
-            let itemId = "release-\(album)"
+            let itemId = idPrefix + album
             found.append(Release(
                 item: ActivityItem(
                     id: itemId,

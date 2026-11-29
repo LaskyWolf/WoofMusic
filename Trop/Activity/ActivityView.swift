@@ -173,6 +173,13 @@ final class ActivityStore {
         withAnimation(.snappy) { self.sections = sections }
     }
 
+    /// Clears the badge. Returns the entries that were new.
+    func markAllSeen() -> Set<String> {
+        let ids = unreadIds
+        markSeen(ids)
+        return ids
+    }
+
     /// Takes the releases this song belongs to off the list and the badge.
     func markHeard(_ song: SongItem) {
         guard var sections else { return }
@@ -200,15 +207,20 @@ final class ActivityStore {
 struct ActivityView: View {
     private let store = ActivityStore.shared
     @Environment(\.scenePhase) private var scenePhase
-    @State private var seenOnPage: Set<String> = []
+    @State private var isShown = false
+    /// Already seen, so they're off the badge. They keep their dot until the page closes.
+    @State private var newOnPage: Set<String> = []
+
+    /// New entries on the page the user is looking at. Entries found in the background
+    /// stay unread, or they would never be announced.
+    private var unseenHere: Int { isShown && scenePhase == .active ? store.unseen : 0 }
 
     var body: some View {
         List {
             ForEach(store.sections ?? []) { section in
                 Section {
                     ForEach(section.items) { item in
-                        ActivityRow(item: item) { open(item) }
-                            .onAppear { if !item.isRead { seenOnPage.insert(item.id) } }
+                        ActivityRow(item: item, isNew: newOnPage.contains(item.id)) { open(item) }
                             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                             .listRowSeparator(.hidden)
                     }
@@ -243,23 +255,25 @@ struct ActivityView: View {
             if store.sections == nil { await store.refresh() }
         }
         .refreshable { await store.refresh() }
-        .onDisappear(perform: saveSeen)
-        .onChange(of: scenePhase) { if scenePhase == .background { saveSeen() } }
-    }
-
-    private func saveSeen() {
-        store.markSeen(seenOnPage)
-        seenOnPage = []
+        .onAppear { isShown = true }
+        .onDisappear {
+            isShown = false
+            newOnPage = []
+        }
+        .onChange(of: unseenHere) { _, unseen in
+            if unseen > 0 { newOnPage.formUnion(store.markAllSeen()) }
+        }
     }
 
     private func open(_ item: ActivityItem) {
-        store.markSeen([item.id])
+        newOnPage.remove(item.id)
         if let route = item.route { AppRouter.shared.open(route) }
     }
 }
 
 private struct ActivityRow: View {
     let item: ActivityItem
+    let isNew: Bool
     let onOpen: () -> Void
     @Environment(SettingsStore.self) private var settings
 
@@ -285,7 +299,7 @@ private struct ActivityRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                if !item.isRead {
+                if isNew {
                     Circle()
                         .fill(settings.accentColor)
                         .frame(width: 10, height: 10)

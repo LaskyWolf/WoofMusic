@@ -150,20 +150,21 @@ struct TabHeaderView<Filters: View>: View {
         reduceMotion ? .opacity : .scale(scale: 0.7, anchor: .leading).combined(with: .opacity)
     }
 
-    @ViewBuilder
+    /// Hidden at zero, not removed: it clears while Notifications covers this header,
+    /// and a removal there could leave it on screen.
     private var unseenBadge: some View {
-        if activity.unseen > 0 {
-            Text(activity.unseen > 9 ? "9+" : "\(activity.unseen)")
-                .font(.caption2.bold().monospacedDigit())
-                .contentTransition(.numericText(value: Double(activity.unseen)))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 4)
-                .frame(minWidth: 16, minHeight: 16)
-                .background(settings.accentColor, in: .capsule)
-                .offset(x: 2, y: -2)
-                .transition(.scale.combined(with: .opacity))
-                .accessibilityHidden(true)
-        }
+        let count = activity.unseen
+        return Text(count > 9 ? "9+" : "\(max(count, 1))")
+            .font(.caption2.bold().monospacedDigit())
+            .contentTransition(.numericText(value: Double(count)))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 4)
+            .frame(minWidth: 16, minHeight: 16)
+            .background(settings.accentColor, in: .capsule)
+            .scaleEffect(count > 0 ? 1 : 0.01)
+            .opacity(count > 0 ? 1 : 0)
+            .offset(x: 2, y: -2)
+            .accessibilityHidden(true)
     }
 }
 
