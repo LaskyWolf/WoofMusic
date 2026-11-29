@@ -25,7 +25,7 @@ It plays without ads and mixes songs like a DJ.
 | --- | --- |
 | 🎧 **AutoMix** | Beat-matched transitions: the two songs share a tempo and the bass swaps on the bar. |
 | 🌊 **Smart Crossfade** | Fades into the next song where the current one winds down. |
-| ⬇️ **Real downloads** | Songs, albums and playlists play offline, and a badge marks what is saved across the app. |
+| ⬇️ **Real downloads** | Songs, albums and playlists play offline with their covers. Without a connection, Home shows what is saved, and the queue skips the rest. |
 | 👤 **Separate accounts** | Each Google account keeps its own library, downloads, history, Recap and linked services. |
 | 🧊 **Native iOS 26** | Liquid Glass controls, system menus and zoom transitions, with icons that move when you use them. |
 
@@ -34,6 +34,11 @@ It plays without ads and mixes songs like a DJ.
 - Your YouTube Music Home, Explore, moods and genres, with Flow, On Repeat, Rewind and artist mixes
 - AutoMix, equalizer, sleep timer, landscape player and song comments
 - Library sync, playlist editing, offline downloads and multi-select
+- Playlists you can edit can be reordered by dragging their songs
+- Audio files can be added from the Files app
+- Music videos matched with their songs, with a setting to never show video
+- Monthly Woof Recap with badges
+- Optional settings sync with Woof Music on your computer, using a private code
 - Listen Together rooms that work with Metrolist
 - Synced lyrics from five providers, translated on the device
 - Several Google accounts, search and Incognito mode
@@ -50,7 +55,8 @@ It plays without ads and mixes songs like a DJ.
 
 ## Privacy
 
-- The app has no analytics and no server of its own. It talks to YouTube Music directly.
+- The app has no analytics. It talks to YouTube Music directly.
+- Settings sync is off until you make or enter a sync code. Your settings are then encrypted on the iPhone and saved on Woof Cloud, the project's own server. Your Google sign-in, library, history and downloads are never synced. [How it works](docs/settings-sync.md).
 - SponsorBlock receives the ID of each song you play. Turn off the non-music skip in Settings to stop that.
 - Lyrics providers receive the title and artist of songs they look up.
 - YouTube Music receives each play while you are signed in, so it appears in your history.
@@ -68,7 +74,7 @@ You need iOS 26 or later and a YouTube Music account. This project does not publ
 2. Open the **Actions** tab and run the **iPhone Build** workflow.
 3. Download the `WoofMusic-iOS` artifact from the finished run. It contains `WoofMusic-<version>.ipa`.
 4. Sideload it with a tool that re-signs apps with your Apple ID: AltStore, SideStore, Feather or KravaSign. AltStore PAL is not supported.
-5. Open Woof Music and sign in from the top of Settings.
+5. Open Woof Music and follow the welcome screen. You can also set up sync and sign in later, in Settings.
 
 ### Build on a Mac
 

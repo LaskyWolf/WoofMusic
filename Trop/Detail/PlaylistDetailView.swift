@@ -703,7 +703,9 @@ struct PlaylistDetailView: View {
     @ViewBuilder
     private func cover(for playlist: PlaylistDetailInfo) -> some View {
         // The mosaic shows four tiles at most: stop there instead of walking every song.
-        let songArtwork = Array(playlist.songs.lazy.compactMap(\.thumbnailUrl).prefix(4))
+        let songArtwork = Array(playlist.songs.lazy
+            .compactMap { DownloadCovers.shared.address(for: $0.videoId, url: $0.thumbnailUrl) }
+            .prefix(4))
         if let url = playlist.thumbnailUrl ?? (songArtwork.count >= 4 ? nil : songArtwork.first) {
             AsyncImageView(url: url)
                 .clipShape(RoundedRectangle(cornerRadius: DesignTokens.cardRadius, style: .continuous))

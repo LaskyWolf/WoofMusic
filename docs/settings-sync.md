@@ -13,6 +13,7 @@ The encrypted JSON is:
 - The keys are the iPhone app's `UserDefaults` keys. The desktop app uses the same names.
 - `v` is the value. `t` is when it changed, in milliseconds since 1970, as a JSON integer (`5`, never `5.0`).
 - An app keeps every key it doesn't know, with its `v` and `t`.
+- Whole numbers stay between −2^53 and 2^53, because the iPhone reads every number as a decimal.
 - An app that reads a `format` above 1 stops and asks for an update. It saves nothing.
 - If the data can't be decrypted, the app shows an error and saves nothing.
 
