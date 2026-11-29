@@ -63,6 +63,7 @@ enum SignedInnerTube {
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
         sign(&request, config: config, auth: auth, sapisid: sapisid)
+        // A redirect could hand the sign-in to another host.
         _ = try await URLSession.shared.data(for: request, delegate: NoRedirects())
     }
 
@@ -80,19 +81,5 @@ enum SignedInnerTube {
         if let visitorData = auth.visitorData {
             request.setValue(visitorData, forHTTPHeaderField: "X-Goog-Visitor-Id")
         }
-    }
-}
-
-/// Answers a redirect with "no", so a reporting address never hands the sign-in to another host.
-private final class NoRedirects: NSObject, URLSessionTaskDelegate {
-    // The completion-handler form: the async one crashes the compiler's Objective-C bridging.
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping (URLRequest?) -> Void
-    ) {
-        completionHandler(nil)
     }
 }
