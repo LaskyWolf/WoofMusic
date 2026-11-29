@@ -192,6 +192,9 @@ enum SyncCode {
             .joined(separator: "-")
     }
 
+    /// Two groups on each line, for showing it large.
+    static func onTwoLines(_ code: String) -> String { "\(code.prefix(9))\n\(code.suffix(9))" }
+
     /// Read out one character at a time.
     static func spoken(_ code: String) -> String {
         "Sync code, " + code.filter { $0 != "-" }.map(String.init).joined(separator: " ")

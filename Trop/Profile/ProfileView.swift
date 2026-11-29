@@ -48,10 +48,7 @@ struct ProfileView: View {
             if !badges.isEmpty { badgesSection }
 
             Section {
-                // Not the sync arrows: Check for Updates has them, further down.
-                SettingsNavigationRow("Settings Sync", icon: "icloud") {
-                    SyncSettingsView()
-                }
+                SyncCodeCard()
             } header: {
                 Text("Sync")
             }

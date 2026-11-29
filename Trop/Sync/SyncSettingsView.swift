@@ -85,16 +85,7 @@ struct SyncSettingsView: View {
     private var statusSection: some View {
         Section {
             LabeledContent("Settings") {
-                switch sync.state {
-                case .syncing: ProgressView()
-                case .failed: Text("Not Synced")
-                case .idle:
-                    if let date = sync.lastSync {
-                        Text("Synced \(date.formatted(date: .abbreviated, time: .shortened))")
-                    } else {
-                        Text("Not Synced Yet")
-                    }
-                }
+                if sync.state == .syncing { ProgressView() } else { Text(sync.summary) }
             }
             Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") { sync.start(.asked) }
                 .disabled(sync.state == .syncing)
@@ -188,6 +179,78 @@ struct SyncSettingsView: View {
                 UIAccessibility.post(notification: .announcement, argument: error.localizedDescription)
             }
             work = nil
+        }
+    }
+}
+
+extension SettingsSync {
+    var summary: String {
+        switch state {
+        case .syncing: "Syncing…"
+        case .failed: "Not Synced"
+        case .idle: lastSync.map { "Synced \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "Not Synced Yet"
+        }
+    }
+}
+
+/// The account page's way to Settings Sync: a list row that shows the code, in the gold of the pup's name tag.
+struct SyncCodeCard: View {
+    private let account = SyncAccount.shared
+    private let sync = SettingsSync.shared
+
+    private var status: (text: String, isProblem: Bool) {
+        if account.code == nil { return ("Make a code, or use the one from another Woof app.", false) }
+        if account.isLost { return ("This code no longer works. Tap to replace it.", true) }
+        if case .failed = sync.state { return (sync.summary, true) }
+        return (sync.summary, false)
+    }
+
+    var body: some View {
+        NavigationLink {
+            SyncSettingsView()
+        } label: {
+            VStack(alignment: .leading, spacing: DesignTokens.cardInnerSpacing) {
+                HStack(spacing: 8) {
+                    Image(systemName: "icloud")
+                        .accessibilityHidden(true)
+                    Text("Settings Sync")
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .accessibilityHidden(true)
+                }
+                .font(.subheadline.weight(.semibold))
+                codeText
+                    .font(.bricolage(34, relativeTo: .largeTitle))
+                    .monospacedDigit()
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.5)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if status.isProblem {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .accessibilityHidden(true)
+                    }
+                    Text(status.text)
+                }
+                .font(.subheadline)
+            }
+            .foregroundStyle(PupShape.nose)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 4)
+            .contentShape(.rect)
+        }
+        // The list's own arrow is too faint on gold, so the card has one.
+        .navigationLinkIndicatorVisibility(.hidden)
+        .listRowBackground(PupShape.gold)
+    }
+
+    @ViewBuilder
+    private var codeText: some View {
+        if let code = account.code {
+            Text(verbatim: SyncCode.onTwoLines(code))
+                .accessibilityLabel(SyncCode.spoken(code))
+        } else {
+            Text("No code yet")
         }
     }
 }
