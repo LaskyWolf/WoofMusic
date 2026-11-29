@@ -195,11 +195,26 @@ extension DatabaseService {
 // MARK: Playback Transactions
 
 extension DatabaseService {
-    func incrementTotalPlayTime(songId: String, playTimeMs: Int64) async throws {
+    /// Saves a play and returns its id, or nil if this play was already saved.
+    func addEvent(songId: String, playTimeMs: Int64) async throws -> Int? {
+        try await dbPool.write { db -> Int? in
+            try Event(id: nil, songId: songId, timestamp: Date(), playTime: playTimeMs)
+                .insert(db, onConflict: .ignore)
+            // `Event` doesn't get its id back. When nothing is saved, SQLite still gives the previous row's.
+            return db.changesCount > 0 ? Int(db.lastInsertedRowID) : nil
+        }
+    }
+
+    /// `eventId` is the play this time belongs to, once it's saved.
+    func addPlayTime(songId: String, eventId: Int?, playTimeMs: Int64) async throws {
         try await dbPool.write { db in
             try db.execute(
                 sql: "UPDATE song SET total_play_time = total_play_time + ? WHERE id = ?",
                 arguments: [playTimeMs, songId])
+            guard let eventId else { return }
+            try db.execute(
+                sql: "UPDATE event SET play_time = play_time + ? WHERE id = ?",
+                arguments: [playTimeMs, eventId])
         }
     }
 

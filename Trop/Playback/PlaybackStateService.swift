@@ -23,6 +23,8 @@ actor PlaybackStateService {
     private var hasRecordedPlayback = false
     private var periodicCheckTask: Task<Void, Never>?
     private var bankedPlayTimeMs: Int64 = 0
+    /// The play in the history, once it's saved. Its time keeps growing until the song stops.
+    private var eventId: Int?
     /// Last song whose row is known to exist; banking runs every 5s.
     private var ensuredSongId: String?
     /// The song's play as YouTube Music knows it, once it counts as listened.
@@ -44,6 +46,7 @@ actor PlaybackStateService {
         isTracking = true
         hasRecordedPlayback = false
         bankedPlayTimeMs = 0
+        eventId = nil
         Log.playbackState.debug("Started tracking videoId=\(videoId)")
 
         periodicCheckTask?.cancel()
@@ -72,12 +75,14 @@ actor PlaybackStateService {
         // Bank every 5s chunk so skipped tracks still count toward Top 100.
         // Claim the chunk before awaiting so stopTracking can't count it twice.
         let delta = elapsedMs - bankedPlayTimeMs
-        if delta >= 5_000 {
+        // The play is saved with all its time so far, and only later chunks are added to it.
+        let countsNow = elapsedMs >= Int64(historyDurationThreshold * 1000) && !hasRecordedPlayback
+        if delta >= 5_000 || countsNow {
             bankedPlayTimeMs = elapsedMs
-            await addPlayTime(videoId: videoId, deltaMs: delta)
+            await addPlayTime(videoId: videoId, eventId: eventId, deltaMs: delta)
         }
         guard currentVideoId == videoId else { return }
-        if elapsedMs >= Int64(historyDurationThreshold * 1000), !hasRecordedPlayback {
+        if countsNow, !hasRecordedPlayback {
             hasRecordedPlayback = true
             await recordPlayback(videoId: videoId, playTimeMs: elapsedMs)
         }
@@ -99,12 +104,13 @@ actor PlaybackStateService {
         let delta = Int64(elapsed * 1000) - bankedPlayTimeMs
         let needsHistory = elapsed >= historyDurationThreshold && !hasRecordedPlayback
         let report = youTubeReport
+        let eventId = self.eventId
         reset()
         Log.playbackState.debug("Stopped tracking videoId=\(videoId) totalElapsed=\(String(format: "%.1f", elapsed))s")
 
         // Bank the remainder (down to 1s) so short plays count.
         if delta >= 1_000 {
-            await addPlayTime(videoId: videoId, deltaMs: delta)
+            await addPlayTime(videoId: videoId, eventId: eventId, deltaMs: delta)
         }
         if let report { await report.watch(upTo: elapsed, final: true) }
         if needsHistory {
@@ -116,11 +122,11 @@ actor PlaybackStateService {
         }
     }
 
-    private func addPlayTime(videoId: String, deltaMs: Int64) async {
+    private func addPlayTime(videoId: String, eventId: Int?, deltaMs: Int64) async {
         guard SettingsStore.shared.trackPlayHistory, !SettingsStore.shared.isIncognito, !videoId.isEmpty else { return }
         await ensureSongEntity(videoId: videoId)
         do {
-            try await db.incrementTotalPlayTime(songId: videoId, playTimeMs: deltaMs)
+            try await db.addPlayTime(songId: videoId, eventId: eventId, playTimeMs: deltaMs)
         } catch {
             Log.playbackState.error("Failed to bank play time: \(error)")
         }
@@ -177,11 +183,10 @@ actor PlaybackStateService {
         Log.playbackState.debug("Recording playback videoId=\(videoId) playTimeMs=\(playTimeMs)")
         await ensureSongEntity(videoId: videoId)
         do {
-            try await db.write { db in
-                var event = Event(id: nil, songId: videoId, timestamp: Date(), playTime: playTimeMs)
-                event = try event.inserted(db, onConflict: .ignore)
-                Log.playbackState.debug("Local event recorded id=\(event.id ?? 0)")
-            }
+            let savedId = try await db.addEvent(songId: videoId, playTimeMs: playTimeMs)
+            Log.playbackState.debug("Local event recorded id=\(savedId ?? 0)")
+            // The next song may already be tracking: its time isn't this song's.
+            if currentVideoId == videoId { eventId = savedId }
 
             let now = Date()
             let calendar = Calendar.current
@@ -205,6 +210,7 @@ actor PlaybackStateService {
         isTracking = false
         hasRecordedPlayback = false
         bankedPlayTimeMs = 0
+        eventId = nil
         youTubeReport = nil
     }
 }
