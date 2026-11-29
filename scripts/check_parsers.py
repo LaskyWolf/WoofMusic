@@ -19,7 +19,7 @@ def cut(path, start, end="\n    }\n"):
     return source[first:source.index(end, first) + len(end)]
 
 
-key = cut("Trop/Activity/ReleaseFeed.swift", "    static func key(")
+key = cut("Trop/Utilities/SongTitle.swift", "    static func key(")
 day = cut("Trop/History/HistoryViewModel.swift", "    static func day(forTitle")
 shelf = cut("Trop/Profile/RecapService.swift", "    static func shelfDate(")
 token = cut("Trop/Services/LibraryPages.swift", "    static func nextPageToken")
