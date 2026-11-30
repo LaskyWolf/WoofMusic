@@ -35,6 +35,8 @@ final class PlaylistDetailViewModel {
     /// Moves are saved one at a time and in order, because each one names the row next to it.
     @ObservationIgnored private var lastMove: Task<Void, Never>?
     @ObservationIgnored private var moveCount = 0
+    /// Whether YouTube's order was compared with the page's since it loaded. See `keepOrder`.
+    @ObservationIgnored private var hasCheckedOrder = false
 
     init(playlistId: String) {
         self.playlistId = playlistId
@@ -100,6 +102,7 @@ final class PlaylistDetailViewModel {
 
             // Show the playlist first, then save it: 200+ rows take a while to write.
             playlist = parsed
+            hasCheckedOrder = false
             isLoading = false
             PlaylistHeaderCache.store(parsed, for: playlistId)
             // Its own task: leaving the page must not roll back a save in progress.
@@ -131,13 +134,17 @@ final class PlaylistDetailViewModel {
         moveCount += 1
         let move = moveCount
         let order = songs.map(\.videoId)
+        let rowIds = songs.map(\.setVideoId)
         let previous = lastMove
         lastMove = Task {
             await previous?.value
             // A move made after one that failed started from an order that was never saved, so it's dropped.
             if !isRestoringOrder {
                 do {
-                    if let action { try await PlaylistSongEdits.edit(playlistId, [action]) }
+                    if let action {
+                        try await PlaylistSongEdits.edit(playlistId, [action])
+                        if !hasCheckedOrder { try await keepOrder(rowIds) }
+                    }
                     try await SyncBridge.store.savePlaylistOrder(order, playlistId: playlistId)
                 } catch {
                     Log.playlistDetail.error("Failed to move a song in \(self.playlistId): \(error)")
@@ -152,6 +159,17 @@ final class PlaylistDetailViewModel {
                 isRestoringOrder = false
             }
         }
+    }
+
+    /// YouTube can show a playlist sorted, such as newest first, and keep another order for moves.
+    /// A move can bring that one back, so after the first move this puts the page's order on YouTube.
+    private func keepOrder(_ rowIds: [String?]) async throws {
+        let (firstPage, rows) = try await SyncBridge.playlistDetail.fetchPlaylistRows(playlistId: playlistId)
+        let saved = Self.parsePlaylistDetail(firstPage: firstPage, rows: rows, playlistId: playlistId).songs.map(\.setVideoId)
+        let repairs = PlaylistReorder.repairs(of: saved, toMatch: rowIds)
+        // One request, so an interruption can't leave it half done between requests.
+        if !repairs.isEmpty { try await PlaylistSongEdits.edit(playlistId, repairs) }
+        hasCheckedOrder = true
     }
 
     /// Saves songs to the song table so they become searchable in the library
