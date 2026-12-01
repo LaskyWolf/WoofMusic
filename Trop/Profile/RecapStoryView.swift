@@ -150,7 +150,8 @@ private struct RecapStory: View {
         .statusBarHidden()
         .accessibilityAction(.escape) { dismiss() }
         .sensoryFeedback(.selection, trigger: index)
-        .task { await load() }
+        .onAppear { PlaySync.shared.start() }
+        .task(id: PlaySync.shared.changes) { await load() }
     }
 
     @ViewBuilder

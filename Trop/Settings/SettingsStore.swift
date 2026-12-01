@@ -387,6 +387,11 @@ final class SettingsStore {
         didSet { Self.defaults.set(trackPlayHistory, forKey: Keys.trackPlayHistory) }
     }
 
+    /// The Time Bender badge: a show has had a speed other than 1× on any synced device. Never turn it off.
+    var timeBender: Bool {
+        didSet { Self.defaults.set(timeBender, forKey: Keys.timeBender) }
+    }
+
     /// While on, nothing the person searches or plays is kept or shared.
     var isIncognito: Bool {
         didSet { Self.defaults.set(isIncognito, forKey: Keys.isIncognito) }
@@ -476,6 +481,7 @@ final class SettingsStore {
         static let disabledLyricsProviders = "settings.disabledLyricsProviders"
         static let trackSearchHistory = "settings.trackSearchHistory"
         static let trackPlayHistory = "settings.trackPlayHistory"
+        static let timeBender = "settings.timeBender"
         static let isIncognito = "settings.isIncognito"
         static let downloadQuality = "settings.downloadQuality"
         static let wifiOnlyDownloads = "settings.wifiOnlyDownloads"
@@ -554,6 +560,10 @@ final class SettingsStore {
         disabledLyricsProviders = Set(saved?.stringArray(forKey: Keys.disabledLyricsProviders) ?? [])
         trackSearchHistory = Self.load(saved, Keys.trackSearchHistory, default: true)
         trackPlayHistory = Self.load(saved, Keys.trackPlayHistory, default: true)
+        // A show's speed may have changed before this setting existed. Saved now, because the speed can go back to 1×.
+        let hasChangedShow = saved != nil && PlaybackSpeed.hasChangedShow
+        if hasChangedShow { saved?.set(true, forKey: Keys.timeBender) }
+        timeBender = hasChangedShow || Self.load(saved, Keys.timeBender, default: false)
         isIncognito = Self.load(saved, Keys.isIncognito, default: false)
         downloadQuality = Self.loadEnum(saved, Keys.downloadQuality, default: .auto)
         wifiOnlyDownloads = Self.load(saved, Keys.wifiOnlyDownloads, default: false)

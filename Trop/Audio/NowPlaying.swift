@@ -384,12 +384,15 @@ final class NowPlaying {
         persistQueueState()
         Task {
             var failure: Error?
+            var isPaused = false
             do {
                 try await PlaybackManager.shared.resolveAndPlay(videoId: song.videoId, startsPaused: startsPaused)
                 failuresInARow = 0
             } catch {
                 Log.nowPlaying.error("\(logContext) failed: \(error)")
                 if self.videoId == song.videoId {
+                    // Stopping clears it.
+                    isPaused = PlayerController.shared.pausedWhileLoading
                     // The previous song's audio must not go on under this title. Play tries again.
                     PlayerController.shared.stop()
                     // One bad song doesn't end the queue.
@@ -399,14 +402,22 @@ final class NowPlaying {
             if manageResolvingFlag {
                 isResolvingNext = false
             }
+            if let failure { skipFailedSong(after: failure, isPaused: isPaused) }
             afterResolve?()
-            if let failure { skipFailedSong(after: failure) }
         }
     }
 
     /// Moves past a song that couldn't play. After a network error, or several failures
     /// in a row, only a downloaded song can follow: the others would fail too.
-    func skipFailedSong(after error: Error?) {
+    /// Nothing follows a paused song, because the next one would play.
+    func skipFailedSong(after error: Error?, isPaused: Bool = false) {
+        // The device that sent this song here still plays it.
+        if let currentSong, Devices.shared.arrivalFailed(currentSong.videoId) { return }
+        guard !isPaused else {
+            // Play tries again.
+            PlayerController.shared.stop()
+            return
+        }
         failuresInARow += 1
         let needsDownload = error is URLError || failuresInARow >= Self.maxFailuresInARow
         let next = Self.playableIndex(in: queueSongs, after: queueIndex, step: 1) {
@@ -485,6 +496,8 @@ final class NowPlaying {
             return
         }
         currentTime = duration
+        // The device that sent this song here still plays it, so no other one may follow.
+        if let videoId, Devices.shared.arrivalFailed(videoId, "The song ended first.") { return }
         if let finishedId = videoId,
            duration >= 600 || musicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" {
             Task { await EpisodePlaybackStore.shared.markPlayed(videoId: finishedId) }
@@ -569,27 +582,32 @@ final class NowPlaying {
             isPlaying = false
             return
         }
+        let player = PlayerController.shared
         if let last = lastFailureAt[videoId], Date().timeIntervalSince(last) < 30 {
             isPlaying = false
-            skipFailedSong(after: nil)
+            skipFailedSong(after: nil, isPaused: !player.desiredPlaying)
             return
         }
         lastFailureAt[videoId] = Date()
         isPlaying = false
-        PlayerController.shared.resumeOnLoad(videoId: videoId, at: currentTime)
+        // A song that hasn't loaded yet keeps the position it must start from.
+        if player.pendingVideoId != videoId {
+            player.resumeOnLoad(videoId: videoId, at: currentTime)
+        }
         Log.nowPlaying.notice("Stream failed mid-play, re-resolving \(videoId)")
         Task {
             await PlayerConfigStore.shared.notifyStreamRejection()
             await StreamCache.shared.remove(videoId: videoId)
             do {
-                try await PlaybackManager.shared.resolveAndPlay(videoId: videoId)
+                // A pause since it failed still counts.
+                try await PlaybackManager.shared.resolveAndPlay(videoId: videoId, startsPaused: !player.desiredPlaying)
                 // Success – allow future retries for this video
                 _ = await MainActor.run { self.lastFailureAt.removeValue(forKey: videoId) }
             } catch {
                 Log.nowPlaying.error("Mid-play recovery failed: \(error)")
                 if self.videoId == videoId {
                     isPlaying = false
-                    if !error.isCancellation { skipFailedSong(after: error) }
+                    if !error.isCancellation { skipFailedSong(after: error, isPaused: player.pausedWhileLoading) }
                 }
             }
         }

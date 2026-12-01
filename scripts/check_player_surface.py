@@ -121,6 +121,9 @@ struct HomeScreenView: View {
         }
     }
 }
+extension View {
+    func deviceBar() -> some View { self }
+}
 typealias LibraryView = HomeScreenView
 typealias ExploreView = HomeScreenView
 typealias SearchView = HomeScreenView

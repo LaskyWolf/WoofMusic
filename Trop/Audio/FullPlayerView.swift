@@ -35,6 +35,7 @@ struct FullPlayerView: View {
     private var showsKaraoke: Bool { showLyrics && karaokeEnabled && LyricsState.shared.hasWordTiming }
     @State private var showQueue = false
     @State private var showComments = false
+    @State private var showDevices = false
     private var showsPanel: Bool { showQueue || showLyrics || showComments }
     /// The speed dial under the progress bar, opened from its chip.
     @State private var showsSpeedDial = false
@@ -242,10 +243,10 @@ struct FullPlayerView: View {
                     cover: { coverFrame.rect },
                     // The row is symmetric: the play button sits at its centre.
                     playButton: { controlsFrame.rect },
-                    // The queue button is the last of the row's three equal columns.
+                    // The queue button is the last of the row's five equal columns.
                     queueButton: {
                         let row = secondaryFrame.rect
-                        return CGRect(x: row.maxX - row.width / 3, y: row.minY, width: row.width / 3, height: row.height)
+                        return CGRect(x: row.maxX - row.width / 5, y: row.minY, width: row.width / 5, height: row.height)
                     },
                     coverCornerRadius: showsCardCover ? Self.cardCoverRadius : 0,
                     isImmersive: !showsCardCover,
@@ -313,6 +314,7 @@ struct FullPlayerView: View {
             } message: {
                 Text("The artist page could not be found. Try again when connected.")
             }
+            .sheet(isPresented: $showDevices) { DevicesView() }
             .interactiveDismissDisabled(showsPanel || showsFullscreenCover)
             .background(
                 // Artist and album links from the player open over it, as a sheet.
@@ -390,7 +392,8 @@ struct FullPlayerView: View {
             showQueue: $showQueue,
             isRepeatOn: $np.isRepeatOn,
             showLyrics: $showLyrics,
-            showComments: $showComments
+            showComments: $showComments,
+            showDevices: $showDevices
         )
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { secondaryFrame.rect = $0 }
 

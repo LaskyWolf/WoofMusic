@@ -2,8 +2,8 @@
 //  SyncState.swift
 //  Trop
 //
-//  Merges and encrypts the synced settings. `docs/settings-sync.md` explains the rules,
-//  and `scripts/check_settings_sync.py` runs this file, so it can only use Foundation and CryptoKit.
+//  Merges the synced settings, and encrypts everything that syncs. `docs/settings-sync.md` explains the rules.
+//  `scripts/check_settings_sync.py` and `check_play_sync.py` run this file, so it can only use Foundation and CryptoKit.
 //
 
 import CryptoKit
@@ -166,11 +166,17 @@ enum SyncBox {
         Data(HMAC<SHA256>.authenticationCode(for: Data("woofmusic state v1".utf8), using: key(code))).base64EncodedString()
     }
 
-    private static func key(_ code: String) -> SymmetricKey {
+    /// Names a Google account in the plays' blob keys, which aren't encrypted. It doesn't lead back to the account.
+    static func accountName(_ id: String, code: String) -> String {
+        let name = HMAC<SHA256>.authenticationCode(for: Data(id.lowercased().utf8), using: key(code, for: "woofmusic accounts v1"))
+        return Data(name).prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func key(_ code: String, for use: String = "aes-256-gcm v1") -> SymmetricKey {
         HKDF<SHA256>.deriveKey(
             inputKeyMaterial: SymmetricKey(data: Data(code.filter { $0 != "-" }.utf8)),
             salt: Data("woof-cloud-sync".utf8),
-            info: Data("aes-256-gcm v1".utf8),
+            info: Data(use.utf8),
             outputByteCount: 32
         )
     }

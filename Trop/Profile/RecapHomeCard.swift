@@ -60,7 +60,7 @@ struct RecapHomeCard<Fallback: View>: View {
                     .transition(.opacity)
             }
         }
-        .task {
+        .task(id: PlaySync.shared.changes) {
             guard isInWindow, dismissedMonth != monthKey else { return }
             let found = await RecapService.hasHistory(in: interval)
             withAnimation(.smooth(duration: 0.35)) { hasHistory = found }

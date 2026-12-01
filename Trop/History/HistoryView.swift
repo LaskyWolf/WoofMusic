@@ -60,7 +60,11 @@ struct HistoryScreenView: View {
         .toolbar {
             toolbarContent
         }
-        .task { await viewModel.load() }
+        .task {
+            PlaySync.shared.start()
+            await viewModel.load()
+        }
+        .onChange(of: PlaySync.shared.changes) { Task { await viewModel.loadLocal() } }
     }
 
     /// Day titles and song rows, like the loaded list.

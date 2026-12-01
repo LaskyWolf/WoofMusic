@@ -7,7 +7,7 @@ import Foundation
 import Observation
 
 enum SyncError: LocalizedError {
-    case badCode, unknownCode, noAnswer, keychain, tooLarge, busy, unreadable, needsUpdate
+    case badCode, unknownCode, noAnswer, keychain, tooLarge, busy, unreadable, needsUpdate, storage
 
     var errorDescription: String? {
         switch self {
@@ -15,10 +15,11 @@ enum SyncError: LocalizedError {
         case .unknownCode: "Woof Cloud doesn’t know this code. Check it and try again."
         case .noAnswer: "Woof Cloud didn’t answer. Check your internet connection, then try again."
         case .keychain: "Woof Music couldn’t use this iPhone’s Keychain. Restart your iPhone, then try again."
-        case .tooLarge: "Your synced settings are too big for Woof Cloud. They’re still on this iPhone."
+        case .tooLarge: "Your synced data is too big for Woof Cloud. It’s still on this iPhone."
         case .busy: "Another device kept syncing at the same time. Try again in a minute."
-        case .unreadable: "Woof Music couldn’t read your synced settings, so it left them alone. Update it on all your devices, then try again."
-        case .needsUpdate: "A newer Woof Music saved your synced settings. Update this one, then try again."
+        case .unreadable: "Woof Music couldn’t read your synced data, so it left it alone. Update it on all your devices, then try again."
+        case .needsUpdate: "A newer Woof Music saved your synced data. Update this one, then try again."
+        case .storage: "Woof Music couldn’t save your plays on this iPhone. Make sure it has free space, then try again."
         }
     }
 }
@@ -42,10 +43,13 @@ final class SyncAccount {
     private static let store = SecureStore(service: "com.trop.woofcloud.sync")
     private static let codeKey = "code"
     private static let server = URL(string: "https://woof-cloud.wolflasky.workers.dev/api/sync")!
+    private static let liveServer = URL(string: "wss://woof-cloud.wolflasky.workers.dev/api/sync/live/woofmusic")!
     /// Keeps no cookies, and nothing on the phone's storage: one answer holds the code.
     /// It follows no redirects, so the code can't be sent on to another server.
     private static let network = URLSession(configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil)
     private static let timeout: TimeInterval = 15
+    /// It can also end an open connection that's silent this long, so it's longer than the time between two pings.
+    private static let liveTimeout: TimeInterval = 75
 
     private struct NewAccount: Decodable {
         let code: String
@@ -127,6 +131,16 @@ final class SyncAccount {
         } catch {
             throw SyncError.keychain
         }
+    }
+
+    /// Opens the connection between the devices. Its session must follow no redirects either.
+    /// Woof Cloud closes the older connection with the same `deviceId`.
+    static func liveRequest(code: String, deviceId: String) -> URLRequest {
+        var request = URLRequest(url: liveServer)
+        request.timeoutInterval = liveTimeout
+        request.setValue("Bearer \(code)", forHTTPHeaderField: "Authorization")
+        request.setValue(deviceId, forHTTPHeaderField: "Woof-Device")
+        return request
     }
 
     /// Throws for every status that isn't a success or in `accepted`.

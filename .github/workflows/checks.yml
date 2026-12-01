@@ -7,6 +7,8 @@ on:
       - ".github/workflows/checks.yml"
       - "scripts/**"
       - "docs/settings-sync.md"
+      - "docs/play-sync.md"
+      - "docs/devices.md"
       - "**/*.swift"
 
 permissions:
@@ -43,6 +45,12 @@ jobs:
 
       - name: Check settings sync
         run: python3 scripts/check_settings_sync.py
+
+      - name: Check play sync
+        run: python3 scripts/check_play_sync.py
+
+      - name: Check devices
+        run: python3 scripts/check_devices.py
 
       - name: Check music links
         run: python3 scripts/check_music_link.py

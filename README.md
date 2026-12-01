@@ -40,7 +40,8 @@ It plays without ads and mixes songs like a DJ.
 - Audio files can be added from the Files app
 - Music videos in Search, Home, Explore and artist pages, matched with their songs, with a setting to never show video
 - Monthly Woof Recap with 50 badges
-- Optional settings sync with Woof Music on your computer, using one private code for every Woof app
+- Optional sync of settings, History, Recap and badges with Woof Music on your computer, using one private code for every Woof app
+- With the same code, shows and controls what your other devices play, and moves the music between them
 - Listen Together rooms that work with Metrolist
 - Synced lyrics from five providers, translated on the device
 - Several Google accounts, search and Incognito mode
@@ -58,7 +59,8 @@ It plays without ads and mixes songs like a DJ.
 ## Privacy
 
 - The app has no analytics. It talks to YouTube Music directly.
-- Settings sync is off until you make or enter a sync code. Your settings are then encrypted on the iPhone and saved on Woof Cloud, the project's own server. Your Google sign-in, library, history and downloads are never synced. [How it works](docs/settings-sync.md).
+- Sync is off until you make or enter a sync code. Your settings, except Appearance, and your plays are then encrypted on the iPhone and saved on Woof Cloud, the project's own server. Each Google account's plays are kept apart, under a name that hides the account. Your Google sign-in, library, search history and downloads are never synced. How it works: [settings](docs/settings-sync.md) and [plays](docs/play-sync.md).
+- With a sync code, devices that are on tell each other what they play through Woof Cloud. These messages are encrypted too, and Woof Cloud keeps none of them. It keeps only the last queue you played, also encrypted, so it can go on elsewhere. Incognito songs are never sent. [How it works](docs/devices.md).
 - SponsorBlock receives the ID of each song you play. Turn off the non-music skip in Settings to stop that.
 - Lyrics providers receive the title and artist of songs they look up.
 - YouTube Music receives each play while you are signed in, so it appears in your history.

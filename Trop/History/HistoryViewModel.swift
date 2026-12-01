@@ -81,8 +81,9 @@ final class HistoryViewModel {
 
     func deleteEvents(_ events: [Event]) async {
         let ids = events.compactMap(\.id)
-        try? await db.write { db in _ = try Event.deleteAll(db, keys: ids) }
+        try? await db.deleteEvents(ids: ids)
         await loadLocal()
+        PlaySync.shared.start()
     }
 
     // MARK: - Merge

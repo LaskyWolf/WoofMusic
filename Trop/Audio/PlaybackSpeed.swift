@@ -28,6 +28,11 @@ final class PlaybackSpeed {
     @ObservationIgnored private var podcastId: String?
 
     nonisolated static let showRatesKey = "playback.podcastSpeeds"
+    /// Whether any show's speed is other than 1×.
+    nonisolated static var hasChangedShow: Bool {
+        let rates = UserDefaults.standard.dictionary(forKey: showRatesKey) as? [String: Double] ?? [:]
+        return rates.values.contains { abs($0 - 1) > 0.001 }
+    }
     /// Speed per podcast id.
     @ObservationIgnored private var showRates =
         UserDefaults.standard.dictionary(forKey: PlaybackSpeed.showRatesKey) as? [String: Double] ?? [:]
@@ -62,6 +67,7 @@ final class PlaybackSpeed {
         guard let podcastId else { return }
         showRates[podcastId] = snapped
         UserDefaults.standard.set(showRates, forKey: Self.showRatesKey)
+        if snapped != 1 { SettingsStore.shared.timeBender = true }
     }
 
     /// "1×", "1.25×".

@@ -24,13 +24,6 @@ struct SyncedSetting {
     }
 
     private static let all: [SyncedSetting] = [
-        option("themeMode", \.themeMode),
-        text("accentName", \.accentName, in: AccentPreset.all.map(\.name)),
-        option("playerBackgroundStyle", \.playerBackgroundStyle),
-        option("playerStyle", \.playerStyle),
-        defaultTab,
-        option("libraryLayout", \.libraryLayout),
-        option("lyricsAlignment", \.lyricsAlignment),
         number("lyricsOffsetSeconds", \.lyricsOffsetSeconds, in: -10...10),
         toggle("showIntervalIndicator", \.showIntervalIndicator),
         toggle("romanizeCurrentTrack", \.romanizeCurrentTrack),
@@ -38,7 +31,6 @@ struct SyncedSetting {
         text("translateLanguage", \.translateLanguage, in: [""] + SettingsStore.translationLanguages),
         option("audioQuality", \.audioQuality),
         toggle("audioNormalization", \.audioNormalization),
-        toggle("leftHandedTabBar", \.leftHandedTabBar),
         toggle("persistentPlayPause", \.persistentPlayPause),
         toggle("gaplessPlayback", \.gaplessPlayback),
         toggle("autoplaySimilar", \.autoplaySimilar),
@@ -61,6 +53,7 @@ struct SyncedSetting {
         toggle("autoDownloadNewEpisodes", \.autoDownloadNewEpisodes),
         toggle("trackSearchHistory", \.trackSearchHistory),
         toggle("trackPlayHistory", \.trackPlayHistory),
+        timeBender,
         lyricsProviderOrder
     ]
 
@@ -100,12 +93,13 @@ struct SyncedSetting {
         })
     }
 
-    private static let defaultTab = SyncedSetting(
-        key: "settings.defaultTab",
-        value: { .number(Double($0.defaultTab)) },
+    /// It only ever turns on.
+    private static let timeBender = SyncedSetting(
+        key: "settings.timeBender",
+        value: { .bool($0.timeBender) },
         change: { value in
-            guard case .number(let number) = value, let tab = Int(exactly: number), (0...3).contains(tab) else { return nil }
-            return { SettingsStore.shared.defaultTab = tab }
+            guard value == .bool(true) else { return nil }
+            return { SettingsStore.shared.timeBender = true }
         }
     )
 

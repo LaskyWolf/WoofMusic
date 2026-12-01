@@ -128,9 +128,10 @@ final class Crossfade {
             if !promoted, let plan, np.nextSong?.videoId != plan.toId { reset(reason: "queue changed") }
             return
         }
+        // Until a song from another device has moved here, no other one may follow it.
         guard isEnabled, let next = np.nextSong?.videoId, !np.isRepeatOn, !SleepTimer.shared.stopsAtSongEnd,
-              let current = np.videoId, np.duration > 30, np.duration < 600 else {
-            if phase != .idle { reset(reason: "transitions turned off, repeat, sleep timer or no next song") }
+              !Devices.shared.isArriving, let current = np.videoId, np.duration > 30, np.duration < 600 else {
+            if phase != .idle { reset(reason: "transitions turned off, repeat, sleep timer, a song from another device or no next song") }
             return
         }
         if let plan, plan.fromId != current || plan.toId != next {

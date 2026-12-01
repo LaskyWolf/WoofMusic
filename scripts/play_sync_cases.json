@@ -1,0 +1,28 @@
+{
+  "merge": [
+    {
+      "name": "a longer play wins, and a deleted one stays deleted",
+      "local": {"plays": {"1000 a": 30000, "2000 b": -1, "3000 c": 45000}, "songs": {"a": {"title": "A"}, "c": {"title": "C"}}},
+      "remote": {"plays": {"1000 a": 90000, "2000 b": 60000, "3000 c": -1}, "songs": {"a": {"title": "A from the account", "artist": "Pup"}, "b": {"title": "B"}}},
+      "result": {"plays": {"1000 a": 90000, "2000 b": -1, "3000 c": -1}, "songs": {"a": {"title": "A from the account", "artist": "Pup"}}}
+    },
+    {
+      "name": "two plays of one song are two plays",
+      "local": {"plays": {"1000 a": 30000}, "songs": {"a": {"title": "A"}}},
+      "remote": {"plays": {"1001 a": 40000}, "songs": {}},
+      "result": {"plays": {"1000 a": 30000, "1001 a": 40000}, "songs": {"a": {"title": "A"}}}
+    },
+    {
+      "name": "unknown keys stay",
+      "local": {"plays": {"1000 a": 30000}, "songs": {"a": {"title": "A"}}},
+      "remote": {"mood": "happy", "plays": {}, "songs": {"a": {"title": "A", "key": "C minor"}}},
+      "result": {"mood": "happy", "plays": {"1000 a": 30000}, "songs": {"a": {"title": "A", "key": "C minor"}}}
+    },
+    {
+      "name": "the first save of a week",
+      "local": {"plays": {"1000 local-9F": 30000}, "songs": {"local-9F": {"title": "Home Tape"}}},
+      "remote": {},
+      "result": {"plays": {"1000 local-9F": 30000}, "songs": {"local-9F": {"title": "Home Tape"}}}
+    }
+  ]
+}

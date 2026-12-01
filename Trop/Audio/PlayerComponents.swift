@@ -230,6 +230,7 @@ struct SecondaryActionsRow: View {
     @Binding var isRepeatOn: Bool
     var showLyrics: Binding<Bool>? = nil
     var showComments: Binding<Bool>? = nil
+    var showDevices: Binding<Bool>? = nil
 
     var body: some View {
         HStack(spacing: 0) {
@@ -267,6 +268,20 @@ struct SecondaryActionsRow: View {
 
             PlayerAirPlayControl()
                 .frame(maxWidth: .infinity)
+
+            if let showDevices {
+                Button {
+                    showDevices.wrappedValue = true
+                } label: {
+                    Image(systemName: "macbook.and.iphone")
+                        .font(.title3)
+                        .foregroundStyle(.white.opacity(0.7))
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(IconPressStyle(disc: .white))
+                .accessibilityLabel("Devices")
+                .frame(maxWidth: .infinity)
+            }
 
             // Queue + Repeat stacked like Apple Music: repeat sits at the queue's top-right.
             ZStack(alignment: .topTrailing) {

@@ -120,6 +120,7 @@ actor PlaybackStateService {
                 "Elapsed \(String(format: "%.1f", elapsed))s below threshold \(self.historyDurationThreshold)s — skipping history recording"
             )
         }
+        await PlaySync.shared.start()
     }
 
     private func addPlayTime(videoId: String, eventId: Int?, deltaMs: Int64) async {

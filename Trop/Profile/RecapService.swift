@@ -7,7 +7,7 @@ import Foundation
 import GRDB
 
 /// Listening stats for one period, read from the local `event` history.
-/// Events only cover what this device played, and deleting history entries removes them.
+/// With a sync code, they include plays from the person's other devices. Deleting history entries removes them.
 struct RecapStats: Sendable {
     struct Song: Sendable, Hashable {
         let id: String
@@ -322,7 +322,6 @@ enum RecapService {
 
     /// The speed picked per podcast show is the only speed the app stores, and it has no date.
     private static func badges(_ plays: [RecapPlay]) -> [RecapBadge] {
-        let rates = UserDefaults.standard.dictionary(forKey: PlaybackSpeed.showRatesKey) as? [String: Double] ?? [:]
-        return BadgeTally.badges(of: plays, changedSpeed: rates.values.contains { abs($0 - 1) > 0.001 })
+        BadgeTally.badges(of: plays, changedSpeed: SettingsStore.shared.timeBender || PlaybackSpeed.hasChangedShow)
     }
 }

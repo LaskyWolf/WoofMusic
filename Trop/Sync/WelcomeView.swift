@@ -76,7 +76,7 @@ struct WelcomeView: View {
             Button("Go Back", role: .cancel) {}
             Button("Save Later", action: finishCode)
         } message: {
-            Text("It stays in Settings. If you lose this iPhone before you save it, your synced settings can’t be recovered.")
+            Text("It stays in Settings. If you lose this iPhone before you save it, your synced settings and plays can’t be recovered.")
         }
     }
 
@@ -153,7 +153,7 @@ struct WelcomeView: View {
         case .welcome: "Welcome to Woof Music"
         case .code:
             switch tag {
-            case .paw: "Sync your settings"
+            case .paw: "Sync settings and plays"
             case .making, .code: "This tag is yours"
             case .missing: isOffline ? "You’re offline" : "No code yet"
             }
@@ -169,10 +169,11 @@ struct WelcomeView: View {
         case .code:
             switch tag {
             case .paw:
-                return "A sync code keeps your settings the same here and in Woof Music on your computer. "
-                    + "The same code works in every Woof app, with no email or password."
+                return "A sync code keeps your settings, History, Recap and badges the same here and in Woof Music on your computer. "
+                    + "Each device keeps its own Appearance. The same code works in every Woof app, with no email or password."
             case .making, .code:
-                return "Its sync code brings your settings to your other devices. Keep it private. If you lose it, nobody can get it back for you."
+                return "Its sync code brings your settings and plays to your other devices. "
+                    + "Keep it private. If you lose it, nobody can get it back for you."
             case .missing:
                 if isOffline { return "We couldn’t make your code. Check your internet connection, then try again." }
                 return makeError?.localizedDescription ?? ""

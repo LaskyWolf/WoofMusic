@@ -278,4 +278,13 @@ enum DatabaseMigrations {
             t.add(column: "is_unavailable", .boolean).notNull().defaults(to: false)
         }
     }
+
+    static let v12: (Database) throws -> Void = logged("v12") { db in
+        // Plays deleted here, so a sync doesn't bring them back.
+        try db.create(table: "deleted_play") { t in
+            t.column("song_id", .text).notNull()
+            t.column("timestamp", .text).notNull()
+            t.primaryKey(["song_id", "timestamp"])
+        }
+    }
 }

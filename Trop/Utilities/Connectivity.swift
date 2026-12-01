@@ -14,6 +14,8 @@ final class Connectivity {
     static let shared = Connectivity()
 
     private(set) var isOffline = false
+    /// Goes up when the network comes back or changes, such as from Wi-Fi to cellular.
+    private(set) var changes = 0
 
     @ObservationIgnored private let monitor = NWPathMonitor()
     @ObservationIgnored private var pending: Task<Void, Never>?
@@ -33,6 +35,7 @@ final class Connectivity {
         pending?.cancel()
         if isOnline {
             isOffline = false
+            changes += 1
             return
         }
         pending = Task {

@@ -45,8 +45,6 @@ final class SettingsSync {
     private static let changeDelay = Duration.seconds(2)
     /// Between the syncs that start when the app opens.
     private static let pause: TimeInterval = 60
-    /// The first one, and 3 more if other devices save at the same moment.
-    private static let uploads = 4
     /// How many syncs can follow each other because the merged settings needed another change.
     private static let passes = 3
 
@@ -55,26 +53,6 @@ final class SettingsSync {
         let codeName: String
         var sync = SyncState()
         var lastSync: Date?
-    }
-
-    private struct Sealed: Codable {
-        var v = 1
-        let box: String
-    }
-
-    private struct Upload: Encodable {
-        let data: Sealed
-        let baseVersion: Int
-    }
-
-    private struct Blob: Decodable {
-        let data: Sealed
-        let version: Int
-    }
-
-    private struct Conflict: Decodable {
-        /// Nil if the data was deleted.
-        let current: Blob?
     }
 
     private struct Format: Decodable {
@@ -208,26 +186,18 @@ final class SettingsSync {
 
     /// True when there's something new to sync at the end.
     private func sync(_ code: String) async throws -> Bool {
-        let path = "blobs/\(Self.blobKey)"
         var saved = load(code)
         let local = saved.sync.capture(SyncedSetting.values(), defaults: SyncedSetting.defaults, now: Self.now)
         save(saved)
 
-        let answer = try await SyncAccount.shared.send(path, code: code, accepting: [404])
-        var blob = answer.status == 404 ? nil : try JSONDecoder().decode(Blob.self, from: answer.data)
-        var merged: SyncEntries = [:]
-        for upload in 0...Self.uploads {
-            let remote = try blob.map { try entries(in: $0, code: code) } ?? [:]
-            merged = SyncState.merge(local, remote)
-            if merged == remote { break }
-            guard upload < Self.uploads else { throw SyncError.busy }
-            try Task.checkCancellation()
-            let body = try self.body(merged, code: code, baseVersion: blob?.version ?? 0)
-            let answer = try await SyncAccount.shared.send(path, method: "PUT", code: code, body: body, accepting: [409])
-            if answer.status != 409 { break }
-            // Another device was faster.
-            blob = try JSONDecoder().decode(Conflict.self, from: answer.data).current
-        }
+        let merged = try await SyncBlob.update(
+            Self.blobKey, code: code, isCurrent: { SyncAccount.shared.code == code },
+            merge: { content -> (merged: SyncEntries, save: Data?) in
+                let remote = try content.map { try Self.entries(in: $0) } ?? [:]
+                let merged = SyncState.merge(local, remote)
+                return (merged, merged == remote ? nil : try JSONEncoder().encode(SyncContent(values: merged)))
+            }
+        ).merged
 
         try Task.checkCancellation()
         guard code == SyncAccount.shared.code else { throw CancellationError() }
@@ -246,16 +216,8 @@ final class SettingsSync {
         return result.needsSync
     }
 
-    private func body(_ entries: SyncEntries, code: String, baseVersion: Int) throws -> Data {
-        let content = try JSONEncoder().encode(SyncContent(values: entries))
-        let box = try SyncBox.seal(content, code: code, blobKey: Self.blobKey)
-        return try JSONEncoder().encode(Upload(data: Sealed(box: box), baseVersion: baseVersion))
-    }
-
     /// Throws if it can't be read, so nothing replaces it: a newer app may have written it.
-    private func entries(in blob: Blob, code: String) throws -> SyncEntries {
-        guard blob.data.v == 1 else { throw SyncError.needsUpdate }
-        let content = try SyncBox.open(blob.data.box, code: code, blobKey: Self.blobKey)
+    nonisolated private static func entries(in content: Data) throws -> SyncEntries {
         let format = try JSONDecoder().decode(Format.self, from: content).format
         guard format <= SyncContent.currentFormat else { throw SyncError.needsUpdate }
         return try JSONDecoder().decode(SyncContent.self, from: content).values

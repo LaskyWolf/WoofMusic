@@ -59,7 +59,7 @@ final class AccountState {
     @ObservationIgnored private var isFetchingAccountInfo = false
     /// Changes as soon as the session starts changing, while `generation` changes
     /// last. Work started for the old session checks it before saving anything.
-    @ObservationIgnored private var sessionEpoch = 0
+    @ObservationIgnored private(set) var sessionEpoch = 0
 
     private init() {
         profiles = keychain.loadProfiles()
@@ -92,11 +92,29 @@ final class AccountState {
         return loginModel.isLoggedIn
     }
 
+    /// Nothing changed since `sessionEpoch` was `epoch`, and nothing is changing now.
+    func isInSession(_ epoch: Int) -> Bool {
+        epoch == sessionEpoch && !isChangingSession
+    }
+
+    /// The account's id in `docs/play-sync.md`. Nil when signed out, or while nothing says which account this is.
+    func playSyncId() async -> String? {
+        // Signing out clears the profile before the session.
+        guard isLoggedIn, currentProfileId != nil else { return nil }
+        if let id = await cookieStore.dataSyncId() { return id }
+        guard let email = accountEmail?.trimmingCharacters(in: .whitespacesAndNewlines), !email.isEmpty else { return nil }
+        return email
+    }
+
     private func startAccountWork() {
         isLoginSheetPresented = false
         hasAttemptedTokenRefresh = false
         Task { await ActivityNotifier.checkNow() }
-        Task { await fetchAccountInfo() }
+        Task {
+            await fetchAccountInfo()
+            // After that, because the account's email may be its only id.
+            PlaySync.shared.start()
+        }
         // Here and not in a tab, so the library syncs whichever tab opens first.
         Task { await SyncBridge.checkAndSyncIfStale() }
     }

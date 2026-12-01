@@ -94,7 +94,8 @@ struct ProfileView: View {
                 .appSheetChrome()
         }
         .recapStory(isPresented: $showsRecap, interval: recapInterval)
-        .task(id: showsRecap) {
+        .onAppear { PlaySync.shared.start() }
+        .task(id: "\(showsRecap)-\(PlaySync.shared.changes)-\(settings.timeBender)") {
             // Also runs when the recap closes, so badges match what it showed.
             badges = await RecapService.lifetimeBadges()
             lastMonthHasHistory = await RecapService.hasHistory(in: RecapService.lastMonth())
@@ -156,7 +157,7 @@ struct ProfileView: View {
         } header: {
             Text("Badges, \(badges.filter(\.isUnlocked).count) of \(badges.count)")
         } footer: {
-            Text("Badges come from what this account played on this iPhone.")
+            Text("Badges come from what this account played. With a sync code, that includes your other devices.")
         }
     }
 

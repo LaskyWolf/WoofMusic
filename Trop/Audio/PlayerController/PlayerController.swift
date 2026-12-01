@@ -68,9 +68,11 @@ final class PlayerController {
     private var pendingSeek: (target: TimeInterval, deadline: Date)?
     /// Where to continue once a finished song is loaded again: the user moved
     /// the timeline after it ended and then pressed play.
-    private var resumeAfterLoad: (videoId: String, time: TimeInterval)?
-    /// Pause or play pressed while a song resolves: it starts in that state.
+    private(set) var resumeAfterLoad: (videoId: String, time: TimeInterval)?
+    /// Pause or play pressed since a song was requested: it starts in that state.
     var pausedWhileLoading = false
+    /// mpv's number for the last file it was told to load. Each one is higher than the one before it.
+    private var lastEntry: Int64 = 0
     /// Bumped by every `play()`. A call that finds it changed after an await
     /// was overtaken by a newer one and must not load its song.
     private var playGeneration = 0
@@ -84,6 +86,15 @@ final class PlayerController {
     var currentTime: TimeInterval { doubleProperty("time-pos") }
 
     var duration: TimeInterval { doubleProperty("duration") }
+
+    /// Whether it really plays: it isn't loading, seeking, buffering or paused.
+    var isAudible: Bool {
+        withMpv { mpv in
+            var isIdle = Int32(1)
+            mpv_get_property(mpv, "core-idle", MPV_FORMAT_FLAG, &isIdle)
+            return isIdle == 0
+        } ?? false
+    }
 
     /// A number property of the playing deck; 0 when unset or not ready.
     private func doubleProperty(_ name: String) -> Double {
@@ -171,6 +182,7 @@ extension PlayerController {
             Log.player.info("mpv not ready yet, parking URL for deferred load")
             pendingURL = url.absoluteString
             pendingVideoId = videoId
+            lastEntry = 0
             return
         }
 
@@ -183,15 +195,20 @@ extension PlayerController {
         let absoluteString = url.absoluteString
         let loadArguments = ["loadfile", absoluteString, "replace"]
         let pauseValue = desiredPlaying ? "no" : "yes"
-        let cmdResult = withMpv { mpv -> Int32 in
+        let load = withMpv { mpv -> (result: Int32, entry: Int64) in
             mpv_set_property_string(mpv, "pause", pauseValue)
             // A cancelled crossfade can leave the deck faded or sped up.
             mpv_set_property_string(mpv, "volume", "100")
             mpv_set_property_string(mpv, "speed", speedValue)
-            return loadArguments.withUnsafeCArg { mpv_command(mpv, $0) }
-        } ?? -1
-        if cmdResult != 0 {
-            Log.player.error("mpv_command loadfile failed result=\(cmdResult)")
+            let result = loadArguments.withUnsafeCArg { mpv_command(mpv, $0) }
+            // Stays 0, which is before every file, if mpv can't say.
+            var entry: Int64 = 0
+            mpv_get_property(mpv, "playlist/0/id", MPV_FORMAT_INT64, &entry)
+            return (result, entry)
+        }
+        lastEntry = load?.entry ?? 0
+        if load?.result != 0 {
+            Log.player.error("mpv_command loadfile failed result=\(load?.result ?? -1)")
         }
         if desiredPlaying { playState.send(.playing) }
         NowPlaying.shared.isPlaying = desiredPlaying
@@ -224,11 +241,16 @@ extension PlayerController {
         resumeAfterLoad = nil
         pausedWhileLoading = false
         desiredPlaying = false
+        wasPlayingBeforeInterruption = false
+        // No file loaded until now counts any more.
+        lastEntry = .max
         Crossfade.shared.reset(reason: "playback stopped")
         withMpv { mpv in _ = ["stop"].withUnsafeCArg { mpv_command(mpv, $0) } }
         playState.send(.stopped)
         NowPlaying.shared.isLoadingTrack = false
         NowPlaying.shared.isPlaying = false
+        // Its listening time must stop too. The next song starts its own.
+        Task { await PlaybackStateService.shared.setPlaying(false) }
     }
 
     /// The song reloads after a stream error: it goes on from here, not from the start.
@@ -239,7 +261,10 @@ extension PlayerController {
     func setPaused(_ paused: Bool) {
         Crossfade.shared.finishNow()
         let isLoading = NowPlaying.shared.isLoadingTrack
-        if isLoading { pausedWhileLoading = paused }
+        // Always: while one song resolves, the one before it can load and end `isLoading`. Each new song sets it again.
+        pausedWhileLoading = paused
+        // A pause during a phone call also counts after it.
+        if paused { wasPlayingBeforeInterruption = false }
         // After the queue ends mpv holds no file: unpausing it would play silence.
         if !paused, playState.value == .stopped, pendingVideoId == nil {
             guard !isLoading else { return }
@@ -501,9 +526,14 @@ extension PlayerController {
     }
 
     nonisolated fileprivate func eventLoop(_ mpv: OpaquePointer) {
+        // The file that the next events are about.
+        var entry: Int64 = 0
         while isRunning {
             // Blocks until an event; deinit calls mpv_wakeup to end the loop.
             guard let event = mpv_wait_event(mpv, -1) else { continue }
+            if event.pointee.event_id == MPV_EVENT_START_FILE, let data = event.pointee.data {
+                entry = data.load(as: mpv_event_start_file.self).playlist_entry_id
+            }
             // The crossfade deck reports to the crossfade only.
             guard mpv == _mpv else {
                 handleDeckEvent(event)
@@ -513,7 +543,7 @@ extension PlayerController {
             case MPV_EVENT_NONE:
                 break
             case MPV_EVENT_FILE_LOADED:
-                handleFileLoaded(mpv)
+                handleFileLoaded(mpv, entry: entry)
             case MPV_EVENT_PROPERTY_CHANGE:
                 handlePropertyChange(event)
             case MPV_EVENT_START_FILE:
@@ -550,37 +580,42 @@ extension PlayerController {
         }
     }
 
-    nonisolated private func handleFileLoaded(_ mpv: OpaquePointer) {
-        var pauseFlag = Int32(1)
-        mpv_get_property(mpv, "pause", MPV_FORMAT_FLAG, &pauseFlag)
-        if pauseFlag != 0, desiredPlaying {
-            var unpause = Int32(0)
-            mpv_set_property(mpv, "pause", MPV_FORMAT_FLAG, &unpause)
-            mpv_get_property(mpv, "pause", MPV_FORMAT_FLAG, &pauseFlag)
-        }
-        let actuallyPlaying = pauseFlag == 0
+    nonisolated private func handleFileLoaded(_ mpv: OpaquePointer, entry: Int64) {
         let aoPtr = mpv_get_property_string(mpv, "current-ao")
         if let aoPtr { mpv_free(aoPtr) }
-        let pendingVideoId = self.pendingVideoId
         Task { @MainActor [weak self] in
-            guard let self else { return }
-            Log.player.debug("TRANSITION FILE_LOADED videoId=\(pendingVideoId ?? "nil") playing=\(actuallyPlaying)")
+            // A late event of a song that another one replaced, or that was stopped.
+            guard let self, entry >= self.lastEntry else { return }
+            let loadedId = self.pendingVideoId
+            // On the main actor, like every pause: none can come in between and be undone.
+            let shouldPlay = self.desiredPlaying
+            let actuallyPlaying = self.withMpv { mpv -> Bool in
+                var pauseFlag = Int32(1)
+                mpv_get_property(mpv, "pause", MPV_FORMAT_FLAG, &pauseFlag)
+                if pauseFlag != 0, shouldPlay {
+                    var unpause = Int32(0)
+                    mpv_set_property(mpv, "pause", MPV_FORMAT_FLAG, &unpause)
+                    mpv_get_property(mpv, "pause", MPV_FORMAT_FLAG, &pauseFlag)
+                }
+                return pauseFlag == 0
+            } ?? false
+            Log.player.debug("TRANSITION FILE_LOADED videoId=\(loadedId ?? "nil") playing=\(actuallyPlaying)")
             self.playState.send(actuallyPlaying ? .playing : .paused)
             NowPlaying.shared.isPlaying = actuallyPlaying
             NowPlaying.shared.isLoadingTrack = false
             Task { await PlaybackStateService.shared.setPlaying(actuallyPlaying) }
-            // A late event of a skipped song found the next song's id, so this one finds none.
-            if let pendingVideoId {
-                self.currentVideoId = pendingVideoId
-                if self.pendingVideoId == pendingVideoId { self.pendingVideoId = nil }
+            if let loadedId {
+                self.currentVideoId = loadedId
+                self.pendingVideoId = nil
             }
-            if let resume = self.resumeAfterLoad {
+            // It stays for a song that's still on its way.
+            if let resume = self.resumeAfterLoad, resume.videoId == loadedId || resume.videoId != NowPlaying.shared.videoId {
                 self.resumeAfterLoad = nil
-                if resume.videoId == pendingVideoId { self.seek(to: resume.time) }
+                if resume.videoId == loadedId { self.seek(to: resume.time) }
             }
             self.assertAudioSession()
             self.setNowPlayingMetadata()
-            let checkId = pendingVideoId
+            let checkId = loadedId
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 guard self.currentVideoId == checkId else { return }
@@ -772,19 +807,21 @@ extension PlayerController {
         switch type {
         case .began:
             Log.player.info("AUDIO_INTERRUPTION began")
-            wasPlayingBeforeInterruption = desiredPlaying || playState.value == .playing
+            let wasPlaying = desiredPlaying || playState.value == .playing
+            wasPlayingBeforeInterruption = wasPlaying
             if playState.value == .playing {
                 Task { @MainActor in
                     self.setPaused(true)
-                    self.desiredPlaying = self.wasPlayingBeforeInterruption
+                    self.desiredPlaying = wasPlaying
+                    // After `setPaused`, which clears it.
+                    self.wasPlayingBeforeInterruption = wasPlaying
                 }
             }
         case .ended:
             Log.player.info("AUDIO_INTERRUPTION ended")
             // Whatever iOS suggests, a song the user had paused stays paused.
-            let shouldResume = wasPlayingBeforeInterruption
             Task { @MainActor in
-                guard shouldResume else { return }
+                guard self.wasPlayingBeforeInterruption else { return }
                 self.assertAudioSession()
                 if self.playState.value != .playing {
                     self.setPaused(false)
@@ -898,7 +935,8 @@ extension PlayerController {
             return (dur, pos)
         }
         let np = NowPlaying.shared
-        guard var props, props.dur > 0 else {
+        // While a song loads, mpv may still report the one before it.
+        guard var props, props.dur > 0, !np.isLoadingTrack else {
             // Nothing is loaded after the last song, and the lock screen must stop counting.
             if !onlyIfDrifted, !nowPlayingInfo.isEmpty {
                 nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = np.isPlaying ? PlaybackSpeed.shared.rate : 0

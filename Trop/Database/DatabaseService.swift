@@ -82,6 +82,7 @@ actor DatabaseService {
         migrator.registerMigration("v9", migrate: DatabaseMigrations.v9)
         migrator.registerMigration("v10", migrate: DatabaseMigrations.v10)
         migrator.registerMigration("v11", migrate: DatabaseMigrations.v11)
+        migrator.registerMigration("v12", migrate: DatabaseMigrations.v12)
     }
 }
 
@@ -220,14 +221,30 @@ extension DatabaseService {
 
     func incrementPlayCount(songId: String, year: Int, month: Int) async throws {
         try await dbPool.write { db in
-            try db.execute(
-                sql: """
-                    INSERT INTO play_count (song_id, year, month, count)
-                    VALUES (?, ?, ?, 1)
-                    ON CONFLICT(song_id, year, month) DO UPDATE SET
-                        count = count + 1
-                    """,
-                arguments: [songId, year, month])
+            try Self.addPlayCount(songId: songId, year: year, month: month, db: db)
+        }
+    }
+
+    static func addPlayCount(songId: String, year: Int, month: Int, db: Database) throws {
+        try db.execute(
+            sql: """
+                INSERT INTO play_count (song_id, year, month, count)
+                VALUES (?, ?, ?, 1)
+                ON CONFLICT(song_id, year, month) DO UPDATE SET
+                    count = count + 1
+                """,
+            arguments: [songId, year, month])
+    }
+
+    /// Deletes plays, and remembers them so a sync doesn't bring them back.
+    func deleteEvents(ids: [Int]) async throws {
+        try await dbPool.write { db in
+            for id in ids {
+                try db.execute(
+                    sql: "INSERT OR IGNORE INTO deleted_play (song_id, timestamp) SELECT song_id, timestamp FROM event WHERE id = ?",
+                    arguments: [id])
+            }
+            _ = try Event.deleteAll(db, keys: ids)
         }
     }
 }

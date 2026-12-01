@@ -7,7 +7,7 @@ WoofMusic on iPhone and WoofMusic Desktop share one Woof Cloud blob, `woofmusic.
 The encrypted JSON is:
 
 ```json
-{"format": 1, "values": {"settings.themeMode": {"v": "dark", "t": 1764430000000}}}
+{"format": 1, "values": {"settings.audioQuality": {"v": "high", "t": 1764430000000}}}
 ```
 
 - The keys are the iPhone app's `UserDefaults` keys. The desktop app uses the same names.
@@ -21,13 +21,17 @@ Encryption and the API are described in Woof Cloud's README. The test vector the
 
 ## Synced keys
 
-`settings.` followed by: `themeMode`, `accentName`, `playerBackgroundStyle`, `playerStyle`, `defaultTab`, `libraryLayout`, `lyricsAlignment`, `lyricsOffsetSeconds`, `showIntervalIndicator`, `romanizeCurrentTrack`, `translateLyrics`, `translateLanguage`, `audioQuality`, `audioNormalization`, `leftHandedTabBar`, `persistentPlayPause`, `gaplessPlayback`, `autoplaySimilar`, `crossfadeEnabled`, `crossfadeSeconds`, `autoMixEnabled`, `transitionEffects`, `persistQueue`, `artworkSwipeNavigation`, `skipNonMusic`, `hideVideos`, `hideExplicit`, `showQuickPicks`, `quickPicksSize`, `contentCountry`, `disabledLyricsProviders`, `downloadQuality`, `wifiOnlyDownloads`, `autoDownloadOnLike`, `autoDownloadNewEpisodes`, `trackSearchHistory`, `trackPlayHistory`. Also `lyricsProviderOrder`.
+`settings.` followed by: `lyricsOffsetSeconds`, `showIntervalIndicator`, `romanizeCurrentTrack`, `translateLyrics`, `translateLanguage`, `audioQuality`, `audioNormalization`, `persistentPlayPause`, `gaplessPlayback`, `autoplaySimilar`, `crossfadeEnabled`, `crossfadeSeconds`, `autoMixEnabled`, `transitionEffects`, `persistQueue`, `artworkSwipeNavigation`, `skipNonMusic`, `hideVideos`, `hideExplicit`, `showQuickPicks`, `quickPicksSize`, `contentCountry`, `disabledLyricsProviders`, `downloadQuality`, `wifiOnlyDownloads`, `autoDownloadOnLike`, `autoDownloadNewEpisodes`, `trackSearchHistory`, `trackPlayHistory`, `timeBender`. Also `lyricsProviderOrder`.
 
 `disabledLyricsProviders` and `lyricsProviderOrder` sync as lists of provider ids: `musixmatch`, `lrclib`, `netease`, `kugou`, `genius`. A list with an unknown or repeated id isn't applied. The iPhone also needs all five ids in `lyricsProviderOrder`. It saves that order as JSON data in `UserDefaults`.
 
-Never synced: sign-ins and tokens, Incognito, search and play history, the equalizer (it depends on the headphones or speakers), the Listen Together server and name, the last radio options, and the library sync switches.
+Never synced: everything on the Appearance page (`themeMode`, `accentName`, `playerBackgroundStyle`, `playerStyle`, `defaultTab`, `libraryLayout`, `lyricsAlignment`, `leftHandedTabBar`), sign-ins and tokens, Incognito, search history, the equalizer (it depends on the headphones or speakers), the Listen Together server and name, the last radio options, and the library sync switches.
 
-`accentName` uses the iPhone's names. The desktop's `Blue` is `Default Blue`. The desktop's `Default` has no iPhone match: while it is chosen, the desktop leaves `accentName` out of `local` below.
+Plays sync apart from the settings: see `play-sync.md`. Older versions synced the Appearance page, so its keys can still be in `values`. They stay there like keys an app doesn't know.
+
+`quickPicksSize` is how many songs a page shows: `3x2` is 6 and `3x3` is 9. Each app lays them out its own way.
+
+`timeBender` has no switch: it's the Time Bender badge. It turns true when a podcast has a speed other than 1×, on any device. It never turns false again, so `false` is never uploaded, and an app doesn't apply it.
 
 `autoMixEnabled` and `crossfadeEnabled` are never both on. If both arrive on, the one with the higher `t` stays on; AutoMix stays on when they are equal. Turning the other one off is a new change, with its own `t`, and it syncs.
 
@@ -35,11 +39,9 @@ A value of the wrong type, or one the app doesn't offer, isn't applied. It stays
 
 | Key | iPhone | Desktop |
 | --- | --- | --- |
-| `lyricsOffsetSeconds` | −10 to 10 | −3 to 3 |
-| `defaultTab` | 0, 1, 2, 3 | 0, 2, 3 |
-| `hideVideos`, `translateLyrics`, `translateLanguage`, `leftHandedTabBar`, `artworkSwipeNavigation`, `wifiOnlyDownloads` | Offered | Not offered |
+| `translateLyrics`, `translateLanguage`, `artworkSwipeNavigation`, `wifiOnlyDownloads` | Offered | Not offered |
 
-On the iPhone, the settings belong to the device. On the desktop, they belong to the Google account in use, and each account needs the code once. A synced accent doesn't change the iPhone's app icon.
+On the iPhone, the settings belong to the device. On the desktop, they belong to the Google account in use, and each account needs the code once.
 
 ## How changes are merged
 

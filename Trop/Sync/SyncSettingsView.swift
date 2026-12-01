@@ -19,6 +19,7 @@ struct SyncSettingsView: View {
     @State private var entryError: String?
     private let account = SyncAccount.shared
     private let sync = SettingsSync.shared
+    private let plays = PlaySync.shared
 
     private enum Work {
         case making, checking
@@ -46,7 +47,7 @@ struct SyncSettingsView: View {
             Button("Replace Code", role: .destructive, action: useEntry)
         } message: {
             Text("Save your current code first. Woof Music won’t keep it, and nobody can get it back for you. "
-                + "This iPhone then takes the other code’s settings.")
+                + "This iPhone then takes the other code’s settings, and its plays join this iPhone’s.")
         }
     }
 
@@ -74,7 +75,7 @@ struct SyncSettingsView: View {
             Text("Your Sync Code")
         } footer: {
             Text(account.isLost
-                ? "Woof Cloud doesn’t know this code any more. Your settings are still on this iPhone. "
+                ? "Woof Cloud doesn’t know this code any more. Your settings and plays are still on this iPhone. "
                     + "Make a new code to sync them again, then enter that code on your other devices."
                 : "One code works in every Woof app. Anyone who has this code can open your synced data, "
                     + "and if you lose it, nobody can get it back for you. "
@@ -87,14 +88,28 @@ struct SyncSettingsView: View {
             LabeledContent("Settings") {
                 if sync.state == .syncing { ProgressView() } else { Text(sync.summary) }
             }
-            Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") { sync.start(.asked) }
-                .disabled(sync.state == .syncing)
+            LabeledContent("Plays") {
+                if plays.state == .syncing {
+                    ProgressView()
+                } else {
+                    Text(AccountState.shared.isLoggedIn ? plays.state.summary(lastSync: plays.lastSync) : "Sign In to Sync")
+                }
+            }
+            Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") {
+                sync.start(.asked)
+                plays.start(isAsked: true)
+            }
+            .disabled(sync.state == .syncing || plays.state == .syncing)
             if case .failed(let message) = sync.state { errorRow(message) }
+            if case .failed(let message) = plays.state, plays.state != sync.state { errorRow(message) }
         } header: {
             Text("What Syncs")
         } footer: {
-            Text("Your settings sync with Woof Music on your iPhone and computer. They’re encrypted before they leave this iPhone. "
-                + "Sign-ins, history, downloads, the equalizer, Incognito, Listen Together and the app icon don’t sync.")
+            Text("Your settings, except Appearance, and each account’s plays sync with Woof Music on your other devices. "
+                + "Plays fill History, Recap and the badges. Devices shows what plays on your other devices, "
+                + "and your last queue can go on there. "
+                + "It’s all encrypted before it leaves this iPhone. "
+                + "Sign-ins, search history, downloads, the equalizer, Incognito and Listen Together don’t sync.")
         }
     }
 
@@ -113,7 +128,7 @@ struct SyncSettingsView: View {
             Text(account.code == nil ? "Already Have a Code?" : "Use Another Code")
         } footer: {
             Text("If another Woof app has a different code, use one of them in both. In WoofPlay, it’s in Settings › Sync. "
-                + "This iPhone takes the settings already synced with the code you enter.")
+                + "This iPhone takes the settings already synced with the code you enter, and adds its plays.")
         }
     }
 
@@ -184,8 +199,12 @@ struct SyncSettingsView: View {
 }
 
 extension SettingsSync {
-    var summary: String {
-        switch state {
+    var summary: String { state.summary(lastSync: lastSync) }
+}
+
+extension SettingsSync.State {
+    func summary(lastSync: Date?) -> String {
+        switch self {
         case .syncing: "Syncing…"
         case .failed: "Not Synced"
         case .idle: lastSync.map { "Synced \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "Not Synced Yet"

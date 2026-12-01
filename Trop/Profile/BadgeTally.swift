@@ -284,7 +284,7 @@ struct BadgeTally {
     private var dayArtists: [String: Int] = [:]
     private var dayEpisodes: [String: Int] = [:]
 
-    /// `changedSpeed` is whether any show has a speed other than 1×.
+    /// `changedSpeed` is whether any show has had a speed other than 1×.
     static func badges(of plays: [RecapPlay], changedSpeed: Bool = false, timeZone: TimeZone = .current) -> [RecapBadge] {
         var tally = BadgeTally()
         for play in plays { tally.add(play, in: timeZone) }
