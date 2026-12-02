@@ -39,7 +39,7 @@ assert in_order(
     function(devices, "play(_ message:"), "isAnswer || message.re == nil", "send(.got", "Task {", "finishArrival()"
 ), "a late answer must not play, and the limit must not depend on the connection"
 assert in_order(
-    function(devices, "queueStarted("), "sentMessage(", "songId = nil", "setPaused(true)", "send(.paused"
+    function(devices, "queueStarted("), "sentMessage(", "songIds = []", "songIds.contains(", "setPaused(true)", "send(.paused"
 ), "only the first `playing` may pause, and each one needs an answer"
 leave = function(devices, "leave(")
 assert not re.search(r"\b(arrival|sent|moves) = ", leave), "moves must go on after leaving"
@@ -48,6 +48,9 @@ assert in_order(
     function(devices, "leaveSoon("), "beginBackgroundTask", "leave()", "endBackgroundTime()", "leaving = Task"
 ), "the background time must end when iOS says so"
 assert "sentMessage(id, to: device)" in function(devices, "showFailure("), "an unknown `failed` must be ignored"
+session = (root / "Trop/Devices/SessionSync.swift").read_text()
+assert "interval = Duration.seconds(5 * 60)" in session, "a playing session must be saved at most every 5 minutes"
+assert "newAt(after: [last, unsaved]" in session, "two sessions must not get the same `at`"
 assert "Devices.shared.isArriving" in (root / "Trop/Audio/Crossfade.swift").read_text(), "no crossfade during a move"
 assert in_order(
     function(now_playing, "stopped("), "Devices.shared.arrivalFailed", "return", "SleepTimer", "isRepeatOn", "playNext("
@@ -154,6 +157,8 @@ for (title, isBeforeCut) in [(1000, false), (4000, true), (200_000, true)] {
     check(size <= 150_000 || big.songs.count == 1, "\(title)")
     check(size > 150_000 - title - 100, "\(title)")
 }
+func firstIds(_ index: Int) -> Set<String> { DeviceQueue(songs: songs(3), index: index).firstIds }
+check(firstIds(0) == ["0", "1"] && firstIds(2) == ["2"] && firstIds(3).isEmpty && firstIds(-1).isEmpty)
 print("PASS: queues")
 
 // A session as the desktop app saves it.
@@ -176,15 +181,27 @@ check(session(#"{"format":2,"at":\#(now),"device":\#(device),"queue":{}}"#) == n
 check(session(#"{"at":1}"#) == nil && session("woof") == nil)
 
 func newer(by time: Int) -> SavedSession { SavedSession(at: now + time, device: saved.device, queue: queue) }
-check(saved.replaces(nil) && newer(by: 1).replaces(saved))
-check(!newer(by: 0).replaces(saved) && !newer(by: -1).replaces(saved))
+let ahead = hour / 12
+check(saved.replaces(nil, now: now) && newer(by: 1).replaces(saved, now: now))
+check(!newer(by: 0).replaces(saved, now: now) && !newer(by: -1).replaces(saved, now: now))
+// One more than 5 minutes ahead counts as older.
+check(!saved.replaces(newer(by: ahead), now: now) && saved.replaces(newer(by: ahead + 1), now: now))
+
+// With a clock that's behind, each new one still comes after what was read and what isn't saved yet.
+check(SavedSession.newAt(after: [nil, nil], now: now) == now)
+check(SavedSession.newAt(after: [newer(by: -1), nil], now: now) == now)
+check(SavedSession.newAt(after: [saved, nil], now: now) == now + 1)
+check(SavedSession.newAt(after: [newer(by: 10), newer(by: 11)], now: now) == now + 12)
+check(SavedSession.newAt(after: [newer(by: ahead), nil], now: now) == now + ahead + 1)
+check(SavedSession.newAt(after: [newer(by: ahead + 1), nil], now: now) == now)
 
 func isOffered(_ session: SavedSession, to id: String = "me", after time: Int = 0, hiddenAt: Int = 0) -> Bool {
     session.isOffered(to: id, at: now + time, hiddenAt: hiddenAt)
 }
 check(isOffered(saved) && !isOffered(saved, to: "a"))
 check(isOffered(saved, after: 24 * hour - 1) && !isOffered(saved, after: 24 * hour))
-check(isOffered(saved, after: -hour / 12) && !isOffered(saved, after: -hour / 12 - 1))
+check(isOffered(saved, after: -ahead) && !isOffered(saved, after: -ahead - 1))
+check(!isOffered(newer(by: Int.max - now)) && !isOffered(newer(by: Int.min)))
 check(!isOffered(saved, hiddenAt: now) && isOffered(newer(by: 1), after: 1, hiddenAt: now))
 check(!isOffered(SavedSession(at: now, device: saved.device, queue: DeviceQueue(songs: [], index: 0))))
 print("PASS: the saved session")

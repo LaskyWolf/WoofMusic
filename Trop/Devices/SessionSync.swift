@@ -38,7 +38,7 @@ final class SessionSync {
     private static let blobKey = "woofmusic.session"
     private static let hiddenKey = "devices.hiddenSession"
     /// While music plays.
-    private static let interval = Duration.seconds(60)
+    private static let interval = Duration.seconds(5 * 60)
     /// Skipping several songs saves only the last one.
     private static let delay = Duration.seconds(2)
     /// A paused song's position can still change a little.
@@ -68,7 +68,7 @@ final class SessionSync {
 
     // MARK: - This iPhone's session
 
-    /// Records what plays here when the song changes, when it stops, and once a minute while it plays.
+    /// Records what plays here when the song changes, when it stops, and every 5 minutes while it plays.
     /// `isLeaving` also records anything else that changed, and saves it at once.
     func record(isLeaving: Bool = false) {
         let devices = Devices.shared
@@ -86,13 +86,15 @@ final class SessionSync {
         if isNew || isDue || isLeaving, let queue = devices.queue, isPlaying || !isRecorded(queue) {
             recorded = queue
             recordedAt = .now
-            unsaved = SavedSession(at: Self.now, device: devices.me, queue: queue)
+            // After `unsaved` too: with the same `at`, the second one would be dropped.
+            let at = SavedSession.newAt(after: [last, unsaved], now: Self.now)
+            unsaved = SavedSession(at: at, device: devices.me, queue: queue)
             sync(after: Self.delay)
         }
         if isLeaving { sync() }
     }
 
-    private static var now: Int { Int(Date().timeIntervalSince1970 * 1000) }
+    nonisolated private static var now: Int { Int(Date().timeIntervalSince1970 * 1000) }
 
     /// A song that's still paused keeps its `at`.
     private func isRecorded(_ queue: DeviceQueue) -> Bool {
@@ -105,8 +107,9 @@ final class SessionSync {
 
     /// What can go on here, unless its device is connected or something plays here.
     var offer: SavedSession? {
-        guard let last, unsaved?.replaces(last) != true,
-              last.isOffered(to: Devices.shared.me.id, at: Self.now, hiddenAt: hiddenAt) else { return nil }
+        let now = Self.now
+        guard let last, unsaved?.replaces(last, now: now) != true,
+              last.isOffered(to: Devices.shared.me.id, at: now, hiddenAt: hiddenAt) else { return nil }
         return last
     }
 
@@ -155,7 +158,7 @@ final class SessionSync {
                 Self.blobKey, code: code, known: current, isCurrent: { SyncAccount.shared.code == code },
                 merge: { content -> (merged: (session: SavedSession?, content: Data?), save: Data?) in
                     let saved = try content.map { try Self.open($0) }
-                    guard let mine, mine.replaces(saved) else { return ((saved, content), nil) }
+                    guard let mine, mine.replaces(saved, now: Self.now) else { return ((saved, content), nil) }
                     let new = try JSONEncoder().encode(mine)
                     return ((mine, new), new)
                 }

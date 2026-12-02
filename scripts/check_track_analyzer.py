@@ -171,6 +171,27 @@ let line = (0..<80).map { Float($0 % 8 < 4 ? 0.5 : 0.05) }
 precondition(TrackAnalyzer.vocalPresence(voice: line, total: line) >= TrackAnalyzer.vocalThreshold, "Moving line is a vocal")
 precondition(TrackAnalyzer.vocalPresence(voice: line.map { $0 * 0.1 }, total: line) < TrackAnalyzer.vocalThreshold, "Quiet band isn't a vocal")
 precondition(TrackAnalyzer.vocalPresence(voice: [], total: []) == 0, "Empty bar")
+// A 600 Hz voice in 0.25 s syllables, from 10 s to 16 s over the 120 BPM clicks, raises only those bars.
+let clicks = clickTrack(bpm: 120, lead: 2, length: 20, tail: 3)
+var voiced = clicks
+for i in voiced.indices {
+    let time = Double(i) / Double(sr)
+    guard time >= 10, time < 16 else { continue }
+    voiced[i] += Float(0.4 * abs(sin(Double.pi * time / 0.25)) * sin(2 * Double.pi * 600 * time))
+}
+guard let alone = TrackAnalyzer.analyze(clicks), let withVoice = TrackAnalyzer.analyze(voiced) else { fatalError("No voice result") }
+precondition(withVoice.barVocal.allSatisfy(\.isFinite), "Finite vocals: \(withVoice.barVocal)")
+/// The voice can move the bar grid, so bars are matched by their start.
+func vocal(_ result: TrackAnalyzer.Result, at start: Double) -> Float {
+    guard let found = result.barVocal.indices.first(where: { abs(result.barTime($0) - start) < 0.1 }) else { fatalError("No bar at \(start)") }
+    return result.barVocal[found]
+}
+for start in [10.0, 12, 14] {
+    precondition(vocal(withVoice, at: start) - vocal(alone, at: start) > 0.2, "Sung bar at \(start)")
+}
+for start in [4.0, 6, 18] {
+    precondition(abs(vocal(withVoice, at: start) - vocal(alone, at: start)) < 0.05, "Unsung bar at \(start)")
+}
 // Phrase-aware AutoMix: the mix starts at the outro, the incoming rise lands on its end.
 let bar = 4 * period
 var phrased = tail

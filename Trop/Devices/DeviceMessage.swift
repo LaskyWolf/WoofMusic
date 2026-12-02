@@ -82,6 +82,8 @@ struct DeviceQueue: Codable, Equatable {
     var `repeat`: Bool?
 
     var song: DeviceSong? { songs.indices.contains(index) ? songs[index] : nil }
+    /// The song, and the one after it, which may start by itself.
+    var firstIds: Set<String> { song == nil ? [] : Set(songs[index...].prefix(2).map(\.id)) }
 }
 
 extension DeviceMessage {
@@ -165,15 +167,25 @@ struct SavedSession: Codable, Equatable {
         self = session
     }
 
-    /// Whether this is newer than what's saved.
-    func replaces(_ saved: SavedSession?) -> Bool {
-        saved.map { at > $0.at } ?? true
+    /// The `at` of something new. It comes after the others, even if this clock is a little behind.
+    static func newAt(after others: [SavedSession?], now: Int) -> Int {
+        others.reduce(now) { latest, other in
+            guard let other, !other.isAhead(of: now) else { return latest }
+            return max(latest, other.at + 1)
+        }
     }
+
+    /// Whether this is newer than what's saved. One from a clock that's wrong counts as older.
+    func replaces(_ saved: SavedSession?, now: Int) -> Bool {
+        guard let saved, !saved.isAhead(of: now) else { return true }
+        return at > saved.at
+    }
+
+    private func isAhead(of now: Int) -> Bool { at > now + Self.maxAhead }
 
     /// Whether it can go on here, if its device isn't connected and nothing plays here. `hiddenAt` is the closed one's `at`.
     func isOffered(to id: String, at now: Int, hiddenAt: Int) -> Bool {
-        let age = now - at
-        return device.id != id && queue.song != nil && at != hiddenAt && age < Self.maxAge && age >= -Self.maxAhead
+        device.id != id && queue.song != nil && at != hiddenAt && at > now - Self.maxAge && !isAhead(of: now)
     }
 }
 

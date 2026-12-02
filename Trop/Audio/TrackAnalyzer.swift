@@ -97,9 +97,10 @@ enum TrackAnalyzer {
         // usually marks beat 1 of the bar.
         // The 200 Hz–4 kHz band (voice) is the difference of two more
         // one-poles, for the vocal estimate.
-        let lowPass = Float(2 * Double.pi * 150 / Double(sampleRate))
-        let voiceLow = Float(2 * Double.pi * 200 / Double(sampleRate))
-        let voiceHigh = Float(2 * Double.pi * 4000 / Double(sampleRate))
+        // The exact coefficient stays between 0 and 1, so a filter never blows up.
+        // 2π·f/rate alone goes over 2 at 4 kHz, and the voice band became inf/NaN.
+        func pole(_ hertz: Double) -> Float { Float(1 - exp(-2 * Double.pi * hertz / Double(sampleRate))) }
+        let lowPass = pole(150), voiceLow = pole(200), voiceHigh = pole(4000)
         var low: Float = 0, under: Float = 0, upto: Float = 0
         var rms = [Float](repeating: 0, count: frameCount)
         var lowRMS = [Float](repeating: 0, count: frameCount)

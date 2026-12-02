@@ -50,8 +50,8 @@ final class Devices {
     private struct Sent {
         let type: DeviceMessage.Kind
         let device: String
-        /// The song of a queue, until the first `playing`. This iPhone pauses then, if it still plays it.
-        var songId: String?
+        /// `firstIds` of a queue, until the first `playing`. This iPhone pauses then, if it plays one of them.
+        var songIds: Set<String> = []
         let time = ContinuousClock.now
     }
 
@@ -347,6 +347,7 @@ final class Devices {
             if code == Self.replacedCode {
                 // Another device has this id, for example after a backup was restored. This one gets its own.
                 me = Self.newDevice(id: UUID().uuidString)
+                retryDelay = Self.firstRetryDelay
             }
             retryLater(after: code)
         }
@@ -420,7 +421,7 @@ final class Devices {
         connection.send(data)
         guard let device = message.to, [.take, .queue, .command].contains(message.type) else { return }
         sent = sent.filter { $0.value.time.duration(to: .now) < Self.sentTime }
-        sent[message.id] = Sent(type: message.type, device: device, songId: message.contents?.song?.id)
+        sent[message.id] = Sent(type: message.type, device: device, songIds: message.contents?.firstIds ?? [])
     }
 
     /// Nil if this iPhone didn't send it to that device, or too long ago.
@@ -642,6 +643,9 @@ extension Devices {
             } else {
                 showProblem("Nothing to move", "Play a song first.")
             }
+        case .start:
+            // Only for a queue that couldn't start, so never a refusal.
+            break
         }
     }
 
@@ -663,10 +667,10 @@ extension Devices {
             Haptics.success()
         }
         // Only the first time: someone may have pressed Play since.
-        if let songId = sentMessage(id, to: device)?.songId {
-            sent[id]?.songId = nil
+        if let songIds = sentMessage(id, to: device)?.songIds {
+            sent[id]?.songIds = []
             // Even if it's paused: it may be waiting for a phone call to end.
-            if NowPlaying.shared.videoId == songId { PlayerController.shared.setPaused(true) }
+            if let current = NowPlaying.shared.videoId, songIds.contains(current) { PlayerController.shared.setPaused(true) }
         }
         send(.paused, queue: id, to: device)
     }
