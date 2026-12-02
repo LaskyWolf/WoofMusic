@@ -31,7 +31,7 @@ struct SongActionsMenu<MenuLabel: View>: View {
     @ViewBuilder var label: () -> MenuLabel
 
     private enum Sheet: Identifiable {
-        case playlist, radio, details, similar, artists, sleepTimer, shareCard, shareSong, listenTogether
+        case playlist, radio, details, similar, artists, sleepTimer, shareCard, shareSong, listenTogether, devices
         var id: Self { self }
     }
 
@@ -88,6 +88,7 @@ struct SongActionsMenu<MenuLabel: View>: View {
                     ListenTogether.shared.roomCode.map { "Listen Together · \($0)" } ?? "Listen Together…",
                     systemImage: "person.2.wave.2"
                 ) { sheet = .listenTogether }
+                Button("Devices…", systemImage: "macbook.and.iphone") { sheet = .devices }
             }
 
             // The rarer actions share one item, so the menu fits the screen without scrolling.
@@ -190,6 +191,8 @@ struct SongActionsMenu<MenuLabel: View>: View {
                         }
                 }
                 .appSheetChrome()
+            case .devices:
+                DevicesView()
             }
         }
     }

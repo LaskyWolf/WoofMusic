@@ -35,7 +35,6 @@ struct FullPlayerView: View {
     private var showsKaraoke: Bool { showLyrics && karaokeEnabled && LyricsState.shared.hasWordTiming }
     @State private var showQueue = false
     @State private var showComments = false
-    @State private var showDevices = false
     private var showsPanel: Bool { showQueue || showLyrics || showComments }
     /// The speed dial under the progress bar, opened from its chip.
     @State private var showsSpeedDial = false
@@ -314,7 +313,6 @@ struct FullPlayerView: View {
             } message: {
                 Text("The artist page could not be found. Try again when connected.")
             }
-            .sheet(isPresented: $showDevices) { DevicesView() }
             .interactiveDismissDisabled(showsPanel || showsFullscreenCover)
             .background(
                 // Artist and album links from the player open over it, as a sheet.
@@ -392,8 +390,7 @@ struct FullPlayerView: View {
             showQueue: $showQueue,
             isRepeatOn: $np.isRepeatOn,
             showLyrics: $showLyrics,
-            showComments: $showComments,
-            showDevices: $showDevices
+            showComments: $showComments
         )
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { secondaryFrame.rect = $0 }
 

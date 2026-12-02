@@ -41,7 +41,7 @@ It plays without ads and mixes songs like a DJ.
 - Music videos in Search, Home, Explore and artist pages, matched with their songs, with a setting to never show video
 - Monthly Woof Recap with 50 badges
 - Optional sync of settings, History, Recap and badges with Woof Music on your computer, using one private code for every Woof app
-- With the same code, shows and controls what your other devices play, and moves the music between them
+- With the same code, shows what your other devices play and moves the music between them, from the player's ⋯ menu
 - Listen Together rooms that work with Metrolist
 - Synced lyrics from five providers, translated on the device
 - Several Google accounts, search and Incognito mode

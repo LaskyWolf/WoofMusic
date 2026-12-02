@@ -76,16 +76,15 @@ The last music played goes on elsewhere even when its device isn't connected. It
 - On a 409, the higher `at` stays. A device whose `at` isn't higher drops its own. Otherwise it tries again with the current version, at most 3 times. If a save fails without an answer, it tries again when it's back online.
 - A `format` above 1, or a blob that can't be opened, is left as it is and never replaced.
 - A device reads it when it opens or comes to the front, when it connects, and when another device says `bye` or is gone.
-- The bar offers it when it's from another device that isn't connected, the bar shows no connected device, nothing plays here, and `at` is less than 24 hours ago and at most 5 minutes ahead. Just after the app opens or connects, it waits a moment for the other devices' answers.
+- Devices offers it when it's from another device that isn't connected, no connected device has the music, nothing plays here, and `at` is less than 24 hours ago and at most 5 minutes ahead. Just after the app opens or connects, it waits a moment for the other devices' answers.
 - **Play Here** then plays the saved queue from its position, without a `take`. Once the song plays, this device saves its own session, which takes the offer away on the others.
 - If two devices take the same session while offline, both play.
 
 ## What people see
 
-- When another device plays, a bar shows the song and the device's name, with previous, play or pause, next, and **Play Here**.
-- The bar stays for 5 minutes after that device pauses, so it can be resumed from here. It goes away at once when the device sends `bye`, sends a `state` without a song, or is gone.
-- When several devices play, the bar shows the one that started last. If none plays, it shows the one that paused last. A repeated `state` that says it's playing doesn't count as a new start.
-- The saved session shows its song, "Last played on <device>", **Play Here** and a close button, with no other controls. Closing it hides that session until its `at` changes.
+- Devices is in the full player's ⋯ menu. It lists this device and the others with what they play. Choosing another device moves the music there. Choosing this device moves the music here from the device that has it (**Play Here**).
+- A device has the music while it plays, and for 5 minutes after it pauses. It stops having it at once when it sends `bye`, sends a `state` without a song, or is gone.
+- When several devices play, the one that started last has the music. If none plays, the one that paused last has it. A repeated `state` that says it's playing doesn't count as a new start.
+- The saved session is a row of its own, "Last played: <song>", under the devices. Choosing it plays it here. Swiping it away hides that session until its `at` changes.
 - If a move fails while the app isn't open, it says so when it opens.
-- The player has a Devices button. It lists this device and the others with what they play. Choosing one moves the music there.
 - It needs a sync code. Without one, Devices says so and opens Settings Sync. While not connected, it says that it's trying.

@@ -31,7 +31,7 @@ struct ContentView: View {
 
             // The system search tab puts SearchView's native field in the tab bar.
             Tab("Search", systemImage: "magnifyingglass", value: 3, role: .search) {
-                SearchView().deviceBar().environment(\.layoutDirection, .leftToRight)
+                SearchView().environment(\.layoutDirection, .leftToRight)
             }
         }
         // Right-to-left moves Search to the left; every page inside is set back to left-to-right.
@@ -75,19 +75,19 @@ struct ContentView: View {
 
     private var homeTab: some TabContent<Int> {
         Tab("Home", systemImage: "house.fill", value: 0) {
-            HomeScreenView().deviceBar().environment(\.layoutDirection, .leftToRight)
+            HomeScreenView().environment(\.layoutDirection, .leftToRight)
         }
     }
 
     private var libraryTab: some TabContent<Int> {
         Tab("Library", systemImage: "music.note.square.stack", value: 1) {
-            LibraryView().deviceBar().environment(\.layoutDirection, .leftToRight)
+            LibraryView().environment(\.layoutDirection, .leftToRight)
         }
     }
 
     private var exploreTab: some TabContent<Int> {
         Tab("Explore", systemImage: "flame", value: 2) {
-            ExploreView().deviceBar().environment(\.layoutDirection, .leftToRight)
+            ExploreView().environment(\.layoutDirection, .leftToRight)
         }
     }
 
