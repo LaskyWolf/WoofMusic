@@ -33,6 +33,7 @@ let package = Package(
                 "Trop/Networking/SwiftyTubeShared.swift",
                 "Trop/Profile/BadgeTally.swift",
                 "Trop/Search/SearchParser.swift",
+                "Trop/Services/DownloadFiles.swift",
                 "Trop/Services/PlaylistReorder.swift",
                 "Trop/Utilities/Log.swift",
                 "Trop/Utilities/SongTitle.swift",

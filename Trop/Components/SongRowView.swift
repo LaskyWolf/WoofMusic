@@ -248,7 +248,7 @@ struct DownloadCellProgressView: View {
     @Environment(SettingsStore.self) private var settings
     /// Only this song's entry: observing the whole manager would redraw every
     /// visible row at each progress step of any download.
-    @State private var state: DownloadManager.DownloadState?
+    @State private var state: DownloadState?
 
     var body: some View {
         GeometryReader { geo in
