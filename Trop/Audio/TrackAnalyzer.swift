@@ -8,7 +8,7 @@ import Foundation
 /// Finds where a stretch of audio is loud, its tempo, its beats and the first
 /// beat of each bar (the downbeat). Used to plan crossfades and AutoMix.
 /// Works on mono samples, so it has no dependencies and
-/// `scripts/check_track_analyzer.py` can test it alone.
+/// `TrackAnalyzerTests` can test it alone.
 enum TrackAnalyzer {
     struct Result: Equatable {
         /// First and last moment the audio is above the quiet threshold, in seconds.

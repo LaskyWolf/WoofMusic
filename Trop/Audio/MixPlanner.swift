@@ -7,7 +7,7 @@ import Foundation
 
 /// Decides where a transition between two songs starts and how it runs,
 /// from the analysis of the outgoing song's end and the incoming song's
-/// start. Pure math, tested by `scripts/check_track_analyzer.py`.
+/// start. Pure math, tested by `MixPlannerTests`.
 enum MixPlanner {
     struct Mix: Equatable {
         /// Outgoing position where the transition starts, in seconds.

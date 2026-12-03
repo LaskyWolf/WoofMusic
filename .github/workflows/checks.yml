@@ -47,12 +47,6 @@ jobs:
       - name: Check devices
         run: python3 scripts/check_devices.py
 
-      - name: Check music links
-        run: python3 scripts/check_music_link.py
-
-      - name: Check app version comparison
-        run: python3 scripts/check_app_version.py
-
       - name: Check parsers
         run: python3 scripts/check_parsers.py
 
