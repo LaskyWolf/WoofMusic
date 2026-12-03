@@ -102,10 +102,7 @@ final class Crossfade {
     private static let prepareLead = 12.0
     /// Time to ease a changed tempo back to normal after the transition.
     private static let speedEaseSeconds = 8.0
-    /// AutoMix beat lock: how fast a timing error is corrected (per second),
-    /// the largest speed correction, and the bass cut on the quieter deck.
-    private static let lockGain = 0.5
-    private static let maxLockCorrection = 0.02
+    /// The bass cut on the quieter deck.
     static let bassCut = -24.0
     /// Steps a timed AutoMix's effects run over: its fade split into this many "beats".
     private static let timedBeats = 16
@@ -132,24 +129,32 @@ final class Crossfade {
             if !promoted, let plan, np.nextSong?.videoId != plan.toId { reset(reason: "queue changed") }
             return
         }
-        // Until a song from another device has moved here, no other one may follow it.
-        guard isEnabled, let next = np.nextSong?.videoId, !np.isRepeatOn, !SleepTimer.shared.stopsAtSongEnd,
-              !Devices.shared.isArriving, let current = np.videoId, np.duration > 30, np.duration < 600 else {
+        guard let songs = mixableSongs(np) else {
             if phase != .idle { reset(reason: "transitions turned off, repeat, sleep timer, a song from another device or no next song") }
             return
         }
-        if let plan, plan.fromId != current || plan.toId != next {
+        if let plan, plan.fromId != songs.current || plan.toId != songs.next {
             reset(reason: "queue changed")
         }
         guard np.isPlaying else { return }
-        let position = np.currentTime
+        advance(at: np.currentTime, from: songs.current, to: songs.next, duration: np.duration)
+    }
 
+    /// The playing song and the next one, when a transition may join them.
+    /// Until a song from another device has moved here, no other one may follow it.
+    private func mixableSongs(_ np: NowPlaying) -> (current: String, next: String)? {
+        guard isEnabled, let next = np.nextSong?.videoId, !np.isRepeatOn, !SleepTimer.shared.stopsAtSongEnd,
+              !Devices.shared.isArriving, let current = np.videoId, np.duration > 30, np.duration < 600 else { return nil }
+        return (current, next)
+    }
+
+    /// Moves the transition on by one step: plan it, load the next song, then start the mix.
+    private func advance(at position: Double, from current: String, to next: String, duration: Double) {
         switch phase {
         case .idle:
             guard position >= Self.planDelay, failedFor != current else { return }
             phase = .planning
             let token = planToken
-            let duration = np.duration
             planTask = Task { await makePlan(from: current, to: next, duration: duration, token: token) }
         case .planned:
             guard let plan, position >= plan.mix.fadeStart - Self.prepareLead else { return }
@@ -164,23 +169,27 @@ final class Crossfade {
                 return
             }
             guard incomingReady, position >= plan.mix.fadeStart - 0.4 else { return }
-            phase = .fading
-            // The tick is coarse; sleep the rest so the start lands on the beat.
-            let wait = max(0, plan.mix.fadeStart - player.currentTime)
-            fadeTask = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(wait))
-                guard !Task.isCancelled, let self else { return }
-                if let beats = plan.mix.beats, let period = plan.mix.beatPeriod {
-                    await self.runBeatMix(plan, beats: beats, period: period)
-                } else if plan.style != .blend {
-                    // AutoMix without a common beat: its style runs by the clock.
-                    await self.runBeatMix(plan, beats: Self.timedBeats, period: plan.mix.fadeLength / Double(Self.timedBeats))
-                } else {
-                    await self.runFade(plan)
-                }
-            }
+            startFade(plan)
         case .planning, .fading:
             break
+        }
+    }
+
+    private func startFade(_ plan: Plan) {
+        phase = .fading
+        // The tick is coarse; sleep the rest so the start lands on the beat.
+        let wait = max(0, plan.mix.fadeStart - player.currentTime)
+        fadeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled, let self else { return }
+            if let beats = plan.mix.beats, let period = plan.mix.beatPeriod {
+                await self.runBeatMix(plan, beats: beats, period: period)
+            } else if plan.style != .blend {
+                // AutoMix without a common beat: its style runs by the clock.
+                await self.runBeatMix(plan, beats: Self.timedBeats, period: plan.mix.fadeLength / Double(Self.timedBeats))
+            } else {
+                await self.runFade(plan)
+            }
         }
     }
 
@@ -439,10 +448,7 @@ final class Crossfade {
         var bassSwapped = false
         var lastSpeed = mix.speed
         var lastLockUpdate = Date.distantPast
-        // Seconds the loop has jumped the outgoing song back, added to its
-        // position so the mix keeps counting forward.
-        var loopOffset: Double = 0
-        var lastOutgoing: Double?
+        var loopClock = loop.map { MixFrame.LoopClock(length: $0.bar.upperBound - $0.bar.lowerBound) }
         var style = plan.style
 
         while !Task.isCancelled {
@@ -454,14 +460,8 @@ final class Crossfade {
             }
             let wallBeats = Date().timeIntervalSince(start) / period
             let positions = outgoingFinished ? nil : player.positions(outgoing, incoming)
-            if let loop, let position = positions?.outgoing {
-                let length = loop.bar.upperBound - loop.bar.lowerBound
-                if let lastOutgoing, position < lastOutgoing - length / 2 {
-                    loopOffset += length
-                }
-                lastOutgoing = position
-            }
-            let outPosition = locked ? positions.map { $0.outgoing + loopOffset } : nil
+            if let position = positions?.outgoing { loopClock?.track(position) }
+            let outPosition = locked ? positions.map { $0.outgoing + (loopClock?.offset ?? 0) } : nil
             // Once the outgoing song has ended, its position stops; count by the clock.
             let elapsedBeats = outPosition.map { ($0 - mix.fadeStart) / period } ?? wallBeats
             let t = min(1, max(0, elapsedBeats / Double(beats)))
@@ -478,10 +478,7 @@ final class Crossfade {
             // on the outgoing beats, and a small speed change to get there.
             if locked, let positions, let outPosition, Date().timeIntervalSince(lastLockUpdate) >= 0.25 {
                 lastLockUpdate = Date()
-                let expected = mix.inStart + (outPosition - mix.fadeStart) * mix.speed
-                let error = (positions.incoming - expected) / mix.speed
-                let correction = max(-Self.maxLockCorrection, min(Self.maxLockCorrection, -Self.lockGain * error))
-                let speed = mix.speed * (1 + correction)
+                let speed = MixFrame.lockedSpeed(mix, outgoing: outPosition, incoming: positions.incoming)
                 if abs(speed - lastSpeed) > 0.0005 {
                     player.deck(incoming, set: "speed", PlayerController.fmt(speed))
                     lastSpeed = speed
@@ -494,18 +491,21 @@ final class Crossfade {
         }
         guard !Task.isCancelled else { return }
         if let tail = MixFrame.tailSeconds(style, period: period), !outgoingFinished {
-            // The song is cut and its sends closed: only the echo or reverb is left.
-            effect(outgoing, PlayerController.effectsLabel, "volume@dry", "volume", 0)
-            effect(outgoing, PlayerController.effectsLabel, "volume@echosend", "volume", 0)
-            effect(outgoing, PlayerController.effectsLabel, "volume@verbsend", "volume", 0)
-            // Never ring past the song's end: a deck that runs out goes idle
-            // and takes the audio session down with it.
-            let left = player.positions(outgoing, incoming).map { plan.duration - $0.outgoing - 0.5 } ?? 0
-            if left < tail { Log.player.warning("AutoMix \(style.rawValue) tail cut to \(max(0, left))s: the song ends") }
-            if left > 0 { try? await Task.sleep(for: .seconds(min(tail, left))) }
+            await ringTail(tail, style: style, plan: plan, outgoing: outgoing, incoming: incoming)
             guard !Task.isCancelled else { return }
         }
         complete(speed: lastSpeed)
+    }
+
+    /// Cuts the outgoing song and closes its sends, so only the echo or reverb is left, and waits for it.
+    /// Never rings past the song's end: a deck that runs out goes idle and takes the audio session down with it.
+    private func ringTail(_ tail: Double, style: MixPlanner.Style, plan: Plan, outgoing: MpvDeck, incoming: MpvDeck) async {
+        for send in ["volume@dry", "volume@echosend", "volume@verbsend"] {
+            effect(outgoing, PlayerController.effectsLabel, send, "volume", 0)
+        }
+        let left = player.positions(outgoing, incoming).map { plan.duration - $0.outgoing - 0.5 } ?? 0
+        if left < tail { Log.player.warning("AutoMix \(style.rawValue) tail cut to \(max(0, left))s: the song ends") }
+        if left > 0 { try? await Task.sleep(for: .seconds(min(tail, left))) }
     }
 
     /// Sends one moment of the mix to the decks.

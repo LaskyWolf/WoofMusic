@@ -78,4 +78,24 @@ final class CrossfadeTests: XCTestCase {
         XCTAssertEqual(MixFrame.tailSeconds(.riser, period: 0.5), MixPlanner.washTail)
         XCTAssertEqual(MixFrame.tailSeconds(.echo, period: 0.5), MixPlanner.echoTail(period: 0.5))
     }
+
+    func testBeatLockNudgesTheIncomingSpeed() {
+        let mix = MixPlanner.Mix(fadeStart: 100, fadeLength: 16, inStart: 10, speed: 1.02)
+        // On time: the matched speed stays.
+        XCTAssertEqual(MixFrame.lockedSpeed(mix, outgoing: 104, incoming: 10 + 4 * 1.02), 1.02, accuracy: 1e-9)
+        // Ahead slows down, behind speeds up, each by at most the largest correction.
+        let ahead = MixFrame.lockedSpeed(mix, outgoing: 104, incoming: 14.2)
+        XCTAssertLessThan(ahead, 1.02)
+        XCTAssertEqual(MixFrame.lockedSpeed(mix, outgoing: 104, incoming: 30), 1.02 * (1 - MixFrame.maxLockCorrection), accuracy: 1e-9)
+        XCTAssertEqual(MixFrame.lockedSpeed(mix, outgoing: 104, incoming: 0), 1.02 * (1 + MixFrame.maxLockCorrection), accuracy: 1e-9)
+    }
+
+    func testLoopClockCountsEachJumpBack() {
+        var clock = MixFrame.LoopClock(length: 2)
+        for position in [10.0, 10.5, 11.5, 10.1, 11.0, 11.9, 10.0] { clock.track(position) }
+        XCTAssertEqual(clock.offset, 4)
+        // A small step back is jitter, not a loop.
+        clock.track(9.8)
+        XCTAssertEqual(clock.offset, 4)
+    }
 }

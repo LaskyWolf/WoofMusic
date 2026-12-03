@@ -180,4 +180,32 @@ struct MixFrame: Equatable {
         case .blend, .sweep, .loop, .swap, .tapeStop: nil
         }
     }
+
+    /// AutoMix beat lock: how fast a timing error is corrected (per second), and the largest speed correction.
+    static let lockGain = 0.5
+    static let maxLockCorrection = 0.02
+
+    /// The incoming speed that keeps its beats on the outgoing beats: where the incoming song
+    /// should be at `outgoing`, and a small speed change to get there.
+    static func lockedSpeed(_ mix: MixPlanner.Mix, outgoing: Double, incoming: Double) -> Double {
+        let expected = mix.inStart + (outgoing - mix.fadeStart) * mix.speed
+        let error = (incoming - expected) / mix.speed
+        let correction = max(-maxLockCorrection, min(maxLockCorrection, -lockGain * error))
+        return mix.speed * (1 + correction)
+    }
+
+    /// Seconds a looping bar has jumped the outgoing song back, added to its position so the mix keeps counting forward.
+    struct LoopClock {
+        let length: Double
+        private(set) var offset = 0.0
+        private var last: Double?
+
+        init(length: Double) { self.length = length }
+
+        /// A position more than half a bar behind the last one is a jump back to the bar's start.
+        mutating func track(_ position: Double) {
+            if let last, position < last - length / 2 { offset += length }
+            last = position
+        }
+    }
 }
