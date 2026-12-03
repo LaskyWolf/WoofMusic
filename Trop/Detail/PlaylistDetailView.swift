@@ -96,7 +96,7 @@ final class PlaylistDetailViewModel {
             let browseId = playlistId.hasPrefix("VL") ? playlistId : "VL\(playlistId)"
             let (firstPage, rows) = try await SyncBridge.playlistDetail.fetchPlaylistRows(playlistId: playlistId)
             guard moves == moveCount else { return }
-            var parsed = Self.parsePlaylistDetail(firstPage: firstPage, rows: rows, playlistId: playlistId)
+            var parsed = PlaylistPageParser.parse(firstPage: firstPage, rows: rows, playlistId: playlistId)
             // Keep the saved cover when the header has none, so the art doesn't switch to a mosaic.
             if parsed.thumbnailUrl == nil { parsed.thumbnailUrl = playlist?.thumbnailUrl ?? saved?.thumbnailUrl }
 
@@ -165,7 +165,7 @@ final class PlaylistDetailViewModel {
     /// A move can bring that one back, so after the first move this puts the page's order on YouTube.
     private func keepOrder(_ rowIds: [String?]) async throws {
         let (firstPage, rows) = try await SyncBridge.playlistDetail.fetchPlaylistRows(playlistId: playlistId)
-        let saved = Self.parsePlaylistDetail(firstPage: firstPage, rows: rows, playlistId: playlistId).songs.map(\.setVideoId)
+        let saved = PlaylistPageParser.parse(firstPage: firstPage, rows: rows, playlistId: playlistId).songs.map(\.setVideoId)
         let repairs = PlaylistReorder.repairs(of: saved, toMatch: rowIds)
         // One request, so an interruption can't leave it half done between requests.
         if !repairs.isEmpty { try await PlaylistSongEdits.edit(playlistId, repairs) }
@@ -177,7 +177,7 @@ final class PlaylistDetailViewModel {
     private func persist(_ parsed: PlaylistDetailInfo, rows: [[String: Any]], browseId: String) async {
         let pid = playlistId
         let songs = parsed.songs
-        let setVideoIds = Self.setVideoIds(rows)
+        let setVideoIds = PlaylistPageParser.setVideoIds(rows)
         let title = parsed.title
         do {
             try await DatabaseService.shared.write { db in
@@ -320,201 +320,6 @@ final class PlaylistDetailViewModel {
             self.error = error
             isLoading = false
         }
-    }
-}
-
-// MARK: - Parser
-
-extension PlaylistDetailViewModel {
-    /// Parses InnerTube browse JSON into a PlaylistDetailInfo.
-    /// Extracts header metadata (title, author, song count, duration, thumbnail, description)
-    /// from musicDetailHeaderRenderer on the first page, and songs from the
-    /// track rows collected across every continuation page.
-    /// Branch count is inherent to tolerant InnerTube JSON parsing.
-    /// videoId → playlistSetVideoId, the per-row id YouTube needs to remove a song.
-    static func setVideoIds(_ rows: [[String: Any]]) -> [String: String] {
-        var ids: [String: String] = [:]
-        for row in rows {
-            guard let renderer = row["musicResponsiveListItemRenderer"] as? [String: Any],
-                  let item = renderer["playlistItemData"] as? [String: Any],
-                  let videoId = item["videoId"] as? String,
-                  let setVideoId = item["playlistSetVideoId"] as? String else { continue }
-            ids[videoId] = ids[videoId] ?? setVideoId
-        }
-        return ids
-    }
-
-    static func parsePlaylistDetail(firstPage json: [String: Any], rows: [[String: Any]], playlistId: String) -> PlaylistDetailInfo {
-        var title = "Unknown Playlist"
-        var authorName: String?
-        var authorBrowseId: String?
-        var authorAvatarUrl: String?
-        var descriptionText: String?
-        var songCount = 0
-        var duration = 0
-        var thumbnailUrl: String?
-        var songs: [SongItem] = []
-
-        let firstTabSectionInner = BrowseLens.firstSectionItem(json)
-        let firstTabSection = firstTabSectionInner
-            .flatMap { $0["itemSectionRenderer"] as? [String: Any] }
-            .flatMap { ($0["contents"] as? [[String: Any]])?.first }
-            ?? firstTabSectionInner
-
-        let headerRenderer: [String: Any]? =
-            firstTabSection?["musicResponsiveHeaderRenderer"] as? [String: Any]
-            ?? (firstTabSection?["musicEditablePlaylistDetailHeaderRenderer"] as? NSDictionary)
-                .flatMap { ($0 as? [String: Any]) }
-                .flatMap { ($0["header"] as? NSDictionary) as? [String: Any] }
-                .flatMap {
-                    ($0["musicDetailHeaderRenderer"] as? [String: Any])
-                        ?? $0["musicResponsiveHeaderRenderer"] as? [String: Any]
-                }
-            ?? (json["header"] as? [String: Any]).flatMap {
-                $0["musicDetailHeaderRenderer"] as? [String: Any]
-                ?? $0["musicResponsiveHeaderRenderer"] as? [String: Any]
-            }
-
-        if let detailHeader = headerRenderer {
-            title = InnerTubeJSON.runsText(detailHeader["title"] as? [String: Any]) ?? title
-            thumbnailUrl = InnerTubeJSON.musicThumbnailURL(detailHeader)
-
-            descriptionText = detailHeader["description"]
-                .flatMap { $0 as? [String: Any] }
-                .flatMap { InnerTubeJSON.runsText($0) }
-
-            // Author from straplineTextOne
-            if let strapline = detailHeader["straplineTextOne"] as? [String: Any],
-               let runs = strapline["runs"] as? [[String: Any]],
-               let firstRun = runs.first,
-               let text = firstRun["text"] as? String {
-                authorName = text
-                authorBrowseId = (firstRun["navigationEndpoint"] as? [String: Any])
-                    .flatMap { $0["browseEndpoint"] as? [String: Any] }
-                    .flatMap { $0["browseId"] as? String }
-            }
-
-            // Author from facepile (editable/self-authored playlists)
-            if authorName == nil,
-               let facepile = detailHeader["facepile"] as? [String: Any],
-               let stack = facepile["avatarStackViewModel"] as? [String: Any] {
-                authorName = (stack["text"] as? [String: Any])?["content"] as? String
-                authorBrowseId = (stack["rendererContext"] as? [String: Any])
-                    .flatMap { $0["commandContext"] as? [String: Any] }
-                    .flatMap { $0["onTap"] as? [String: Any] }
-                    .flatMap { $0["innertubeCommand"] as? [String: Any] }
-                    .flatMap { $0["browseEndpoint"] as? [String: Any] }
-                    .flatMap { $0["browseId"] as? String }
-                if let avatars = stack["avatars"] as? [[String: Any]],
-                   let firstAvatar = avatars.first,
-                   let vm = firstAvatar["avatarViewModel"] as? [String: Any],
-                   let image = vm["image"] as? [String: Any],
-                   let sources = image["sources"] as? [[String: Any]],
-                   let firstSource = sources.first,
-                   let url = firstSource["url"] as? String {
-                    authorAvatarUrl = url
-                } else {
-                    Log.parser.debug("facepile found but failed to extract avatar URL")
-                    Log.parser.debug("facepile stack keys: \(stack.keys)")
-                    if let avatars = stack["avatars"] {
-                        Log.parser.debug("avatars type: \(type(of: avatars))")
-                    }
-                }
-            }
-
-            // Author from subtitle runs (fallback)
-            if authorName == nil,
-               let subtitle = detailHeader["subtitle"] as? [String: Any],
-               let runs = subtitle["runs"] as? [[String: Any]] {
-                for run in runs {
-                    guard let text = run["text"] as? String else { continue }
-                    let trimmed = text.trimmingCharacters(in: .whitespaces)
-                    if trimmed.isEmpty || trimmed == "•" { continue }
-                    if let navEndpoint = run["navigationEndpoint"] as? [String: Any],
-                       let bind = navEndpoint["browseEndpoint"] as? [String: Any],
-                       let bid = bind["browseId"] as? String {
-                        authorName = trimmed; authorBrowseId = bid; break
-                    } else if authorName == nil {
-                        authorName = trimmed
-                    }
-                }
-            }
-
-            // Song count / duration from secondSubtitle
-            if let secondSubtitle = detailHeader["secondSubtitle"] as? [String: Any],
-               let runs = secondSubtitle["runs"] as? [[String: Any]] {
-                for run in runs {
-                    guard let text = run["text"] as? String else { continue }
-                    let trimmed = text.trimmingCharacters(in: .whitespaces)
-                    if trimmed.contains("song") || trimmed.contains("Song") ||
-                       trimmed.contains("track") || trimmed.contains("Track") ||
-                       trimmed.contains("video") || trimmed.contains("Video") {
-                        if let count = trimmed.components(separatedBy: CharacterSet.decimalDigits.inverted).compactMap(Int.init).first {
-                            songCount = count
-                        }
-                    } else if let parsed = DurationFormat.parseClock(trimmed) ?? DurationFormat.parseSpoken(trimmed) {
-                        // "1:14:05", "30 minutes" or "1 hour, 14 minutes"
-                        duration = parsed
-                    }
-                }
-            }
-        }
-
-        // --- Songs ---
-        // Rows were collected across every continuation page by the caller;
-        // continuation markers are already stripped.
-        let ownerAvatarUrl = (headerRenderer?["facepile"] as? [String: Any])
-            .flatMap { $0["avatarStackViewModel"] as? [String: Any] }
-            .flatMap { ($0["avatars"] as? [[String: Any]])?.first }
-            .flatMap { $0["avatarViewModel"] as? [String: Any] }
-            .flatMap { ($0["image"] as? [String: Any])?["sources"] as? [[String: Any]] }
-            .flatMap { $0.first?["url"] as? String }
-        let panelEndpoint = (((headerRenderer?["facepile"] as? [String: Any])?["avatarStackViewModel"] as? [String: Any])?["rendererContext"] as? [String: Any])
-            .flatMap { $0["commandContext"] as? [String: Any] }
-            .flatMap { $0["onTap"] as? [String: Any] }
-            .flatMap { $0["innertubeCommand"] as? [String: Any] }
-            .flatMap { $0["showEngagementPanelEndpoint"] as? [String: Any] }
-        let panelParams = (panelEndpoint?["globalConfiguration"] as? [String: Any])?["params"] as? String
-        // Same check as ytmusicapi's parse_playlist_header_meta.
-        let isCollaborative = (panelEndpoint?["identifier"] as? [String: Any])?["tag"] as? String == "PAplaylist_collaborate"
-        let avatarUrls = ((headerRenderer?["facepile"] as? [String: Any])?["avatarStackViewModel"] as? [String: Any])
-            .flatMap { $0["avatars"] as? [[String: Any]] }?
-            .compactMap { avatar in
-                ((((avatar["avatarViewModel"] as? [String: Any])?["image"] as? [String: Any])?["sources"] as? [[String: Any]])?.first)?["url"] as? String
-            } ?? []
-        for itemDict in rows {
-            if let renderer = itemDict["musicResponsiveListItemRenderer"] as? [String: Any],
-               var song = SongItem.from(renderer) {
-                song.addedBy = PlaylistContributor.from(renderer, ownerAvatarUrl: ownerAvatarUrl)
-                song.setVideoId = (renderer["playlistItemData"] as? [String: Any])?["playlistSetVideoId"] as? String
-                songs.append(song)
-            }
-        }
-
-        // Use actual song data for total duration (more precise than header)
-        if songCount == 0 { songCount = songs.count }
-        let songDuration = songs.reduce(0) { $0 + $1.duration }
-        if songDuration > 0 {
-            duration = songDuration
-        }
-
-        return PlaylistDetailInfo(
-            title: title,
-            authorName: authorName,
-            authorBrowseId: authorBrowseId,
-            authorAvatarUrl: authorAvatarUrl,
-            descriptionText: descriptionText,
-            songCount: songCount,
-            duration: duration,
-            thumbnailUrl: thumbnailUrl,
-            playlistId: playlistId,
-            songs: songs,
-            collaboratorAvatarUrls: isCollaborative || avatarUrls.count > 1 ? avatarUrls : [],
-            collaboratorsPanelParams: panelParams,
-            isEditable: firstTabSection?["musicEditablePlaylistDetailHeaderRenderer"] != nil
-                || (json["header"] as? [String: Any])?["musicEditablePlaylistDetailHeaderRenderer"] != nil,
-            isCollaborative: isCollaborative
-        )
     }
 }
 

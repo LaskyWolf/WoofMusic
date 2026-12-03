@@ -21,6 +21,8 @@ let package = Package(
                 "Trop/Audio/MixFrame.swift",
                 "Trop/Audio/MixPlanner.swift",
                 "Trop/Audio/TrackAnalyzer.swift",
+                "Trop/Detail/DetailModels.swift",
+                "Trop/Detail/PlaylistPageParser.swift",
                 "Trop/Home/CrateDigRound.swift",
                 "Trop/Networking/Models/HomePage.swift",
                 "Trop/Networking/Models/HomePageParser.swift",
