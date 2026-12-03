@@ -67,6 +67,23 @@ enum TrackSwipe {
     static let commitFraction: CGFloat = 0.35
     static let springBack = Animation.spring(response: 0.3, dampingFraction: 0.85)
 
+    /// Where a release at `end` goes: past the threshold toward a song that exists, or nil to spring back.
+    static func direction(at end: CGFloat, pageWidth: CGFloat, hasNext: Bool, hasPrevious: Bool) -> Direction? {
+        if end <= -pageWidth * commitFraction, hasNext { return .next }
+        if end >= pageWidth * commitFraction, hasPrevious { return .previous }
+        return nil
+    }
+
+    /// Changes song when the release goes far enough, or slides the pages back.
+    static func release(at end: CGFloat, pageWidth: CGFloat, offset: Binding<CGFloat>, isCommitting: Binding<Bool>) {
+        let np = NowPlaying.shared
+        if let direction = direction(at: end, pageWidth: pageWidth, hasNext: np.hasNext, hasPrevious: np.hasPrevious) {
+            commit(direction, pageWidth: pageWidth, offset: offset, isCommitting: isCommitting)
+        } else {
+            withAnimation(springBack) { offset.wrappedValue = 0 }
+        }
+    }
+
     /// Slides the pages one full width, then moves the queue. The queue moves
     /// only once the slide has fully landed (no bounce), so the page that
     /// becomes current is already where the old one was: no jump.

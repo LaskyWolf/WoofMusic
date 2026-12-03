@@ -496,13 +496,7 @@ struct FullPlayerView: View {
         } onEnded: { predictedEnd in
             guard !isCommittingSwipe else { return }
             // Held past the threshold, or flicked hard enough to coast past it.
-            if predictedEnd <= -pageWidth * TrackSwipe.commitFraction, np.hasNext {
-                TrackSwipe.commit(.next, pageWidth: pageWidth, offset: $artworkDragOffset, isCommitting: $isCommittingSwipe)
-            } else if predictedEnd >= pageWidth * TrackSwipe.commitFraction, np.hasPrevious {
-                TrackSwipe.commit(.previous, pageWidth: pageWidth, offset: $artworkDragOffset, isCommitting: $isCommittingSwipe)
-            } else {
-                withAnimation(TrackSwipe.springBack) { artworkDragOffset = 0 }
-            }
+            TrackSwipe.release(at: predictedEnd, pageWidth: pageWidth, offset: $artworkDragOffset, isCommitting: $isCommittingSwipe)
         }
     }
 

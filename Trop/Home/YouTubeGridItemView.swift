@@ -108,44 +108,50 @@ struct YouTubeGridItemView: View {
         }
     }
 
+    /// A download's saved cover is square, so a wide card doesn't use it.
+    /// Artists are round, albums and playlists are rounded squares.
+    private var artwork: some View {
+        AsyncImageView(url: item.thumbnailUrl, videoId: isWide ? nil : item.videoId, cropsVideoPictures: !isWide)
+            .frame(width: artworkWidth, height: Self.artworkSize)
+            .clipShape(isArtist ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 8)))
+            .coverZoomSource(YTItemRouter.detailRoute(for: item))
+            .opensPageBadge(opensPage)
+            .playlistEdges(isPlaylist)
+            .coverMark { ItemDownloadedBadge(item: item, isOnCover: true) }
+            .padding(.top, reservesPlaylistLift ? PlaylistEdgeMetrics.lift : 0)
+    }
+
+    private var captions: some View {
+        VStack(alignment: isArtist ? .center : .leading, spacing: 4) {
+            Text(item.title)
+                .font(.caption)
+                .fontWeight(.medium)
+                .foregroundColor(.primary)
+                .lineLimit(2)
+                .multilineTextAlignment(isArtist ? .center : .leading)
+            subtitleLine
+                .font(.caption2)
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+        }
+    }
+
+    @ViewBuilder private var subtitleLine: some View {
+        if case .artist(let artist) = item {
+            ArtistKindLabel(name: artist.name)
+        } else if !subtitleText.isEmpty {
+            Text(subtitleText)
+        }
+    }
+
     private var card: some View {
         Button(action: onTap) {
             VStack(alignment: isArtist ? .center : .leading, spacing: 4) {
-                // A download's saved cover is square, so a wide card doesn't use it.
-                AsyncImageView(url: item.thumbnailUrl, videoId: isWide ? nil : item.videoId, cropsVideoPictures: !isWide)
-                    .frame(width: artworkWidth, height: Self.artworkSize)
-                    // Artists are round, albums and playlists are rounded squares.
-                    .clipShape(isArtist ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 8)))
-                    .coverZoomSource(YTItemRouter.detailRoute(for: item))
-                    .opensPageBadge(opensPage)
-                    .playlistEdges(isPlaylist)
-                    .coverMark { ItemDownloadedBadge(item: item, isOnCover: true) }
-                    .padding(.top, reservesPlaylistLift ? PlaylistEdgeMetrics.lift : 0)
-
-                VStack(alignment: isArtist ? .center : .leading, spacing: 4) {
-                    Text(item.title)
-                        .font(.caption)
-                        .fontWeight(.medium)
-                        .foregroundColor(.primary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(isArtist ? .center : .leading)
-
-                    let subtitle = subtitleText
-                    if case .artist(let artist) = item {
-                        ArtistKindLabel(name: artist.name)
-                            .font(.caption2)
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                    } else if !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.caption2)
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-                // Room for the heart, which sits beside this block.
-                .padding(.trailing, isSong ? Self.heartSize + 6 : 0)
-                .anchorPreference(key: TextBlockBounds.self, value: .bounds) { $0 }
+                artwork
+                captions
+                    // Room for the heart, which sits beside this block.
+                    .padding(.trailing, isSong ? Self.heartSize + 6 : 0)
+                    .anchorPreference(key: TextBlockBounds.self, value: .bounds) { $0 }
             }
             .frame(width: artworkWidth, height: Self.cardHeight + (reservesPlaylistLift ? PlaylistEdgeMetrics.lift : 0), alignment: .top)
             .greyedOut(songItem?.isPlayable == false)
