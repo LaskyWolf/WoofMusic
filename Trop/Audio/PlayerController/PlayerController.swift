@@ -159,26 +159,13 @@ extension PlayerController {
             NowPlaying.shared.update(title: title, artist: artist, videoId: videoId, artists: artists, thumbnailUrl: thumbnailUrl)
         }
 
-        let prevVideoId = currentVideoId
-        let isNewSong = prevVideoId != nil && videoId != prevVideoId
-
-        if isNewSong {
-            await PlaybackStateService.shared.stopTracking()
-            guard generation == playGeneration else { return }
-        }
-        // With Persistent Play/Pause a paused player stays paused when the track changes.
-        desiredPlaying = !pausedWhileLoading && (SettingsStore.shared.persistentPlayPause ? playState.value != .paused : true)
-        assertAudioSession()
-        if let videoId {
-            await PlaybackStateService.shared.startTracking(videoId: videoId)
-            guard generation == playGeneration else { return }
-        }
+        let isNewSong = currentVideoId != nil && videoId != currentVideoId
+        guard await startTracking(videoId, isNewSong: isNewSong, generation: generation) else { return }
         let podcastId = await PlaybackSpeed.show(ofEpisode: videoId)
         guard generation == playGeneration else { return }
         let speedValue = Self.fmt(PlaybackSpeed.shared.select(videoId: videoId, podcastId: podcastId))
 
-        let isReady = withMpv { _ in true } ?? false
-        guard isReady else {
+        guard withMpv({ _ in true }) ?? false else {
             Log.player.info("mpv not ready yet, parking URL for deferred load")
             pendingURL = url.absoluteString
             pendingVideoId = videoId
@@ -192,14 +179,40 @@ extension PlayerController {
         Log.player.info(
             "TRANSITION play videoId=\(videoId ?? "nil") isNewSong=\(isNewSong)"
         )
-        let absoluteString = url.absoluteString
-        let loadArguments = ["loadfile", absoluteString, "replace"]
+        loadFile(url, speed: speedValue)
+        if desiredPlaying { playState.send(.playing) }
+        NowPlaying.shared.isPlaying = desiredPlaying
+        NowPlaying.shared.currentTime = 0
+        NowPlaying.shared.duration = max(0, duration ?? 0)
+        setNowPlayingMetadata()
+    }
+
+    /// Stops counting the last song's play and starts the new one. False when another
+    /// `play` started meanwhile. With Persistent Play/Pause a paused player stays paused.
+    @MainActor
+    private func startTracking(_ videoId: String?, isNewSong: Bool, generation: Int) async -> Bool {
+        if isNewSong {
+            await PlaybackStateService.shared.stopTracking()
+            guard generation == playGeneration else { return false }
+        }
+        desiredPlaying = !pausedWhileLoading && (SettingsStore.shared.persistentPlayPause ? playState.value != .paused : true)
+        assertAudioSession()
+        if let videoId {
+            await PlaybackStateService.shared.startTracking(videoId: videoId)
+            guard generation == playGeneration else { return false }
+        }
+        return true
+    }
+
+    /// Replaces mpv's file. A cancelled crossfade can leave the deck faded or sped up, so both reset.
+    @MainActor
+    private func loadFile(_ url: URL, speed: String) {
+        let loadArguments = ["loadfile", url.absoluteString, "replace"]
         let pauseValue = desiredPlaying ? "no" : "yes"
         let load = withMpv { mpv -> (result: Int32, entry: Int64) in
             mpv_set_property_string(mpv, "pause", pauseValue)
-            // A cancelled crossfade can leave the deck faded or sped up.
             mpv_set_property_string(mpv, "volume", "100")
-            mpv_set_property_string(mpv, "speed", speedValue)
+            mpv_set_property_string(mpv, "speed", speed)
             let result = loadArguments.withUnsafeCArg { mpv_command(mpv, $0) }
             // Stays 0, which is before every file, if mpv can't say.
             var entry: Int64 = 0
@@ -210,11 +223,6 @@ extension PlayerController {
         if load?.result != 0 {
             Log.player.error("mpv_command loadfile failed result=\(load?.result ?? -1)")
         }
-        if desiredPlaying { playState.send(.playing) }
-        NowPlaying.shared.isPlaying = desiredPlaying
-        NowPlaying.shared.currentTime = 0
-        NowPlaying.shared.duration = max(0, duration ?? 0)
-        setNowPlayingMetadata()
     }
 
     func seek(to time: TimeInterval) {
