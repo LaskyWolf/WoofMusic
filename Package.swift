@@ -39,6 +39,8 @@ let package = Package(
                 "Trop/Search/SearchParser.swift",
                 "Trop/Services/DownloadFiles.swift",
                 "Trop/Services/PlaylistReorder.swift",
+                "Trop/Services/RadioOptions.swift",
+                "Trop/Services/RadioParser.swift",
                 "Trop/Settings/AppVersion.swift",
                 "Trop/Utilities/Log.swift",
                 "Trop/Utilities/MusicLink.swift",

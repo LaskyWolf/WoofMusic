@@ -135,3 +135,21 @@ struct SimilarSongsView: View {
         songs = radio.songs.filter { $0.videoId != song.videoId }
     }
 }
+
+extension RadioOptions {
+    static var saved: RadioOptions {
+        let settings = SettingsStore.shared
+        return RadioOptions(
+            style: settings.lastRadioStyle,
+            limit: settings.lastRadioLimit,
+            allowExplicit: settings.lastRadioAllowExplicit
+        )
+    }
+
+    func save() {
+        let settings = SettingsStore.shared
+        settings.lastRadioStyle = style
+        settings.lastRadioLimit = limit
+        settings.lastRadioAllowExplicit = allowExplicit
+    }
+}
