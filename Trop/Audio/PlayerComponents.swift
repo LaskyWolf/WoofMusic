@@ -234,34 +234,18 @@ struct SecondaryActionsRow: View {
     var body: some View {
         HStack(spacing: 0) {
             if let showLyrics {
-                Button {
-                    showLyrics.wrappedValue.toggle()
-                } label: {
-                    Image(systemName: "quote.bubble")
-                        .font(.title3)
-                        .foregroundStyle(showLyrics.wrappedValue ? .white : .white.opacity(0.7))
-                        .glyphMotion(showLyrics.wrappedValue ? .bubblePop : nil, trigger: showLyrics.wrappedValue)
-                        .frame(width: 44, height: 44)
-                        .background(showLyrics.wrappedValue ? Circle().fill(.white.opacity(0.15)) : Circle().fill(.clear))
-                }
-                .buttonStyle(IconPressStyle(disc: .white))
-                .accessibilityLabel(showLyrics.wrappedValue ? "Close lyrics" : "Open lyrics")
+                PanelToggle(
+                    isOn: showLyrics, symbol: "quote.bubble", glyph: .bubblePop,
+                    label: showLyrics.wrappedValue ? "Close lyrics" : "Open lyrics"
+                )
                 .frame(maxWidth: .infinity)
             }
 
             if let showComments {
-                Button {
-                    showComments.wrappedValue.toggle()
-                } label: {
-                    Image(systemName: showComments.wrappedValue ? "text.bubble.fill" : "text.bubble")
-                        .font(.title3)
-                        .foregroundStyle(showComments.wrappedValue ? .white : .white.opacity(0.7))
-                        .glyphMotion(showComments.wrappedValue ? .bubblePop : nil, trigger: showComments.wrappedValue)
-                        .frame(width: 44, height: 44)
-                        .background(showComments.wrappedValue ? Circle().fill(.white.opacity(0.15)) : Circle().fill(.clear))
-                }
-                .buttonStyle(IconPressStyle(disc: .white))
-                .accessibilityLabel(showComments.wrappedValue ? "Close comments" : "Open comments")
+                PanelToggle(
+                    isOn: showComments, symbol: showComments.wrappedValue ? "text.bubble.fill" : "text.bubble", glyph: .bubblePop,
+                    label: showComments.wrappedValue ? "Close comments" : "Open comments"
+                )
                 .frame(maxWidth: .infinity)
             }
 
@@ -270,18 +254,7 @@ struct SecondaryActionsRow: View {
 
             // Queue + Repeat stacked like Apple Music: repeat sits at the queue's top-right.
             ZStack(alignment: .topTrailing) {
-                Button {
-                    showQueue.toggle()
-                } label: {
-                    Image(systemName: "list.bullet")
-                        .font(.title3)
-                        .foregroundStyle(showQueue ? .white : .white.opacity(0.7))
-                        .glyphMotion(showQueue ? .stackIn : nil, trigger: showQueue)
-                        .frame(width: 44, height: 44)
-                        .background(showQueue ? Circle().fill(.white.opacity(0.15)) : Circle().fill(.clear))
-                }
-                .buttonStyle(IconPressStyle(disc: .white))
-                .accessibilityLabel("Queue")
+                PanelToggle(isOn: $showQueue, symbol: "list.bullet", glyph: .stackIn, label: "Queue")
 
                 Button {
                     isRepeatOn.toggle()
@@ -303,6 +276,29 @@ struct SecondaryActionsRow: View {
             .frame(maxWidth: .infinity)
         }
         .padding(.vertical, 16)
+    }
+}
+
+/// A player panel button: white and on a disc while its panel is open.
+private struct PanelToggle: View {
+    @Binding var isOn: Bool
+    let symbol: String
+    let glyph: GlyphScript
+    let label: String
+
+    var body: some View {
+        Button {
+            isOn.toggle()
+        } label: {
+            Image(systemName: symbol)
+                .font(.title3)
+                .foregroundStyle(isOn ? .white : .white.opacity(0.7))
+                .glyphMotion(isOn ? glyph : nil, trigger: isOn)
+                .frame(width: 44, height: 44)
+                .background(isOn ? Circle().fill(.white.opacity(0.15)) : Circle().fill(.clear))
+        }
+        .buttonStyle(IconPressStyle(disc: .white))
+        .accessibilityLabel(label)
     }
 }
 

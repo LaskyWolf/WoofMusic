@@ -26,41 +26,13 @@ struct HomeScreenView: View {
     var body: some View {
         NavigationStack(path: $router.homePath) {
             VStack(spacing: 0) {
-                Group {
-                    if isOffline {
-                        OfflineHome()
-                            .transition(.opacity)
-                    } else if viewModel.isLoading {
-                        ShimmerLoadingView()
-                            .frame(maxHeight: .infinity, alignment: .top)
-                            .transition(.opacity)
-                    } else if let error = viewModel.error, viewModel.homeSections.isEmpty {
-                        errorView(error)
-                    } else {
-                        homescreenContent
-                            .transition(.opacity)
-                    }
-                }
-                .animation(.smooth(duration: 0.35), value: viewModel.isLoading)
-                .animation(.smooth(duration: 0.35), value: isOffline)
+                page
+                    .animation(.smooth(duration: 0.35), value: viewModel.isLoading)
+                    .animation(.smooth(duration: 0.35), value: isOffline)
             }
             .frame(maxHeight: .infinity, alignment: .top)
             .tabHeader {
-                TabHeaderView(title: "Home", path: $router.homePath, isOffline: isOffline) {
-                    if isOffline {
-                        // The chips filter the online feed.
-                        EmptyView()
-                    } else if viewModel.isLoading {
-                        // The chips come with the page: placeholders keep their place.
-                        ShimmerChips()
-                    } else if let chips = viewModel.homePage?.chips, !chips.isEmpty {
-                        ChipsRowView(
-                            chips: chips,
-                            selectedChip: viewModel.selectedChip,
-                            onChipTap: { viewModel.toggleChip($0) }
-                        )
-                    }
-                }
+                TabHeaderView(title: "Home", path: $router.homePath, isOffline: isOffline) { chipsRow }
             }
             .toolbar(.hidden, for: .navigationBar)
             .detailRouteDestinations()
@@ -70,14 +42,7 @@ struct HomeScreenView: View {
                     pendingRoute = nil
                 }
             }
-            .onChange(of: account.isLoggedIn) { _, loggedIn in
-                if loggedIn {
-                    guard !viewModel.isLoggedIn else { return }
-                    viewModel.handleLogin(sapisid: account.loginModel.sapisid)
-                } else {
-                    viewModel.handleLogout()
-                }
-            }
+            .onChange(of: account.isLoggedIn) { _, loggedIn in accountChanged(loggedIn) }
             .onChange(of: isOffline) { _, isOffline in
                 // A feed that loaded before the connection dropped is still good.
                 guard !isOffline, viewModel.homePage == nil else { return }
@@ -86,18 +51,7 @@ struct HomeScreenView: View {
                     await viewModel.refresh()
                 }
             }
-            .task {
-                // .task re-runs on every return to Home; the session only needs restoring once.
-                if !viewModel.isLoggedIn {
-                    await viewModel.restoreSession()
-                }
-                viewModel.loadHomeData()
-                await reloadSpeedDial()
-                // Trigger library sync in background
-                Task {
-                    await SyncBridge.checkAndSyncIfStale()
-                }
-            }
+            .task { await appear() }
             .onReceive(NotificationCenter.default.publisher(for: .speedDialDidChange)) { _ in
                 Task { await reloadSpeedDial() }
             }
@@ -116,6 +70,60 @@ struct HomeScreenView: View {
             }
         }
         .coverZoomNamespace(coverZoom)
+    }
+
+    @ViewBuilder private var page: some View {
+        if isOffline {
+            OfflineHome()
+                .transition(.opacity)
+        } else if viewModel.isLoading {
+            ShimmerLoadingView()
+                .frame(maxHeight: .infinity, alignment: .top)
+                .transition(.opacity)
+        } else if let error = viewModel.error, viewModel.homeSections.isEmpty {
+            errorView(error)
+        } else {
+            homescreenContent
+                .transition(.opacity)
+        }
+    }
+
+    /// The chips filter the online feed, so offline there are none. They come with the
+    /// page: while it loads, placeholders keep their place.
+    @ViewBuilder private var chipsRow: some View {
+        if isOffline {
+            EmptyView()
+        } else if viewModel.isLoading {
+            ShimmerChips()
+        } else if let chips = viewModel.homePage?.chips, !chips.isEmpty {
+            ChipsRowView(
+                chips: chips,
+                selectedChip: viewModel.selectedChip,
+                onChipTap: { viewModel.toggleChip($0) }
+            )
+        }
+    }
+
+    private func accountChanged(_ loggedIn: Bool) {
+        if loggedIn {
+            guard !viewModel.isLoggedIn else { return }
+            viewModel.handleLogin(sapisid: account.loginModel.sapisid)
+        } else {
+            viewModel.handleLogout()
+        }
+    }
+
+    /// Runs on every return to Home; the session only needs restoring once.
+    private func appear() async {
+        if !viewModel.isLoggedIn {
+            await viewModel.restoreSession()
+        }
+        viewModel.loadHomeData()
+        await reloadSpeedDial()
+        // Library sync in the background.
+        Task {
+            await SyncBridge.checkAndSyncIfStale()
+        }
     }
 
     private var homescreenContent: some View {

@@ -65,13 +65,7 @@ struct LibraryView: View {
     var body: some View {
         NavigationStack(path: $router.libraryPath) {
             VStack(spacing: 0) {
-                Group {
-                    if isLoading {
-                        librarySkeleton
-                    } else {
-                        feedContent
-                    }
-                }
+                if isLoading { librarySkeleton } else { feedContent }
             }
             .frame(maxHeight: .infinity, alignment: .top)
             .tabHeader {
@@ -102,15 +96,12 @@ struct LibraryView: View {
                 await loadContent()
             }
             .destructiveConfirm(
-                playlistToDelete?.isEditable == false ? "Remove from Library" : "Delete Playlist",
-                isPresented: .init(
-                    get: { playlistToDelete != nil },
-                    set: { if !$0 { playlistToDelete = nil } }
-                ),
-                message: Text(playlistToDelete?.isEditable == false
+                removesFromLibrary ? "Remove from Library" : "Delete Playlist",
+                isPresented: isPresent($playlistToDelete),
+                message: Text(removesFromLibrary
                     ? "Remove \"\(playlistToDelete?.name ?? "")\" from your library?"
                     : "Are you sure you want to delete \"\(playlistToDelete?.name ?? "")\"?"),
-                confirmTitle: playlistToDelete?.isEditable == false ? "Remove" : "Delete"
+                confirmTitle: removesFromLibrary ? "Remove" : "Delete"
             ) {
                 if let p = playlistToDelete {
                     Task { await deletePlaylist(p) }
@@ -118,10 +109,7 @@ struct LibraryView: View {
             }
             .destructiveConfirm(
                 "Remove Downloads?",
-                isPresented: .init(
-                    get: { playlistToRemoveDownloads != nil },
-                    set: { if !$0 { playlistToRemoveDownloads = nil } }
-                ),
+                isPresented: isPresent($playlistToRemoveDownloads),
                 message: Text("Remove offline copies of \"\(playlistToRemoveDownloads?.name ?? "")\" from your device? The playlist stays in your library."),
                 confirmTitle: "Remove Downloads"
             ) {
@@ -131,6 +119,14 @@ struct LibraryView: View {
             }
         }
         .coverZoomNamespace(coverZoom)
+    }
+
+    /// A playlist the account can't edit is only removed from the library, not deleted.
+    private var removesFromLibrary: Bool { playlistToDelete?.isEditable == false }
+
+    /// True while `item` is set; turning it off clears it.
+    private func isPresent<T>(_ item: Binding<T?>) -> Binding<Bool> {
+        Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
     }
 
     // MARK: - Filter Bar
