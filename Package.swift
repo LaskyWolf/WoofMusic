@@ -9,16 +9,18 @@ let package = Package(
     targets: [
         .target(
             name: "TropLogic",
-            path: "Trop",
+            path: ".",
             sources: [
-                "Activity/ReleaseMatch.swift",
-                "Audio/MixFrame.swift",
-                "Audio/MixPlanner.swift",
-                "Audio/TrackAnalyzer.swift",
-                "Home/CrateDigRound.swift",
-                "Services/PlaylistReorder.swift",
-                "Utilities/SongTitle.swift",
-                "Utilities/VideoMatch.swift",
+                "Shared/BadgeKind.swift",
+                "Trop/Activity/ReleaseMatch.swift",
+                "Trop/Audio/MixFrame.swift",
+                "Trop/Audio/MixPlanner.swift",
+                "Trop/Audio/TrackAnalyzer.swift",
+                "Trop/Home/CrateDigRound.swift",
+                "Trop/Profile/BadgeTally.swift",
+                "Trop/Services/PlaylistReorder.swift",
+                "Trop/Utilities/SongTitle.swift",
+                "Trop/Utilities/VideoMatch.swift",
             ]
         ),
         .testTarget(name: "TropLogicTests", dependencies: ["TropLogic"], path: "TropTests"),
