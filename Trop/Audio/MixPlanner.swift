@@ -77,7 +77,21 @@ enum MixPlanner {
         if let outBPM = tail?.bpm, let inBPM = head?.bpm, abs(outBPM / inBPM - 1) <= maxTempoNudge {
             speed = outBPM / inBPM
         }
-        return Mix(fadeStart: fadeStart, fadeLength: fadeLength, inStart: max(0, inStart), speed: speed)
+        inStart = max(0, inStart)
+        // Both singing over each other: the incoming song is held down until the outgoing line ends.
+        var duckUntil: Double?
+        if let tail, let head,
+           let end = tail.lastVocalEnd(in: (fadeStart - tailStart)..<(fadeStart - tailStart + fadeLength)),
+           head.hasVocals(in: inStart..<(inStart + fadeLength * speed)) {
+            duckUntil = min(0.85, (end + tailStart - fadeStart) / fadeLength)
+        }
+        return Mix(fadeStart: fadeStart, fadeLength: fadeLength, inStart: inStart, speed: speed, duckUntil: duckUntil)
+    }
+
+    /// `inBPM`, halved or doubled when that is closer to `outBPM`: a beat tracker often hears a song
+    /// at half or double its tempo, and a 70 BPM song mixes into a 140 BPM one beat for every other beat.
+    static func matchingBPM(_ outBPM: Double, _ inBPM: Double) -> Double {
+        [inBPM, inBPM * 2, inBPM / 2].min { abs(outBPM / $0 - 1) < abs(outBPM / $1 - 1) } ?? inBPM
     }
 
     /// AutoMix: a beat-matched transition of 8 to 32 beats that starts on an
@@ -94,7 +108,8 @@ enum MixPlanner {
         tailStart: Double,
         head: TrackAnalyzer.Result?
     ) -> Mix? {
-        guard let tail, let head, let outBPM = tail.bpm, let inBPM = head.bpm else { return nil }
+        guard let tail, let head, let outBPM = tail.bpm, let headBPM = head.bpm else { return nil }
+        let inBPM = matchingBPM(outBPM, headBPM)
         let speed = outBPM / inBPM
         guard abs(speed - 1) <= maxTempoMatch else { return nil }
 
@@ -179,6 +194,15 @@ enum MixPlanner {
         case wash
         /// The outgoing song repeats a bar near its end instead of playing on.
         case loop
+        /// The three bands change hands one after another, as on a DJ mixer: the incoming highs first,
+        /// then its mids, the bass last on the halfway bar while the outgoing song closes down to its bass.
+        case swap
+        /// The outgoing song builds up (its low end thins, a reverb swells), then drops out and the
+        /// incoming song lands at full on the halfway bar.
+        case riser
+        /// The outgoing song slows to a stop like a switched-off turntable, and the incoming song
+        /// starts on the halfway bar.
+        case tapeStop = "tape stop"
     }
 
     /// Echo repeats, and how far off the outgoing beat the echo built for
@@ -237,29 +261,46 @@ enum MixPlanner {
     /// (newest first) while others fit.
     static func style(for mix: Mix, echoPeriod: Double?, room: Double, cues: Cues, variety: Int, recent: [Style] = []) -> Style {
         guard let period = mix.beatPeriod else { return .blend }
-        let canWash = room >= washTail
-        if abs(mix.speed - 1) > washTempoChange, canWash { return .wash }
-        var fits: [Style] = [.sweep]
+        let pick = abs(variety)
+        // A big tempo change is heard on overlapping songs: these hide it.
+        if abs(mix.speed - 1) > washTempoChange {
+            return rotate(room >= washTail ? [.wash, .tapeStop] : [.tapeStop], skipping: recent, pick: pick)
+        }
+        let fits = fittingStyles(for: mix, echoPeriod: echoPeriod, period: period, room: room)
+        let styles = preferredStyles(for: mix, cues: cues).filter(fits.contains)
+        // Every other mix follows the music, unless it asks only for styles just heard;
+        // the rest rotate through every style that fits, so none goes unheard.
+        let followsMusic = pick.isMultiple(of: 2) && styles.contains { !recent.contains($0) }
+        return rotate(followsMusic ? styles : fits, skipping: recent, pick: pick / 2)
+    }
+
+    /// Every style the mix leaves room for: a loop needs 4 bars, an echo a beat close to the one it
+    /// was built for and room for its tail, a wash or riser room for the reverb.
+    private static func fittingStyles(for mix: Mix, echoPeriod: Double?, period: Double, room: Double) -> [Style] {
+        var fits: [Style] = [.sweep, .swap, .tapeStop]
         if loopBar(for: mix) != nil { fits.append(.loop) }
         if let echoPeriod, abs(echoPeriod / period - 1) <= maxEchoDrift, room >= echoTail(period: period) {
             fits.append(.echo)
         }
-        if canWash { fits.append(.wash) }
+        if room >= washTail { fits += [.wash, .riser] }
+        return fits
+    }
 
-        var preferred: [Style] = []
-        if mix.keysCompatible == false {
-            preferred = [.wash, .echo]
-        } else if cues.outFalling {
-            preferred = [.echo, .wash]
-        } else if cues.outHigh, cues.inRising {
-            preferred = [.sweep]
-        } else if cues.longOutro {
-            preferred = [.loop]
-        }
-        let styles = preferred.filter(fits.contains)
-        // The music picks, unless it asks only for styles just heard.
-        let choice = styles.contains { !recent.contains($0) } ? styles : fits
-        return rotate(choice, skipping: recent, pick: abs(variety))
+    /// The styles the music asks for: clashing keys the tails that hide them, a falling outgoing song
+    /// an echo or a wash, a loud one meeting a rising one a sweep or a riser, a long outro a loop.
+    private static func preferredStyles(for mix: Mix, cues: Cues) -> [Style] {
+        if mix.keysCompatible == false { return [.wash, .echo, .tapeStop] }
+        if cues.outFalling { return [.echo, .wash] }
+        if cues.outHigh, cues.inRising { return [.sweep, .riser] }
+        if cues.longOutro { return [.loop] }
+        return []
+    }
+
+    /// The style of an AutoMix that couldn't match the beats: one that hides two tempos or rides over
+    /// them. `echo` when the outgoing song's echo was built for its beat. Skips `recent` as `style`.
+    static func timedStyle(echo: Bool, variety: Int, recent: [Style] = []) -> Style {
+        let fits: [Style] = [.sweep, .swap, .tapeStop, .wash, .riser] + (echo ? [.echo] : [])
+        return rotate(fits, skipping: recent, pick: abs(variety))
     }
 
     /// `options[pick]`, rotating, among the options not in `recent` (newest

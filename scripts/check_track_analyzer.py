@@ -95,31 +95,52 @@ precondition(plain == MixPlanner.Mix(fadeStart: 192, fadeLength: 8, inStart: 0, 
 // AutoMix styles: the 32-beat mix above, 3% tempo change.
 let flat = MixPlanner.Cues()
 precondition(MixPlanner.style(for: plain, echoPeriod: nil, room: 10, cues: flat, variety: 0) == .blend, "Style for a timed fade")
-let styles = Set((0..<12).map { MixPlanner.style(for: mix, echoPeriod: period, room: 10, cues: flat, variety: $0) })
-precondition(styles == [.sweep, .loop, .echo, .wash], "Styles rotated: \(styles)")
-let noEcho = Set((0..<12).map { MixPlanner.style(for: mix, echoPeriod: period * 1.05, room: 10, cues: flat, variety: $0) })
+let styles = Set((0..<40).map { MixPlanner.style(for: mix, echoPeriod: period, room: 10, cues: flat, variety: $0) })
+precondition(styles == [.sweep, .swap, .tapeStop, .loop, .echo, .wash, .riser], "Styles rotated: \(styles)")
+let noEcho = Set((0..<40).map { MixPlanner.style(for: mix, echoPeriod: period * 1.05, room: 10, cues: flat, variety: $0) })
 precondition(!noEcho.contains(.echo), "Echo built for another tempo")
-let noRoom = Set((0..<12).map { MixPlanner.style(for: mix, echoPeriod: period, room: 0.5, cues: flat, variety: $0) })
-precondition(noRoom == [.sweep, .loop], "Tails without room after the mix: \(noRoom)")
+let noRoom = Set((0..<40).map { MixPlanner.style(for: mix, echoPeriod: period, room: 0.5, cues: flat, variety: $0) })
+precondition(noRoom == [.sweep, .swap, .tapeStop, .loop], "Tails without room after the mix: \(noRoom)")
 var stretched = mix
 stretched.speed = 1.06
 precondition(MixPlanner.style(for: stretched, echoPeriod: nil, room: 10, cues: flat, variety: 0) == .wash, "Big tempo change without a wash")
-// Style from the music: a falling outgoing song, a loud one meeting a rising one, a long outro, clashing keys.
+// Style from the music (even mixes): a falling outgoing song, a loud one meeting a rising one, a long outro, clashing keys.
 var falling = flat
 falling.outFalling = true
 precondition(MixPlanner.style(for: mix, echoPeriod: period, room: 10, cues: falling, variety: 0) == .echo, "Falling energy: echo first")
-precondition(MixPlanner.style(for: mix, echoPeriod: period, room: 10, cues: falling, variety: 1) == .wash, "Falling energy: wash second")
+precondition(MixPlanner.style(for: mix, echoPeriod: period, room: 10, cues: falling, variety: 2) == .wash, "Falling energy: wash second")
 precondition(MixPlanner.style(for: mix, echoPeriod: nil, room: 0.5, cues: falling, variety: 0) == .sweep, "Falling energy without tails")
 var peak = flat
 peak.outHigh = true
 peak.inRising = true
-precondition(MixPlanner.style(for: mix, echoPeriod: period, room: 10, cues: peak, variety: 3) == .sweep, "High into rising: sweep")
+precondition(MixPlanner.style(for: mix, echoPeriod: period, room: 10, cues: peak, variety: 0) == .sweep, "High into rising: sweep")
 var outro = flat
 outro.longOutro = true
-precondition(MixPlanner.style(for: mix, echoPeriod: period, room: 10, cues: outro, variety: 3) == .loop, "Long outro: loop")
+precondition(MixPlanner.style(for: mix, echoPeriod: period, room: 10, cues: outro, variety: 0) == .loop, "Long outro: loop")
 var clash = mix
 clash.keysCompatible = false
 precondition(MixPlanner.style(for: clash, echoPeriod: period, room: 10, cues: peak, variety: 0) == .wash, "Key clash: wash hides it")
+// Half or double tempo still matches.
+precondition(MixPlanner.matchingBPM(140, 70) == 140, "Half tempo")
+precondition(MixPlanner.matchingBPM(70, 138) == 69, "Double tempo")
+precondition(MixPlanner.matchingBPM(128, 124) == 124, "Same tempo")
+// Timed AutoMix (no common beat) rotates through every effect; echo only when it fits.
+let timed = Set((0..<12).map { MixPlanner.timedStyle(echo: true, variety: $0) })
+precondition(timed == [.sweep, .swap, .tapeStop, .wash, .riser, .echo], "Timed styles: \(timed)")
+precondition(!(0..<12).contains { MixPlanner.timedStyle(echo: false, variety: $0) == .echo }, "Timed echo without its beat")
+// A style sits out the next 3 AutoMixes, beat-matched and timed.
+var beatMatchedRun: [MixPlanner.Style] = []
+var timedRun: [MixPlanner.Style] = []
+for variety in 1...30 {
+    beatMatchedRun.append(MixPlanner.style(for: mix, echoPeriod: period, room: 10, cues: outro, variety: variety,
+                                           recent: Array(beatMatchedRun.suffix(3).reversed())))
+    timedRun.append(MixPlanner.timedStyle(echo: true, variety: variety, recent: Array(timedRun.suffix(3).reversed())))
+}
+for run in [beatMatchedRun, timedRun] {
+    for index in 0..<(run.count - 3) {
+        precondition(!run[(index + 1)...(index + 3)].contains(run[index]), "Style back within 3 mixes: \(run)")
+    }
+}
 var short = mix
 short.beats = 8
 short.fadeLength = 8 * period

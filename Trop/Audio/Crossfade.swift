@@ -111,6 +111,19 @@ final class Crossfade {
     /// the outgoing high-pass rises over the second.
     private static let lowPassSweep: (from: Double, to: Double) = (300, 16_000)
     private static let highPassSweep: (from: Double, to: Double) = (20, 1_500)
+    /// EQ swap: where the incoming high-pass starts (only the highs heard) and
+    /// where the outgoing low-pass ends (only the bass left), at full strength.
+    private static let swapHighs = 3_000.0
+    private static let swapBass = 250.0
+    /// How far the riser's high-pass climbs, at full strength.
+    private static let riserHighPass = 2_000.0
+    /// Tape stop: beats it takes to stop, and the speed it fades out at.
+    private static let tapeStopBeats = 4.0
+    private static let tapeStopSpeed = 0.15
+    /// Steps a timed AutoMix's effects run over: its fade split into this many "beats".
+    private static let timedBeats = 16
+    /// The outgoing deck's speed before a tape stop slowed it, put back when the mix ends.
+    private var tapeBaseSpeed: Double?
 
     private var player: PlayerController { .shared }
 
@@ -172,6 +185,9 @@ final class Crossfade {
                 guard !Task.isCancelled, let self else { return }
                 if let beats = plan.mix.beats, let period = plan.mix.beatPeriod {
                     await self.runBeatMix(plan, beats: beats, period: period)
+                } else if plan.style != .blend {
+                    // AutoMix without a common beat: its style runs by the clock.
+                    await self.runBeatMix(plan, beats: Self.timedBeats, period: plan.mix.fadeLength / Double(Self.timedBeats))
                 } else {
                     await self.runFade(plan)
                 }
@@ -206,6 +222,7 @@ final class Crossfade {
         }
         if phase == .fading, let active {
             player.deck(active, set: "volume", "100")
+            if let tapeBaseSpeed, active == outgoing { player.deck(active, set: "speed", PlayerController.fmt(tapeBaseSpeed)) }
             clearEffects(active)
         }
         player.isCrossfading = false
@@ -324,14 +341,19 @@ final class Crossfade {
         }
         if let fallback { Log.player.warning("AutoMix fell back to a crossfade: \(fallback)") }
         var style = MixPlanner.Style.blend
-        if mix.isBeatMatched, player.hasEffectFilters {
+        if player.hasEffectFilters, mix.isBeatMatched || wantsAutoMix {
             mixCount += 1
-            let room = duration - mix.fadeStart - mix.fadeLength
-            var cues = MixPlanner.Cues()
-            if let outInfo, let inInfo { cues = MixPlanner.cues(for: mix, tail: outInfo, tailStart: tailStart, head: inInfo) }
-            style = MixPlanner.style(
-                for: mix, echoPeriod: player.currentEchoDelay, room: room, cues: cues, variety: mixCount, recent: recentStyles
-            )
+            if mix.isBeatMatched {
+                let room = duration - mix.fadeStart - mix.fadeLength
+                var cues = MixPlanner.Cues()
+                if let outInfo, let inInfo { cues = MixPlanner.cues(for: mix, tail: outInfo, tailStart: tailStart, head: inInfo) }
+                style = MixPlanner.style(
+                    for: mix, echoPeriod: player.currentEchoDelay, room: room, cues: cues, variety: mixCount, recent: recentStyles
+                )
+            } else {
+                // No common beat: still an AutoMix effect, timed by the clock.
+                style = MixPlanner.timedStyle(echo: player.currentEchoDelay != nil, variety: mixCount, recent: recentStyles)
+            }
             if style != .blend {
                 recentStyles.insert(style, at: 0)
                 recentStyles = Array(recentStyles.prefix(Self.styleRest))
@@ -342,7 +364,9 @@ final class Crossfade {
         let compatible = mix.keysCompatible ?? outInfo?.key.flatMap { out in inInfo?.key.map { out.isCompatible(with: $0) } }
         let keyMatch = compatible.map { $0 ? "compatible" : "clash" } ?? "unknown"
         func short(_ value: Double, _ digits: Int = 1) -> String { String(format: "%.\(digits)f", value) }
-        let summary = "\(mix.isBeatMatched ? "AutoMix \(mix.beats ?? 0) beats, style \(style.rawValue)," : "crossfade") " +
+        let kind = mix.isBeatMatched ? "AutoMix \(mix.beats ?? 0) beats, style \(style.rawValue),"
+            : style != .blend ? "AutoMix timed, style \(style.rawValue)," : "crossfade"
+        let summary = "\(kind) " +
             "at \(short(mix.fadeStart))s for \(short(mix.fadeLength))s, next from \(short(mix.inStart))s, " +
             "speed \(short(mix.speed, 3)), bpm \(short(outInfo?.bpm ?? 0, 0)) → \(short(inInfo?.bpm ?? 0, 0)), " +
             "key \(keys) (\(keyMatch)), duck until \(mix.duckUntil.map { short($0, 2) } ?? "none"), " +
@@ -362,7 +386,7 @@ final class Crossfade {
         guard let head else { return "the next song could not be analysed" }
         guard let outBPM = tail.bpm else { return "no steady beat in the outgoing song" }
         guard let inBPM = head.bpm else { return "no steady beat in the next song" }
-        let gap = abs(outBPM / inBPM - 1)
+        let gap = abs(outBPM / MixPlanner.matchingBPM(outBPM, inBPM) - 1)
         if gap > MixPlanner.maxTempoMatch { return "tempo gap of \(Int((gap * 100).rounded()))%" }
         return "no room for a mix before the song goes quiet"
     }
@@ -414,14 +438,10 @@ final class Crossfade {
     private func runBeatMix(_ plan: Plan, beats: Int, period: Double) async {
         let mix = plan.mix
         guard begin(), let incoming, let outgoing else { return }
-        // The incoming deck is still at volume 0, so the low-pass is in
-        // place before anything is heard.
-        if plan.style == .sweep {
-            effect(incoming, PlayerController.lowPassLabel, "lowpass", "f", lowPassStart)
-            effect(incoming, PlayerController.lowPassLabel, "lowpass", "m", 1)
-            // Off (m=0) while it moves from its 1 kHz rest to the sweep start.
-            effect(outgoing, PlayerController.highPassLabel, "highpass", "f", Self.highPassSweep.from)
-        }
+        startEffects(plan.style, incoming: incoming, outgoing: outgoing)
+        // Counted in the outgoing song's beats, with the incoming beat locked to them. Off for a timed
+        // mix (no common beat) and a tape stop (the outgoing song slows, so its position stops counting).
+        let locked = mix.isBeatMatched && plan.style != .tapeStop
         let loop = plan.style == .loop ? MixPlanner.loopBar(for: mix) : nil
         if let loop {
             player.deck(outgoing, set: "ab-loop-a", PlayerController.fmt(loop.bar.lowerBound))
@@ -441,7 +461,7 @@ final class Crossfade {
         while !Task.isCancelled {
             // mpv dropped the effect filters mid-song: without them the dry
             // cut and sweeps go nowhere, so the mix carries on by volume alone.
-            if style != .blend, style != .loop, !player.hasEffectFilters {
+            if ![.blend, .loop, .tapeStop].contains(style), !player.hasEffectFilters {
                 Log.player.warning("AutoMix style \(style.rawValue) lost its filters mid-mix; finishing as a blend")
                 style = .blend
             }
@@ -454,7 +474,7 @@ final class Crossfade {
                 }
                 lastOutgoing = position
             }
-            let outPosition = positions.map { $0.outgoing + loopOffset }
+            let outPosition = locked ? positions.map { $0.outgoing + loopOffset } : nil
             // Once the outgoing song has ended, its position stops; count by the clock.
             let elapsedBeats = outPosition.map { ($0 - mix.fadeStart) / period } ?? wallBeats
             let t = min(1, max(0, elapsedBeats / Double(beats)))
@@ -469,7 +489,7 @@ final class Crossfade {
 
             // Beat lock: where the incoming song should be if its beats sit
             // on the outgoing beats, and a small speed change to get there.
-            if let positions, let outPosition, Date().timeIntervalSince(lastLockUpdate) >= 0.25 {
+            if locked, let positions, let outPosition, Date().timeIntervalSince(lastLockUpdate) >= 0.25 {
                 lastLockUpdate = Date()
                 let expected = mix.inStart + (outPosition - mix.fadeStart) * mix.speed
                 let error = (positions.incoming - expected) / mix.speed
@@ -540,9 +560,90 @@ final class Crossfade {
                 effect(outgoing, PlayerController.highPassLabel, "highpass", "f", cutoff)
                 effect(outgoing, PlayerController.highPassLabel, "highpass", "m", 1)
             }
+        case .swap:
+            setVolumes(outgoing: outGain, incoming: inGain)
+            applySwap(t: t, strength: strength)
+        case .riser:
+            applyRiser(t: t, beats: beats, strength: strength)
+        case .tapeStop:
+            applyTapeStop(t: t, beats: beats)
         case .blend, .loop:
             setVolumes(outgoing: outGain, incoming: inGain)
         }
+    }
+
+    /// Filter values set before the incoming deck is heard: it's still at volume 0.
+    private func startEffects(_ style: MixPlanner.Style, incoming: MpvDeck, outgoing: MpvDeck) {
+        switch style {
+        case .sweep:
+            effect(incoming, PlayerController.lowPassLabel, "lowpass", "f", lowPassStart)
+            effect(incoming, PlayerController.lowPassLabel, "lowpass", "m", 1)
+            // Off (m=0) while it moves from its 1 kHz rest to the sweep start.
+            effect(outgoing, PlayerController.highPassLabel, "highpass", "f", Self.highPassSweep.from)
+        case .swap:
+            // Only the incoming highs at first; the outgoing low-pass waits open.
+            effect(incoming, PlayerController.highPassLabel, "highpass", "f", swapHighs)
+            effect(incoming, PlayerController.highPassLabel, "highpass", "m", 1)
+            effect(outgoing, PlayerController.lowPassLabel, "lowpass", "f", Self.lowPassSweep.to)
+        case .riser:
+            // Off (m=0) while it moves from its 1 kHz rest to the bottom.
+            effect(outgoing, PlayerController.highPassLabel, "highpass", "f", Self.highPassSweep.from)
+        case .tapeStop:
+            // The outgoing song slows from its own speed, pitch and all.
+            tapeBaseSpeed = player.speed(of: outgoing)
+            player.deck(outgoing, set: "audio-pitch-correction", "no")
+        case .blend, .echo, .wash, .loop:
+            break
+        }
+    }
+
+    /// Where the incoming high-pass starts for a swap.
+    private var swapHighs: Double {
+        MixPlanner.sweep(from: Self.highPassSweep.from, to: Self.swapHighs, progress: effectStrength)
+    }
+
+    /// Swap: highs, then mids. The incoming high-pass opens downward over the first half.
+    /// The bass swaps on the halfway bar; then the outgoing low-pass closes down to its bass.
+    private func applySwap(t: Double, strength: Double) {
+        guard let incoming, let outgoing else { return }
+        if t < 0.5 {
+            effect(incoming, PlayerController.highPassLabel, "highpass", "f",
+                   MixPlanner.sweep(from: swapHighs, to: Self.highPassSweep.from, progress: t * 2))
+            effect(incoming, PlayerController.highPassLabel, "highpass", "m", 1)
+        } else {
+            let bass = MixPlanner.sweep(from: Self.lowPassSweep.to, to: Self.swapBass, progress: strength)
+            effect(incoming, PlayerController.highPassLabel, "highpass", "m", 1 - (t - 0.5) * 2)
+            effect(outgoing, PlayerController.lowPassLabel, "lowpass", "f",
+                   MixPlanner.sweep(from: Self.lowPassSweep.to, to: bass, progress: (t - 0.5) * 2))
+            effect(outgoing, PlayerController.lowPassLabel, "lowpass", "m", min(1, (t - 0.5) * 8))
+        }
+    }
+
+    /// Riser: the build. The outgoing low end thins and a reverb swells. On the halfway bar its dry
+    /// sound drops out over a beat, the reverb rings on, and the incoming song lands at full.
+    private func applyRiser(t: Double, beats: Int, strength: Double) {
+        guard let outgoing else { return }
+        let build = min(1, t * 2)
+        let dropped = min(1, max(0, (t - 0.5) * Double(beats)))
+        let top = MixPlanner.sweep(from: Self.highPassSweep.from, to: Self.riserHighPass, progress: strength)
+        setVolumes(outgoing: 1, incoming: dropped * duck(t))
+        effect(outgoing, PlayerController.highPassLabel, "highpass", "f",
+               MixPlanner.sweep(from: Self.highPassSweep.from, to: top, progress: build))
+        effect(outgoing, PlayerController.highPassLabel, "highpass", "m", min(1, t * 8))
+        effect(outgoing, PlayerController.effectsLabel, "volume@dry", "volume", 1 - dropped)
+        effect(outgoing, PlayerController.effectsLabel, "volume@verbsend", "volume", build * build * 0.8 * strength * (1 - dropped))
+    }
+
+    /// Tape stop: the last beats before halfway slow the outgoing song down to a stop, its pitch
+    /// falling with it; the incoming song starts on the halfway bar, faded in over a beat.
+    private func applyTapeStop(t: Double, beats: Int) {
+        guard let outgoing else { return }
+        let stop = min(0.5, Self.tapeStopBeats / Double(beats))
+        let slowed = min(1, max(0, (t - (0.5 - stop)) / stop))
+        let dropped = min(1, max(0, (t - 0.5) * Double(beats)))
+        setVolumes(outgoing: (1 - slowed).squareRoot(), incoming: dropped * duck(t))
+        let speed = (tapeBaseSpeed ?? 1) * (1 - (1 - Self.tapeStopSpeed) * slowed)
+        effect(outgoing, "speed", "speed", "speed", speed, property: true)
     }
 
     /// Transition Effects setting (0...1), read live so it can be tuned by
@@ -575,8 +676,8 @@ final class Crossfade {
     private func tailSeconds(_ style: MixPlanner.Style, period: Double) -> Double? {
         switch style {
         case .echo: MixPlanner.echoTail(period: period)
-        case .wash: MixPlanner.washTail
-        case .blend, .sweep, .loop: nil
+        case .wash, .riser: MixPlanner.washTail
+        case .blend, .sweep, .loop, .swap, .tapeStop: nil
         }
     }
 
@@ -606,7 +707,10 @@ final class Crossfade {
 
     private func complete(speed: Double? = nil) {
         if let plan {
-            outcome(plan.fallback.map { "fell back to crossfade: \($0)" } ?? (plan.mix.isBeatMatched ? "mixed" : "crossfaded"))
+            let fallback = plan.fallback.map {
+                plan.style != .blend ? "timed \(plan.style.rawValue) (beats not matched: \($0))" : "fell back to crossfade: \($0)"
+            }
+            outcome(fallback ?? (plan.mix.isBeatMatched || plan.style != .blend ? "mixed" : "crossfaded"))
         }
         if let outgoing {
             // Pause, never stop: a stopped mpv goes idle and switches off the
@@ -637,6 +741,7 @@ final class Crossfade {
         outgoingFinished = false
         fadeTask = nil
         sentEffects = [:]
+        tapeBaseSpeed = nil
     }
 
     private func setVolumes(outgoing outGain: Double, incoming inGain: Double) {
@@ -651,12 +756,17 @@ final class Crossfade {
     }
 
     /// Sets one effect parameter in place, skipping a value already sent this mix.
-    private func effect(_ deck: MpvDeck, _ label: String, _ target: String, _ name: String, _ value: Double) {
+    /// `property` sets the deck property `name` instead of a filter parameter.
+    private func effect(_ deck: MpvDeck, _ label: String, _ target: String, _ name: String, _ value: Double, property: Bool = false) {
         let text = PlayerController.fmt(value)
         let key = "\(deck.handle) \(label) \(target) \(name)"
         guard sentEffects[key] != text else { return }
         sentEffects[key] = text
-        afCommand(deck, label, target, name, text)
+        if property {
+            player.deck(deck, set: name, text)
+        } else {
+            afCommand(deck, label, target, name, text)
+        }
     }
 
     /// `target` names the filter inside the label's lavfi graph: with mpv's
@@ -675,6 +785,7 @@ final class Crossfade {
             afCommand(deck, PlayerController.effectsLabel, "volume@echosend", "volume", "0")
             afCommand(deck, PlayerController.effectsLabel, "volume@verbsend", "volume", "0")
         }
+        player.deck(deck, set: "audio-pitch-correction", "yes")
         player.deck(deck, set: "ab-loop-a", "no")
         player.deck(deck, set: "ab-loop-b", "no")
         player.deck(deck, set: "ab-loop-count", "inf")

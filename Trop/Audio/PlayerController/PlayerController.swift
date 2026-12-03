@@ -729,6 +729,15 @@ extension PlayerController {
         }
     }
 
+    /// A deck's playback speed, 1 when mpv can't say.
+    nonisolated func speed(of deck: MpvDeck) -> Double {
+        mpvAccessQueue.sync {
+            var value = Double(1)
+            _ = mpv_get_property(deck.handle, "speed", MPV_FORMAT_DOUBLE, &value)
+            return value
+        }
+    }
+
     nonisolated func deck(_ deck: MpvDeck, command args: [String]) {
         mpvAccessQueue.async { _ = args.withUnsafeCArg { mpv_command(deck.handle, $0) } }
     }
