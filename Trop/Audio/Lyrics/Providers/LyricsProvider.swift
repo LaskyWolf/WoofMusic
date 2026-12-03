@@ -7,6 +7,24 @@
 
 import Foundation
 
+struct LyricLine: Identifiable, Equatable, Sendable {
+    let id = UUID()
+    let text: String
+    let startTime: TimeInterval?
+    /// Word-level timing for karaoke; nil when the source has only line timing.
+    var words: [LyricWord]? = nil
+
+    static let placeholder = LyricLine(text: "♪", startTime: nil)
+}
+
+/// One timed piece of a line (a word or a syllable), in song seconds.
+struct LyricWord: Equatable, Sendable {
+    var text: String
+    let startTime: TimeInterval
+    /// Nil when the source gives no end (a last Enhanced LRC word without a closing tag).
+    var endTime: TimeInterval?
+}
+
 /// A normalized query used to look up lyrics across providers
 struct LyricsQuery: Sendable {
     let title: String
@@ -303,67 +321,4 @@ enum LyricsParsing {
     static func plainText(_ lines: [LyricLine]) -> String {
         lines.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n")
     }
-
-    #if DEBUG
-    static func selfCheck() {
-        func near(_ a: TimeInterval?, _ b: TimeInterval) -> Bool { abs((a ?? .nan) - b) < 0.0005 }
-
-        // Enhanced LRC: tags become words; the trailing tag ends the last word.
-        let enhanced = parseLrc("[00:12.00]<00:12.00>Never <00:12.50>gonna<00:13.25>")
-        assert(enhanced.count == 1 && enhanced[0].text == "Never gonna" && enhanced[0].startTime == 12)
-        assert(enhanced[0].words == [
-            LyricWord(text: "Never ", startTime: 12, endTime: 12.5),
-            LyricWord(text: "gonna", startTime: 12.5, endTime: 13.25)
-        ])
-        // Word timing survives storage (edit, search selection, refetch).
-        assert(parseStoredText(serializeLines(enhanced)).first?.words == enhanced[0].words)
-
-        // Plain LRC line: no words, so karaoke stays unavailable.
-        let plain = parseLrc("[01:02.50]Give you up")
-        assert(plain.count == 1 && plain[0].text == "Give you up" && plain[0].startTime == 62.5 && plain[0].words == nil)
-
-        // Netease klyric: durations add up from the line start; metadata lines are skipped.
-        let klyric = parseKlyric("[ar:Someone]\n[1000,700](0,500)Don't(0,1) (0,199)want")
-        assert(klyric.count == 1 && klyric[0].text == "Don't want" && klyric[0].startTime == 1)
-        assert(klyric[0].words?.map(\.text) == ["Don't ", "want"])
-        assert(near(klyric[0].words?[1].startTime, 1.501) && near(klyric[0].words?[1].endTime, 1.7))
-
-        // Musixmatch richsync: offsets from `ts`, the last word ends at `te`.
-        let rich = parseRichsync(#"[{"ts":5.0,"te":6.0,"l":[{"c":"Hi","o":0},{"c":" ","o":0.3},{"c":"there","o":0.4}]}]"#)
-        assert(rich.count == 1 && rich[0].text == "Hi there" && rich[0].words?.count == 2)
-        assert(near(rich[0].words?[0].endTime, 5.3))
-        assert(near(rich[0].words?[1].startTime, 5.4) && near(rich[0].words?[1].endTime, 6))
-        // Richsync of text without spaces: one piece per line is line timing, not karaoke.
-        let richJa = parseRichsync(#"[{"ts":1,"te":2,"l":[{"c":"あなたは","o":0}]},{"ts":3,"te":4,"l":[{"c":"形だけ","o":0},{"c":" ","o":0.3},{"c":"今日","o":0.4}]},{"ts":5,"te":6,"l":[{"c":"言うけど","o":0}]}]"#)
-        assert(richJa.map(\.text) == ["あなたは", "形だけ 今日", "言うけど"] && richJa[1].startTime == 3)
-        assert(richJa.allSatisfy { $0.words == nil })
-
-        // Netease yrc (music.163.com /api/song/lyric?yv=-1): word starts are song time.
-        let yrc = parseWordTimedLines(#"{"t":0,"c":[{"tx":"Lyrics"}]}"# + "\n[27360,1290](27360,240,0)I've (27600,90,0)been (27690,360,0)tryna",
-                                      offsetsFromLineStart: false)
-        assert(yrc.count == 1 && yrc[0].text == "I've been tryna" && near(yrc[0].startTime, 27.36))
-        assert(yrc[0].words?.map(\.text) == ["I've ", "been ", "tryna"])
-        assert(near(yrc[0].words?[1].startTime, 27.6) && near(yrc[0].words?[2].endTime, 28.05))
-
-        // Kugou KRC (lyrics.kugou.com/download?fmt=krc): decode, then offsets from the line start.
-        let krcFile = Data(base64Encoded: "a3JjMTjb6lmXhgaLev/l2Ib/pOalzVdC74agdmUDAaV7475Ydne2Ru7BIPdQB71h46ZihXJVqiVLXjiKHUMdoIOnYoUKdVP85zL4oEDp") ?? Data()
-        let krcText = decodeKrc(krcFile) ?? ""
-        assert(krcText.hasPrefix("[ti:Anti-Hero]\n[5499,1500]<0,307,0>I "))
-        let krc = parseWordTimedLines(krcText, offsetsFromLineStart: true)
-        assert(krc.count == 1 && krc[0].text == "I have this" && near(krc[0].startTime, 5.499))
-        assert(near(krc[0].words?[1].startTime, 5.806) && near(krc[0].words?[2].endTime, 6.999))
-        assert(decodeKrc(Data("not krc".utf8)) == nil)
-
-        // Credits before the lyrics go, with the title line; a sung line with a colon stays.
-        let credited = ["AIYOU - Eve", "词：Eve", "编曲：Eve/Numa", "Lyrics by: Someone", "あなたは", "Note: still sung"]
-            .map { LyricLine(text: $0, startTime: nil) }
-        assert(droppingCredits(credited).map(\.text) == ["あなたは", "Note: still sung"])
-        let note = [LyricLine(text: "纯音乐，请欣赏", startTime: 0)]
-        assert(droppingPlaceholder(note).isEmpty)
-        let sung = (1...4).map { LyricLine(text: $0 == 1 ? "纯音乐" : "line \($0)", startTime: nil) }
-        assert(droppingPlaceholder(sung).count == 4)
-        let titleOnly = ["Night - Day", "First line"].map { LyricLine(text: $0, startTime: nil) }
-        assert(droppingCredits(titleOnly).count == 2)
-    }
-    #endif
 }

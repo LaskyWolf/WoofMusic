@@ -18,10 +18,12 @@ let package = Package(
             sources: [
                 "Shared/BadgeKind.swift",
                 "Trop/Activity/ReleaseMatch.swift",
+                "Trop/Audio/Lyrics/Providers/LyricsProvider.swift",
                 "Trop/Audio/MixFrame.swift",
                 "Trop/Audio/MixPlanner.swift",
                 "Trop/Audio/PlayQueue.swift",
                 "Trop/Audio/TrackAnalyzer.swift",
+                "Trop/Auth/ProfileStorage.swift",
                 "Trop/Detail/AlbumPageParser.swift",
                 "Trop/Detail/ArtistPageParser.swift",
                 "Trop/Detail/DetailModels.swift",
@@ -36,8 +38,9 @@ let package = Package(
                 "Trop/Services/DownloadFiles.swift",
                 "Trop/Services/PlaylistReorder.swift",
                 "Trop/Utilities/Log.swift",
+                "Trop/Utilities/ShazamLink.swift",
                 "Trop/Utilities/SongTitle.swift",
-                "Trop/Utilities/VideoMatch.swift",
+                "Trop/Utilities/VideoMatch.swift"
             ]
         ),
         .testTarget(name: "TropLogicTests", dependencies: ["TropLogic"], path: "TropTests"),

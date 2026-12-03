@@ -26,4 +26,17 @@ final class PlaylistReorderTests: XCTestCase {
         assert(PlaylistReorder.landing(from: [1], to: 1) == nil)
         assert(PlaylistReorder.landing(from: [1], to: 2) == nil)
     }
+
+    func testMergePlan() {
+        func plan(_ base: Set<String>?, _ local: [String], _ remote: Set<String>) -> [[String]] {
+            let p = PlaylistReorder.mergePlan(base: base, local: local, remote: remote)
+            return [p.addToRemote, p.removeFromRemote]
+        }
+        XCTAssertEqual(plan(["a", "b"], ["a", "b", "c"], ["a", "b"]), [["c"], []], "A local add goes up")
+        XCTAssertEqual(plan(["a", "b"], ["a"], ["a", "b"]), [[], ["b"]], "A local removal goes up")
+        XCTAssertEqual(plan(["a"], ["a"], ["a", "x"]), [[], []], "An online add stays")
+        XCTAssertEqual(plan(["a", "b"], ["a", "b"], ["a"]), [[], []], "An online removal isn't undone")
+        XCTAssertEqual(plan(["a"], ["a", "c"], ["a", "c"]), [[], []], "A song both sides added isn't added twice")
+        XCTAssertEqual(plan(nil, ["a", "c"], ["a", "b"]), [["c"], []], "Without a base only adds go up")
+    }
 }

@@ -39,4 +39,19 @@ enum PlaylistReorder {
             ["action": "ACTION_MOVE_VIDEO_AFTER", "setVideoId": id, "movedSetVideoIdPredecessor": above]
         }
     }
+
+    /// What to send to YouTube Music. Adds keep the local order. A song both
+    /// sides added, or both removed, needs nothing; nor does anything changed
+    /// only online. Running it again after a partial run sends only what's left.
+    /// Without a base (sync turned off before this version) the songs online
+    /// stand in for it and only additions go up: a removal can't be told apart
+    /// from a song added online, so local removals are lost.
+    static func mergePlan(base: Set<String>?, local: [String], remote: Set<String>)
+        -> (addToRemote: [String], removeFromRemote: [String]) {
+        var known = remote.union(base ?? [])
+        let adds = local.filter { known.insert($0).inserted }
+        guard let base else { return (adds, []) }
+        let removes = base.subtracting(local).intersection(remote).sorted()
+        return (adds, removes)
+    }
 }

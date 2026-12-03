@@ -57,14 +57,4 @@ enum ShazamLink {
             .replacingOccurrences(of: "&gt;", with: ">")
             .replacingOccurrences(of: "&amp;", with: "&")
     }
-
-    static func selfCheck() {
-        let page = #"<meta property="og:description" content="Listen to Stand by Me by Ben E. King. See lyrics and music videos, find tour dates."/>"#
-        assert(track(inPage: page) == Track(title: "Stand by Me", artist: "Ben E. King"))
-        let titleOnly = #"<meta property="og:title" content="Rock &amp; Roll - AC/DC: Song Lyrics, Music Videos &amp; Concerts"/>"#
-        assert(track(inPage: titleOnly) == Track(title: "Rock & Roll", artist: "AC/DC"))
-        assert(track(inPage: "<html></html>") == nil)
-        assert(isShazam(host: "www.shazam.com", path: ["track", "52331483", "dtmf"]))
-        assert(!isShazam(host: "www.shazam.com", path: ["charts"]))
-    }
 }

@@ -154,9 +154,6 @@ final class SearchViewModel {
     init() {
         let raw = UserDefaults.standard.string(forKey: Self.sortKey)
         sort = SearchSort(rawValue: raw ?? "") ?? .relevant
-        #if DEBUG
-        Self.selfCheck()
-        #endif
         loadSearchHistory()
         if sort == .recent {
             preloadRecencyMap()
@@ -407,7 +404,7 @@ final class SearchViewModel {
             return false
         }) else { return }
         guard case .artist(let artist) = results[index].items.first else { return }
-        let isArtistSearch = Self.isSearch(submittedQuery, forArtist: artist.name)
+        let isArtistSearch = SearchParser.isSearch(submittedQuery, forArtist: artist.name)
         if isArtistSearch {
             heroArtist = artist
             heroDetail = results[index].subtitle
@@ -425,55 +422,6 @@ final class SearchViewModel {
         }
         setItems(cardSongs + (results.first { $0.title == "Songs" }?.items ?? []), of: "Songs")
         results.removeAll { $0.items.isEmpty }
-    }
-
-    /// True when the query is the artist's name or a part of it, ignoring case,
-    /// accents and punctuation: "weeknd" and "the weeknd", not "blinding lights".
-    private static func isSearch(_ query: String, forArtist name: String) -> Bool {
-        let query = comparable(query)
-        return !query.isEmpty && comparable(name).contains(query)
-    }
-
-    private static func comparable(_ text: String) -> String {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-            .filter { $0.isLetter || $0.isNumber }
-    }
-
-    private static func selfCheck() {
-        assert(isSearch("adele", forArtist: "Adele"))
-        assert(isSearch("weeknd", forArtist: "The Weeknd"))
-        assert(isSearch("ac dc", forArtist: "AC/DC"))
-        assert(isSearch("beyonce", forArtist: "Beyoncé"))
-        assert(!isSearch("blinding lights", forArtist: "The Weeknd"))
-        assert(!isSearch("blinding lights the weeknd", forArtist: "The Weeknd"))
-        assert(!isSearch("!!!", forArtist: "Adele"))
-        let answer = #"{"contents":[{"searchSuggestionsSectionRenderer":{"contents":["#
-            + #"{"searchSuggestionRenderer":{"navigationEndpoint":{"searchEndpoint":{"query":"cats"}}}},"#
-            + #"{"historySuggestionRenderer":{"navigationEndpoint":{"searchEndpoint":{"query":"cat videos"}}}},"#
-            + #"{"musicResponsiveListItemRenderer":{}}]}}]}"#
-        assert(SearchService.parseSuggestions(Data(answer.utf8)) == ["cats", "cat videos"])
-        assert(SearchService.parseSuggestions(Data("<html>".utf8)).isEmpty)
-        ShazamLink.selfCheck()
-        checkMovingVideos()
-    }
-
-    private static func checkMovingVideos() {
-        func song(_ id: String, _ title: String, isVideo: Bool) -> YTItem {
-            .song(SongItem(
-                videoId: id, title: title, artists: [YTArtist(name: "Mira")], duration: 200, isExplicit: false, isVideo: isVideo
-            ))
-        }
-        let track = song("song", "Night Drive", isVideo: false)
-        let video = song("video", "Night Drive (Official Video)", isVideo: true)
-        let live = song("live", "Night Drive (Live)", isVideo: true)
-        func moved(top: YTItem) -> [[String]] {
-            SearchParser.movingVideos(in: [
-                SearchSection(title: SearchParser.topResultTitle, items: [top]),
-                SearchSection(title: "Songs", items: [track, video, live])
-            ]).map { section in section.items.map(\.id) }
-        }
-        assert(moved(top: video) == [["song"], ["video", "live"]])
-        assert(moved(top: live) == [["live"], ["song"], ["live", "video"]])
     }
 
     // MARK: - Field changes

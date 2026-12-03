@@ -245,4 +245,32 @@ enum SearchParser {
 
         return first["text"] as? String
     }
+
+    /// True when the query is the artist's name or a part of it, ignoring case,
+    /// accents and punctuation: "weeknd" and "the weeknd", not "blinding lights".
+    static func isSearch(_ query: String, forArtist name: String) -> Bool {
+        let query = comparable(query)
+        return !query.isEmpty && comparable(name).contains(query)
+    }
+
+    private static func comparable(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .filter { $0.isLetter || $0.isNumber }
+    }
+
+    /// Takes the text suggestions. The answer's other section lists songs and
+    /// artists, which have no `searchEndpoint`.
+    static func parseSuggestions(_ data: Data) -> [String] {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let sections = root["contents"] as? [[String: Any]] else { return [] }
+        return sections.flatMap { section -> [String] in
+            let shelf = section["searchSuggestionsSectionRenderer"] as? [String: Any]
+            let items = shelf?["contents"] as? [[String: Any]] ?? []
+            return items.compactMap { item in
+                let suggestion = (item["searchSuggestionRenderer"] ?? item["historySuggestionRenderer"]) as? [String: Any]
+                let endpoint = suggestion?["navigationEndpoint"] as? [String: Any]
+                return (endpoint?["searchEndpoint"] as? [String: Any])?["query"] as? String
+            }
+        }
+    }
 }

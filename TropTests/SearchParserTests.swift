@@ -10,6 +10,42 @@ final class SearchParserTests: XCTestCase {
         ]]
     }
 
+    func testArtistSearch() {
+        XCTAssertTrue(SearchParser.isSearch("adele", forArtist: "Adele"))
+        XCTAssertTrue(SearchParser.isSearch("weeknd", forArtist: "The Weeknd"))
+        XCTAssertTrue(SearchParser.isSearch("ac dc", forArtist: "AC/DC"))
+        XCTAssertTrue(SearchParser.isSearch("beyonce", forArtist: "Beyoncé"))
+        XCTAssertFalse(SearchParser.isSearch("blinding lights", forArtist: "The Weeknd"))
+        XCTAssertFalse(SearchParser.isSearch("blinding lights the weeknd", forArtist: "The Weeknd"))
+        XCTAssertFalse(SearchParser.isSearch("!!!", forArtist: "Adele"))
+    }
+
+    func testSuggestionsSkipSongRows() {
+        let answer = #"{"contents":[{"searchSuggestionsSectionRenderer":{"contents":["#
+            + #"{"searchSuggestionRenderer":{"navigationEndpoint":{"searchEndpoint":{"query":"cats"}}}},"#
+            + #"{"historySuggestionRenderer":{"navigationEndpoint":{"searchEndpoint":{"query":"cat videos"}}}},"#
+            + #"{"musicResponsiveListItemRenderer":{}}]}}]}"#
+        XCTAssertEqual(SearchParser.parseSuggestions(Data(answer.utf8)), ["cats", "cat videos"])
+        XCTAssertTrue(SearchParser.parseSuggestions(Data("<html>".utf8)).isEmpty)
+    }
+
+    func testMovingVideosLeaveTheSongs() {
+        func song(_ id: String, _ title: String, isVideo: Bool) -> YTItem {
+            .song(SongItem(videoId: id, title: title, artists: [YTArtist(name: "Mira")], duration: 200, isExplicit: false, isVideo: isVideo))
+        }
+        let track = song("song", "Night Drive", isVideo: false)
+        let video = song("video", "Night Drive (Official Video)", isVideo: true)
+        let live = song("live", "Night Drive (Live)", isVideo: true)
+        func moved(top: YTItem) -> [[String]] {
+            SearchParser.movingVideos(in: [
+                SearchSection(title: SearchParser.topResultTitle, items: [top]),
+                SearchSection(title: "Songs", items: [track, video, live])
+            ]).map { $0.items.map(\.id) }
+        }
+        XCTAssertEqual(moved(top: video), [["song"], ["video", "live"]])
+        XCTAssertEqual(moved(top: live), [["live"], ["song"], ["live", "video"]])
+    }
+
     private func tabbed(_ sections: [[String: Any]]) -> [String: Any] {
         ["contents": ["tabbedSearchResultsRenderer": ["tabs": [
             ["tabRenderer": ["content": ["sectionListRenderer": ["contents": sections]]]]
