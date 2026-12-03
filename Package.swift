@@ -20,6 +20,7 @@ let package = Package(
                 "Trop/Activity/ReleaseMatch.swift",
                 "Trop/Audio/MixFrame.swift",
                 "Trop/Audio/MixPlanner.swift",
+                "Trop/Audio/PlayQueue.swift",
                 "Trop/Audio/TrackAnalyzer.swift",
                 "Trop/Detail/AlbumPageParser.swift",
                 "Trop/Detail/ArtistPageParser.swift",

@@ -70,17 +70,29 @@ final class NowPlaying {
     private var originalQueue: [SongItem]?
     private var originalIndex: Int = 0
 
+    /// The queue order rules live in `PlayQueue`. The fields stay separate stored
+    /// properties so views observe each one; unchanged values aren't written back.
+    private var queue: PlayQueue {
+        get { PlayQueue(songs: queueSongs, index: queueIndex, playNextEnd: playNextEnd, original: originalQueue) }
+        set {
+            if newValue.songs != queueSongs { queueSongs = newValue.songs }
+            if newValue.index != queueIndex { queueIndex = newValue.index }
+            if newValue.playNextEnd != playNextEnd { playNextEnd = newValue.playNextEnd }
+            if newValue.original != originalQueue { originalQueue = newValue.original }
+        }
+    }
+
     var hasNext: Bool { nextIndex != nil }
 
     var hasPrevious: Bool { previousIndex != nil }
 
     /// The songs Next and Previous go to. Offline they pass over the ones that aren't downloaded.
     private var nextIndex: Int? {
-        Self.playableIndex(in: queueSongs, after: queueIndex, step: 1) { $0.isPlayable }
+        PlayQueue.playableIndex(in: queueSongs, after: queueIndex, step: 1) { $0.isPlayable }
     }
 
     private var previousIndex: Int? {
-        Self.playableIndex(in: queueSongs, after: queueIndex, step: -1) { $0.isPlayable }
+        PlayQueue.playableIndex(in: queueSongs, after: queueIndex, step: -1) { $0.isPlayable }
     }
 
     /// The current song and its queue neighbours, the pages the track swipe slides between.
@@ -133,22 +145,15 @@ final class NowPlaying {
               let data = UserDefaults.standard.data(forKey: Self.queueKey),
               let songs = try? JSONDecoder().decode([SongItem].self, from: data),
               !songs.isEmpty else { return }
-        queueSongs = songs
-        // integer(forKey:) returns 0 even when key missing – distinguish via object(forKey:)
-        let storedIndex: Int
-        if UserDefaults.standard.object(forKey: Self.queueIndexKey) != nil {
-            storedIndex = UserDefaults.standard.integer(forKey: Self.queueIndexKey)
-        } else {
-            storedIndex = 0
-        }
-        queueIndex = min(max(storedIndex, 0), songs.count - 1)
-        if let end = UserDefaults.standard.object(forKey: Self.playNextEndKey) as? Int,
-           end > queueIndex, songs.indices.contains(end) {
-            playNextEnd = end
-        }
+        let defaults = UserDefaults.standard
+        // integer(forKey:) returns 0 even when the key is missing, so read it as an object.
+        queue = .restored(
+            songs,
+            index: defaults.object(forKey: Self.queueIndexKey) as? Int,
+            playNextEnd: defaults.object(forKey: Self.playNextEndKey) as? Int
+        )
         isShuffleOn = UserDefaults.standard.bool(forKey: Self.shuffleKey)
         isRepeatOn = UserDefaults.standard.bool(forKey: Self.repeatKey)
-        queueIndex = max(0, queueIndex)
     }
 
     func persistQueueState() {
@@ -173,77 +178,37 @@ final class NowPlaying {
     }
 
     func setQueue(_ songs: [SongItem], startIndex: Int) {
-        playNextEnd = nil
-        queueSongs = songs
-        queueIndex = min(max(startIndex, 0), max(songs.count - 1, 0))
-        originalQueue = nil
+        queue.set(songs, startIndex: startIndex)
         isShuffleOn = false
         persistQueueState()
     }
 
     /// Appends to the manually requested next songs, ahead of the regular queue.
     func enqueueNext(_ song: SongItem) {
-        guard song.isAvailable else { return }
-        let index = min(max(queueIndex + 1, (playNextEnd ?? queueIndex) + 1), queueSongs.count)
-        queueSongs.insert(song, at: index)
-        playNextEnd = index
+        queue.enqueueNext(song)
         persistQueueState()
     }
 
-    /// Adds songs at the end of the queue, and of the unshuffled order too,
-    /// so turning shuffle off keeps them.
+    /// Adds songs at the end of the queue, and of the unshuffled order too.
     func appendToQueue(_ songs: [SongItem]) {
-        let songs = songs.filter(\.isAvailable)
-        queueSongs.append(contentsOf: songs)
-        originalQueue?.append(contentsOf: songs)
+        queue.append(songs)
         persistQueueState()
-    }
-
-    /// Songs added with Play Next that have not played yet.
-    private var pendingPlayNext: [SongItem] {
-        guard let end = playNextEnd, end > queueIndex, queueSongs.indices.contains(end) else { return [] }
-        return Array(queueSongs[(queueIndex + 1)...end])
-    }
-
-    /// Puts pending Play Next songs back right after the current song.
-    private func reinsertPlayNext(_ pending: [SongItem]) {
-        queueSongs.insert(contentsOf: pending, at: min(queueIndex + 1, queueSongs.count))
-        playNextEnd = pending.isEmpty ? nil : queueIndex + pending.count
     }
 
     /// Keeps manual additions when an in-flight radio request completes.
     func replaceWithRadio(_ songs: [SongItem], currentIndex: Int) {
-        let pending = pendingPlayNext
-        setQueue(songs, startIndex: currentIndex)
-        reinsertPlayNext(pending)
+        queue.replaceWithRadio(songs, currentIndex: currentIndex)
+        isShuffleOn = false
         persistQueueState()
     }
 
-    /// Moves to a queue entry the user picked. Jumping back, or past the
-    /// Play Next songs, ends the Play Next block.
+    /// Moves to a queue entry the user picked.
     func moveQueueIndex(to index: Int) {
-        if index < queueIndex || index >= (playNextEnd ?? index) {
-            playNextEnd = nil
-        }
-        queueIndex = index
+        queue.move(to: index)
     }
 
     func removeQueueSong(at index: Int) {
-        guard queueSongs.indices.contains(index) else { return }
-        queueSongs.remove(at: index)
-        if let end = playNextEnd, index <= end {
-            playNextEnd = end - 1
-        }
-    }
-
-    /// The first song past `index` that can play, forwards or backwards.
-    static func playableIndex(in songs: [SongItem], after index: Int, step: Int, canPlay: (SongItem) -> Bool) -> Int? {
-        var candidate = index + step
-        while songs.indices.contains(candidate) {
-            if canPlay(songs[candidate]) { return candidate }
-            candidate += step
-        }
-        return nil
+        queue.remove(at: index)
     }
 
     /// Ensures `queueIndex` points at a valid entry
@@ -290,7 +255,7 @@ final class NowPlaying {
 
     /// Restore the original (unshuffled) queue order.
     func disableShuffle() {
-        let pending = pendingPlayNext
+        let pending = queue.pendingPlayNext
         playNextEnd = nil
         guard queueSongs.indices.contains(queueIndex) else { return }
         if let orig = originalQueue {
@@ -300,7 +265,7 @@ final class NowPlaying {
             // (radio appends, deletes and reorders change lengths).
             let restored = orig.firstIndex(where: { $0.videoId == currentVideoId }) ?? queueIndex
             queueIndex = min(restored, max(orig.count - 1, 0))
-            reinsertPlayNext(pending)
+            queue.reinsertPlayNext(pending)
         }
         originalQueue = nil
         isShuffleOn = false
@@ -420,7 +385,7 @@ final class NowPlaying {
         }
         failuresInARow += 1
         let needsDownload = error is URLError || failuresInARow >= Self.maxFailuresInARow
-        let next = Self.playableIndex(in: queueSongs, after: queueIndex, step: 1) {
+        let next = PlayQueue.playableIndex(in: queueSongs, after: queueIndex, step: 1) {
             $0.isPlayable && (!needsDownload || DownloadManager.shared.downloadedIds.contains($0.videoId))
         }
         guard let next, !isResolvingNext else { return }
