@@ -233,8 +233,9 @@ enum MixPlanner {
     /// The music picks: a falling outgoing song gets an echo or a wash, a
     /// loud one meeting a rising one a sweep, a long outro over a steady
     /// beat a loop, clashing keys the tails that hide them. `variety`
-    /// rotates between the styles left.
-    static func style(for mix: Mix, echoPeriod: Double?, room: Double, cues: Cues, variety: Int) -> Style {
+    /// rotates between the styles left, skipping the ones in `recent`
+    /// (newest first) while others fit.
+    static func style(for mix: Mix, echoPeriod: Double?, room: Double, cues: Cues, variety: Int, recent: [Style] = []) -> Style {
         guard let period = mix.beatPeriod else { return .blend }
         let canWash = room >= washTail
         if abs(mix.speed - 1) > washTempoChange, canWash { return .wash }
@@ -256,8 +257,19 @@ enum MixPlanner {
             preferred = [.loop]
         }
         let styles = preferred.filter(fits.contains)
-        let choice = styles.isEmpty ? fits : styles
-        return choice[abs(variety) % choice.count]
+        // The music picks, unless it asks only for styles just heard.
+        let choice = styles.contains { !recent.contains($0) } ? styles : fits
+        return rotate(choice, skipping: recent, pick: abs(variety))
+    }
+
+    /// `options[pick]`, rotating, among the options not in `recent` (newest
+    /// first). When every option was heard, only the newest ones are skipped.
+    static func rotate(_ options: [Style], skipping recent: [Style], pick: Int) -> Style {
+        for newest in stride(from: recent.count, through: 0, by: -1) {
+            let fresh = options.filter { !recent.prefix(newest).contains($0) }
+            if !fresh.isEmpty { return fresh[pick % fresh.count] }
+        }
+        return .blend
     }
 
     /// Seconds the echo rings after the outgoing song is cut.

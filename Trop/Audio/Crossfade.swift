@@ -83,6 +83,10 @@ final class Crossfade {
     private var songSettings: (songId: String, autoMix: Bool, crossfade: Bool, seconds: Double)?
     /// AutoMixes planned so far, to rotate between styles.
     private var mixCount = 0
+    /// The styles of the last AutoMixes, newest first: the next skips them.
+    private var recentStyles: [MixPlanner.Style] = []
+    /// How many AutoMixes a style sits out after it plays, when others fit.
+    private static let styleRest = 3
     /// Effect values sent during this mix, so unchanged ones aren't resent every 50 ms.
     private var sentEffects: [String: String] = [:]
 
@@ -325,7 +329,13 @@ final class Crossfade {
             let room = duration - mix.fadeStart - mix.fadeLength
             var cues = MixPlanner.Cues()
             if let outInfo, let inInfo { cues = MixPlanner.cues(for: mix, tail: outInfo, tailStart: tailStart, head: inInfo) }
-            style = MixPlanner.style(for: mix, echoPeriod: player.currentEchoDelay, room: room, cues: cues, variety: mixCount)
+            style = MixPlanner.style(
+                for: mix, echoPeriod: player.currentEchoDelay, room: room, cues: cues, variety: mixCount, recent: recentStyles
+            )
+            if style != .blend {
+                recentStyles.insert(style, at: 0)
+                recentStyles = Array(recentStyles.prefix(Self.styleRest))
+            }
         }
         let keys = "\(outInfo?.key?.camelot ?? "?") → \(inInfo?.key?.camelot ?? "?")"
         // A crossfade doesn't check the keys itself; the analysis still knows them.
