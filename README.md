@@ -90,6 +90,12 @@ You need Xcode.
 
 The IPA is written to `build/WoofMusic-<version>.ipa`. The version comes from `MARKETING_VERSION` in the Xcode project.
 
+To run the unit tests of the app's logic (AutoMix, song titles, playlist moves and more):
+
+```bash
+swift test
+```
+
 ### Discord Social SDK
 
 Discord Rich Presence uses Discord's Social SDK, a proprietary binary that is not in this repository. Without it the app builds and runs, and Discord login shows an error.

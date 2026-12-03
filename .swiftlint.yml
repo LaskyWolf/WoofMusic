@@ -2,6 +2,7 @@
 
 excluded:
   - build
+  - .build
 disabled_rules:
   - todo
   - identifier_name

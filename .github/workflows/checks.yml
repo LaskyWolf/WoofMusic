@@ -10,6 +10,7 @@ on:
       - "docs/play-sync.md"
       - "docs/devices.md"
       - "**/*.swift"
+      - "Package.swift"
 
 permissions:
   contents: read
@@ -37,10 +38,10 @@ jobs:
       - name: Check Play Next ordering
         run: python3 scripts/check_play_next.py
 
-      - name: Check player song titles
-        run: python3 scripts/check_song_title.py
+      - name: Run unit tests
+        run: swift test
 
-      - name: Check release, playlist, video and game rules
+      - name: Check badges
         run: python3 scripts/check_rules.py
 
       - name: Check settings sync
@@ -54,9 +55,6 @@ jobs:
 
       - name: Check music links
         run: python3 scripts/check_music_link.py
-
-      - name: Check track analyzer
-        run: python3 scripts/check_track_analyzer.py
 
       - name: Check app version comparison
         run: python3 scripts/check_app_version.py
