@@ -17,6 +17,7 @@ let package = Package(
             path: ".",
             sources: [
                 "Shared/BadgeKind.swift",
+                "Trop/Activity/ActivityJSON.swift",
                 "Trop/Activity/ReleaseMatch.swift",
                 "Trop/Audio/Lyrics/Providers/LyricsProvider.swift",
                 "Trop/Audio/MixFrame.swift",
@@ -28,6 +29,7 @@ let package = Package(
                 "Trop/Detail/ArtistPageParser.swift",
                 "Trop/Detail/DetailModels.swift",
                 "Trop/Detail/PlaylistPageParser.swift",
+                "Trop/History/ShelfDates.swift",
                 "Trop/Home/CrateDigRound.swift",
                 "Trop/Networking/Models/HomePage.swift",
                 "Trop/Networking/Models/HomePageParser.swift",

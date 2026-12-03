@@ -20,4 +20,15 @@ final class SongTitleTests: XCTestCase {
         XCTAssertEqual(SongTitle.display("Daft - Punk"), "Daft - Punk")
         XCTAssertEqual(SongTitle.display("(Official Video)"), "(Official Video)")
     }
+
+    /// Deezer and YouTube titles match by letters and digits only.
+    func testReleaseKeys() {
+        let cases = [
+            ("From Zero (Deluxe)", "fromzerodeluxe"), ("from zero deluxe", "fromzerodeluxe"), ("AC/DC", "acdc"),
+            ("\u{200B}Drake", "drake"), ("1989 (Taylor's Version)", "1989taylorsversion")
+        ]
+        for (title, want) in cases {
+            XCTAssertEqual(SongTitle.key(title), want, title)
+        }
+    }
 }

@@ -660,7 +660,7 @@ private func flexText(_ flexColumns: [[String: Any]], index: Int) -> String? {
 }
 
 /// Browse id of a run that opens an album page (`MPREb_` id or album page type).
-private func albumBrowseId(_ run: [String: Any]) -> String? {
+func albumBrowseId(_ run: [String: Any]) -> String? {
     guard let nav = run["navigationEndpoint"] as? [String: Any],
           let browse = nav["browseEndpoint"] as? [String: Any],
           let bid = browse["browseId"] as? String else { return nil }

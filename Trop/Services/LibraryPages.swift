@@ -41,15 +41,11 @@ enum LibraryPages {
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
             let page = parse(json).filter { seen.insert($0[keyPath: id]).inserted }
             items += page
-            guard !page.isEmpty, let token = nextPageToken(in: json) else { break }
+            guard !page.isEmpty, let token = ActivityJSON.nextPageToken(in: json) else { break }
             request = ["continuation": token]
         }
         // Fewer than SwiftyTube's own first page means something was missed.
         return items.count >= firstPage.count ? items : nil
     }
 
-    static func nextPageToken(in json: Any) -> String? {
-        (ActivityJSON.first("nextContinuationData", in: json) as? [String: Any])?["continuation"] as? String
-            ?? (ActivityJSON.first("continuationCommand", in: json) as? [String: Any])?["token"] as? String
-    }
 }

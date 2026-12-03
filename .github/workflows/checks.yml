@@ -47,9 +47,6 @@ jobs:
       - name: Check devices
         run: python3 scripts/check_devices.py
 
-      - name: Check parsers
-        run: python3 scripts/check_parsers.py
-
       - name: Check player transition in Simulator
         run: python3 scripts/check_player_surface.py
 

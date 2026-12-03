@@ -62,4 +62,21 @@ final class YTItemTests: XCTestCase {
         XCTAssertNil(YTItem.fromResponsiveListItem(row(title: "C", subtitle: [], browseId: "FEmusic_home")))
         XCTAssertNil(YTItem.fromResponsiveListItem([:]))
     }
+
+    /// Song rows take the album only from a run that opens an album page.
+    func testAlbumRuns() throws {
+        func run(_ text: String) throws -> [String: Any] {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        }
+        let cases: [(String, String?)] = [
+            (#"{"text":"A","navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_x"}}}"#, "MPREb_x"),
+            (#"{"text":"A","navigationEndpoint":{"browseEndpoint":{"browseId":"OLAK5uy_a","browseEndpointContextSupportedConfigs":{"browseEndpointContextMusicConfig":{"pageType":"MUSIC_PAGE_TYPE_ALBUM"}}}}}"#, "OLAK5uy_a"),
+            (#"{"text":"B","navigationEndpoint":{"browseEndpoint":{"browseId":"UCabc","browseEndpointContextSupportedConfigs":{"browseEndpointContextMusicConfig":{"pageType":"MUSIC_PAGE_TYPE_ARTIST"}}}}}"#, nil),
+            (#"{"text":"3:45"}"#, nil),
+            (#"{"text":"S","navigationEndpoint":{"watchEndpoint":{"videoId":"abc"}}}"#, nil)
+        ]
+        for (text, want) in cases {
+            XCTAssertEqual(albumBrowseId(try run(text)), want, text)
+        }
+    }
 }

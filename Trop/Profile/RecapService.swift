@@ -101,7 +101,7 @@ enum RecapService {
     /// out or offline. It covers plays on other devices too.
     static func remoteHistory(in interval: DateInterval, calendar: Calendar, now: Date = Date()) async -> [RemotePlay] {
         await remoteShelves.value().flatMap { shelf -> [RemotePlay] in
-            guard let date = shelfDate(shelf.title, now: now, calendar: calendar), interval.contains(date) else { return [] }
+            guard let date = ShelfDates.periodDate(shelf.title, now: now, calendar: calendar), interval.contains(date) else { return [] }
             return shelf.songs.map { RemotePlay(song: $0, date: date) }
         }
     }
@@ -123,40 +123,6 @@ enum RecapService {
             }
             cached = (Date(), shelves)
             return shelves
-        }
-    }
-
-    // ponytail: YouTube dates its history only by shelf ("Today", "Last week",
-    // "September"), so each song gets one day inside its shelf's period and
-    // counts as one play; a recap near a month's edge can be off by a few days.
-    /// A day inside the period a history shelf covers. Requests use `hl=en`,
-    /// so the titles are English. nil for a title it can't place.
-    static func shelfDate(_ title: String, now: Date, calendar: Calendar) -> Date? {
-        let today = calendar.startOfDay(for: now)
-        func daysAgo(_ days: Int) -> Date? { calendar.date(byAdding: .day, value: -days, to: today) }
-        switch title.lowercased() {
-        case "today": return today
-        case "yesterday": return daysAgo(1)
-        case "this week": return daysAgo(2)
-        case "last week": return daysAgo(7)
-        case "this month": return daysAgo(14)
-        case "last month": return calendar.date(byAdding: .month, value: -1, to: today)
-        default:
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            for format in ["MMMM yyyy", "MMMM"] {
-                formatter.dateFormat = format
-                guard let parsed = formatter.date(from: title) else { continue }
-                var parts = calendar.dateComponents([.year, .month], from: parsed)
-                if format == "MMMM" {
-                    // "September" alone is the most recent September.
-                    let thisYear = calendar.component(.year, from: now)
-                    parts.year = (parts.month ?? 0) > calendar.component(.month, from: now) ? thisYear - 1 : thisYear
-                }
-                parts.day = 15
-                return calendar.date(from: parts)
-            }
-            return nil
         }
     }
 
