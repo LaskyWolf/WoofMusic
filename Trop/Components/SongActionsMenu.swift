@@ -62,46 +62,15 @@ struct SongActionsMenu<MenuLabel: View>: View {
                 }
             }
 
-            if showsQueueActions, song.isAvailable {
-                Section {
-                    Button("Play Next", systemImage: "text.insert") {
-                        Haptics.success()
-                        NowPlaying.shared.enqueueNext(song)
-                    }
-                    Button("Add to Queue", systemImage: "text.append", action: addToQueue)
-                    if ListenTogether.shared.isGuest, !isLocal {
-                        Button("Suggest to Room", systemImage: "person.2.wave.2") {
-                            ListenTogether.shared.suggest(song)
-                        }
-                    }
-                }
-            }
+            queueSection
 
             if song.isAvailable, !isLocal {
                 DownloadMenuButton(song: song)
             }
 
-            if isPlayerMenu {
-                VideoMenuButton(song: song)
-                sleepTimerMenu
-                Button(
-                    ListenTogether.shared.roomCode.map { "Listen Together · \($0)" } ?? "Listen Together…",
-                    systemImage: "person.2.wave.2"
-                ) { sheet = .listenTogether }
-                Button("Devices…", systemImage: "macbook.and.iphone") { sheet = .devices }
-            }
+            if isPlayerMenu { playerItems }
 
-            // The rarer actions share one item, so the menu fits the screen without scrolling.
-            Menu("More", systemImage: "ellipsis.circle") {
-                if song.isAvailable, !isLocal {
-                    Button("Start Radio…", systemImage: "dot.radiowaves.left.and.right") { sheet = .radio }
-                }
-                PinMenuButton(song: song, pin: pin)
-                ShareCardMenuButton(videoId: song.videoId) { sheet = .shareCard }
-                if let onSelect {
-                    Button("Select", systemImage: "checkmark.circle", action: onSelect)
-                }
-            }
+            moreMenu
 
             RemoveMenuItems(
                 song: song, canRemove: onRemove != nil,
@@ -109,21 +78,7 @@ struct SongActionsMenu<MenuLabel: View>: View {
                 confirmRemoveDownload: $confirmRemoveDownload
             )
 
-            Menu("Go To", systemImage: "arrow.forward.circle") {
-                if !song.artists.filter({ !$0.name.isEmpty }).isEmpty {
-                    Button("Artist", systemImage: "music.mic", action: handleViewArtist)
-                        .disabled(isResolvingArtist)
-                }
-                if let albumId = song.firstAlbumBrowseId {
-                    Button("Album", systemImage: "square.stack") {
-                        navigate(.album(browseId: albumId))
-                    }
-                }
-                if !isLocal {
-                    Button("Similar Songs…", systemImage: "sparkles") { sheet = .similar }
-                }
-                Button("Song Details…", systemImage: "info.circle") { sheet = .details }
-            }
+            goToMenu
         }
         .confirmationDialog("Remove this download?", isPresented: $confirmRemoveDownload,
                             titleVisibility: .visible) {
@@ -135,65 +90,117 @@ struct SongActionsMenu<MenuLabel: View>: View {
                             titleVisibility: .visible) {
             Button("Remove", role: .destructive) { onRemove?() }
         }
-        .sheet(item: $sheet) { sheet in
-            switch sheet {
-            case .playlist:
-                AddSongToPlaylistSheet(song: song)
-            case .radio:
-                RadioOptionsSheet(song: song)
-            case .details:
-                NavigationStack {
-                    SongDetailsView(song: song)
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Done") { self.sheet = nil }
-                            }
-                        }
+        .sheet(item: $sheet) { sheetContent($0) }
+    }
+
+    @ViewBuilder private var queueSection: some View {
+        if showsQueueActions, song.isAvailable {
+            Section {
+                Button("Play Next", systemImage: "text.insert") {
+                    Haptics.success()
+                    NowPlaying.shared.enqueueNext(song)
                 }
-                .appSheetChrome()
-            case .similar:
-                NavigationStack {
-                    SimilarSongsView(
-                        song: song,
-                        onNavigate: { navigate($0) },
-                        onPlaySong: { similar, songs in
-                            self.sheet = nil
-                            PlaybackQueue.play(similar, in: songs, log: Log.search, context: "SimilarTo tap")
-                            AppRouter.shared.expandPlayer()
-                        }
-                    )
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { self.sheet = nil }
-                        }
+                Button("Add to Queue", systemImage: "text.append", action: addToQueue)
+                if ListenTogether.shared.isGuest, !isLocal {
+                    Button("Suggest to Room", systemImage: "person.2.wave.2") {
+                        ListenTogether.shared.suggest(song)
                     }
                 }
-                .appSheetChrome()
-            case .artists:
-                ArtistPickerSheet(artists: song.artists.filter { !$0.name.isEmpty }) { artist in
-                    self.sheet = nil
-                    openArtist(artist)
-                }
-            case .sleepTimer:
-                SleepTimerSheet()
-            case .shareCard:
-                LyricShareComposer(videoId: song.videoId)
-            case .shareSong:
-                SongShareSheet(song: song)
-            case .listenTogether:
-                // Its own stack only as a sheet: Settings pushes it into its stack.
-                NavigationStack {
-                    ListenTogetherView()
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Done") { self.sheet = nil }
-                            }
-                        }
-                }
-                .appSheetChrome()
-            case .devices:
-                DevicesView()
             }
+        }
+    }
+
+    @ViewBuilder private var playerItems: some View {
+        VideoMenuButton(song: song)
+        sleepTimerMenu
+        Button(
+            ListenTogether.shared.roomCode.map { "Listen Together · \($0)" } ?? "Listen Together…",
+            systemImage: "person.2.wave.2"
+        ) { sheet = .listenTogether }
+        Button("Devices…", systemImage: "macbook.and.iphone") { sheet = .devices }
+    }
+
+    @ViewBuilder private var moreMenu: some View {
+        // The rarer actions share one item, so the menu fits the screen without scrolling.
+        Menu("More", systemImage: "ellipsis.circle") {
+            if song.isAvailable, !isLocal {
+                Button("Start Radio…", systemImage: "dot.radiowaves.left.and.right") { sheet = .radio }
+            }
+            PinMenuButton(song: song, pin: pin)
+            ShareCardMenuButton(videoId: song.videoId) { sheet = .shareCard }
+            if let onSelect {
+                Button("Select", systemImage: "checkmark.circle", action: onSelect)
+            }
+        }
+    }
+
+    private var goToMenu: some View {
+        Menu("Go To", systemImage: "arrow.forward.circle") {
+            if !song.artists.filter({ !$0.name.isEmpty }).isEmpty {
+                Button("Artist", systemImage: "music.mic", action: handleViewArtist)
+                    .disabled(isResolvingArtist)
+            }
+            if let albumId = song.firstAlbumBrowseId {
+                Button("Album", systemImage: "square.stack") {
+                    navigate(.album(browseId: albumId))
+                }
+            }
+            if !isLocal {
+                Button("Similar Songs…", systemImage: "sparkles") { sheet = .similar }
+            }
+            Button("Song Details…", systemImage: "info.circle") { sheet = .details }
+        }
+    }
+
+    /// A sheet page in its own navigation stack, with a Done button.
+    private func doneStack(@ViewBuilder _ content: () -> some View) -> some View {
+        NavigationStack {
+            content()
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { sheet = nil }
+                    }
+                }
+        }
+        .appSheetChrome()
+    }
+
+    @ViewBuilder private func sheetContent(_ sheet: Sheet) -> some View {
+        switch sheet {
+        case .playlist:
+            AddSongToPlaylistSheet(song: song)
+        case .radio:
+            RadioOptionsSheet(song: song)
+        case .details:
+            doneStack { SongDetailsView(song: song) }
+        case .similar:
+            doneStack {
+                SimilarSongsView(
+                    song: song,
+                    onNavigate: { navigate($0) },
+                    onPlaySong: { similar, songs in
+                        self.sheet = nil
+                        PlaybackQueue.play(similar, in: songs, log: Log.search, context: "SimilarTo tap")
+                        AppRouter.shared.expandPlayer()
+                    }
+                )
+            }
+        case .artists:
+            ArtistPickerSheet(artists: song.artists.filter { !$0.name.isEmpty }) { artist in
+                self.sheet = nil
+                openArtist(artist)
+            }
+        case .sleepTimer:
+            SleepTimerSheet()
+        case .shareCard:
+            LyricShareComposer(videoId: song.videoId)
+        case .shareSong:
+            SongShareSheet(song: song)
+        case .listenTogether:
+            // Its own stack only as a sheet: Settings pushes it into its stack.
+            doneStack { ListenTogetherView() }
+        case .devices:
+            DevicesView()
         }
     }
 

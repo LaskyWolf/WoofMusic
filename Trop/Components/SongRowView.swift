@@ -66,6 +66,42 @@ struct SongRowView: View {
         }
     }
 
+    private var titles: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(song.title)
+                .font(.subheadline)
+                .fontWeight(.medium)
+                .foregroundColor(.primary)
+                .lineLimit(1)
+
+            Text(song.subtitleLine(duration: durations.effectiveDuration(known: song.duration)))
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+        }
+        .greyedOut(!song.isPlayable)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityValue(song.isPlayable ? "" : song.isAvailable ? "Not downloaded" : "Unavailable")
+        .accessibilityAction { if isSelecting || song.isPlayable { onTap() } }
+    }
+
+    /// The download badge, and the selection circle while selecting.
+    private var trailingMarks: some View {
+        HStack(spacing: 2) {
+            if showsDownloadBadge { DownloadedBadge(videoId: song.videoId) }
+            if isSelecting {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(isSelected ? AnyShapeStyle(settings.accentColor) : AnyShapeStyle(.secondary))
+                    .contentTransition(.symbolEffect(.replace))
+                    .glyphMotion(isSelected ? .pop : .deflate, trigger: isSelected)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
     private var rowContent: some View {
         HStack(spacing: DesignTokens.rowSpacing) {
             AsyncImageView(url: song.thumbnailUrl, videoId: song.videoId)
@@ -74,38 +110,11 @@ struct SongRowView: View {
                 .greyedOut(!song.isPlayable)
                 .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(song.title)
-                    .font(.subheadline)
-                    .fontWeight(.medium)
-                    .foregroundColor(.primary)
-                    .lineLimit(1)
-
-                Text(song.subtitleLine(duration: durations.effectiveDuration(known: song.duration)))
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
-            }
-            .greyedOut(!song.isPlayable)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-            .accessibilityValue(song.isPlayable ? "" : song.isAvailable ? "Not downloaded" : "Unavailable")
-            .accessibilityAction { if isSelecting || song.isPlayable { onTap() } }
+            titles
 
             Spacer()
 
-            HStack(spacing: 2) {
-                if showsDownloadBadge { DownloadedBadge(videoId: song.videoId) }
-                if isSelecting {
-                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .font(.title3)
-                        .foregroundStyle(isSelected ? AnyShapeStyle(settings.accentColor) : AnyShapeStyle(.secondary))
-                        .contentTransition(.symbolEffect(.replace))
-                        .glyphMotion(isSelected ? .pop : .deflate, trigger: isSelected)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .accessibilityHidden(true)
-                }
-            }
+            trailingMarks
         }
         .padding(.horizontal, DesignTokens.screenHPadding)
         .padding(.vertical, DesignTokens.rowVPadding)
