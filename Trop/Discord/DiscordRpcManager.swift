@@ -187,23 +187,19 @@ final class DiscordRpcManager: NSObject {
 
     func setActivity(activity: DiscordActivity, songId: String?, isPlaying: Bool = true, status: PresenceStatus = .online) {
         guard _ready else { Log.discord.debug("setActivity skipping not ready songId=\(songId ?? "-") status=\(status.rawValue)"); return }
-        let largeChanged = activity.largeImage != nil
-            && activity.largeImage != lastActivity?.largeImage
-        let smallChanged = activity.smallImage != nil
-            && activity.smallImage != lastActivity?.smallImage
-        let stateChanged = songId != currentSongId
-            || isPlaying != currentIsPlaying || largeChanged || smallChanged
         let now = Int64(Date().timeIntervalSince1970 * 1000)
-        if !stateChanged, lastActivitySentAtMs > 0, (now - lastActivitySentAtMs) < 2000 { Log.discord.debug("setActivity debounced"); return }
+        if !changes(activity, songId: songId, isPlaying: isPlaying), lastActivitySentAtMs > 0, now - lastActivitySentAtMs < 2000 {
+            Log.discord.debug("setActivity debounced")
+            return
+        }
         lastActivitySentAtMs = now
         currentSongId = songId; currentIsPlaying = isPlaying
 
-        let buttons: [(String, String)] = {
-            var arr: [(String, String)] = []
-            if let l = activity.button1Label, !l.isEmpty, let u = activity.button1Url, !u.isEmpty { arr.append((l, u)) }
-            if let l = activity.button2Label, !l.isEmpty, let u = activity.button2Url, !u.isEmpty { arr.append((l, u)) }
-            return arr
-        }()
+        let buttons = [(activity.button1Label, activity.button1Url), (activity.button2Label, activity.button2Url)]
+            .compactMap { label, url -> (String, String)? in
+                guard let label, !label.isEmpty, let url, !url.isEmpty else { return nil }
+                return (label, url)
+            }
 
         let payloadNoImages = DiscordPresence.buildActivity(
             name: activity.name ?? "",
@@ -236,6 +232,13 @@ final class DiscordRpcManager: NSObject {
                 buttons: buttons.map { ["label": $0.0, "url": $0.1] }
         )
 
+    }
+
+    /// Whether the activity shows another song, play state or picture than the last one sent.
+    private func changes(_ activity: DiscordActivity, songId: String?, isPlaying: Bool) -> Bool {
+        let largeChanged = activity.largeImage != nil && activity.largeImage != lastActivity?.largeImage
+        let smallChanged = activity.smallImage != nil && activity.smallImage != lastActivity?.smallImage
+        return songId != currentSongId || isPlaying != currentIsPlaying || largeChanged || smallChanged
     }
 
     func clear() {
