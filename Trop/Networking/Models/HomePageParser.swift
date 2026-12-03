@@ -212,27 +212,21 @@ extension HomePageParser {
         }
 
         let items = parseItems(from: rawItems)
-        if let first = rawItems.first {
-            Log.explore.debug("Explore section[\(index)] first item keys=\(first.keys.sorted()) parsed=\(items.count)")
-        }
-        if items.isEmpty, !rawItems.isEmpty {
+        if items.isEmpty, let first = rawItems.first {
             // Shelf dropped: log why the first item didn't parse so the
             // shape can be mapped (pageType / browse prefix / endpoints).
-            Log.explore.debug("Explore section[\(index)] dropped: " + describeUnparsed(rawItems.first ?? [:]))
+            Log.explore.debug("Explore section[\(index)] dropped: " + describeUnparsed(first))
         }
         guard !items.isEmpty else { return nil }
-
-        // Chart shelves have machine-readable header browseIds;
-        // anything song-only renders as rows, music videos and mixed content as cards.
-        let kind: ExploreSection.Kind
-        if headerBrowseId?.hasPrefix("VLPL") == true
-            || headerBrowseId?.hasPrefix("VLOLA") == true
-            || (!items.areAllVideos && items.allSatisfy({ if case .song = $0 { true } else { false } })) {
-            kind = .rows
-        } else {
-            kind = .cards
-        }
+        let kind = exploreKind(headerBrowseId: headerBrowseId, items: items)
         return ExploreSection(title: title, kind: kind, items: items, moods: [])
+    }
+
+    /// Chart shelves (header browseId VLPL… or VLOLA…) and song-only shelves show rows;
+    /// music videos and mixed content show cards.
+    static func exploreKind(headerBrowseId: String?, items: [YTItem]) -> ExploreSection.Kind {
+        let isChart = ["VLPL", "VLOLA"].contains { headerBrowseId?.hasPrefix($0) == true }
+        return isChart || items.areSongsOnly ? .rows : .cards
     }
 
     /// Header identity per ytmusic-rs: the title runs' navigation endpoint,

@@ -21,12 +21,7 @@ struct HomePage {
         var title: String
         var items: [YTItem]
 
-        /// Shown as song rows. Music videos are songs too, but a shelf of them shows cards.
-        var isSongsOnly: Bool {
-            !items.isEmpty && !items.areAllVideos && items.allSatisfy {
-                if case .song = $0 { true } else { false }
-            }
-        }
+        var isSongsOnly: Bool { items.areSongsOnly }
     }
 }
 

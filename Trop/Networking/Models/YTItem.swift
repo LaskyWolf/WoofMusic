@@ -209,6 +209,11 @@ extension YTItem {
 extension [YTItem] {
     /// A shelf of music videos only, which shows wide cards.
     var areAllVideos: Bool { !isEmpty && allSatisfy(\.isMusicVideo) }
+
+    /// A shelf of songs only, which shows rows. Music videos are songs too, but a shelf of them shows cards.
+    var areSongsOnly: Bool {
+        !isEmpty && !areAllVideos && allSatisfy { if case .song = $0 { true } else { false } }
+    }
 }
 
 struct SongItem: Codable, Hashable {
