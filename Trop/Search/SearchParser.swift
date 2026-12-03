@@ -26,92 +26,11 @@ enum SearchParser {
     static let videosTitle = "Videos"
 
     static func parseSearchResults(from json: [String: Any]) -> [SearchSection] {
-        guard let contents = json["contents"] as? [String: Any] else { return [] }
-
-        let sectionList: [[String: Any]]?
-
-        if let tabbed = contents["tabbedSearchResultsRenderer"] as? [String: Any],
-           let tabs = tabbed["tabs"] as? [[String: Any]],
-           let firstTab = tabs.first,
-           let tabRenderer = firstTab["tabRenderer"] as? [String: Any],
-           let content = tabRenderer["content"] as? [String: Any],
-           let slr = content["sectionListRenderer"] as? [String: Any] {
-
-            sectionList = slr["contents"] as? [[String: Any]]
-
-        } else if let slr = contents["sectionListRenderer"] as? [String: Any] {
-            sectionList = slr["contents"] as? [[String: Any]]
-        } else {
-            sectionList = nil
-        }
-
-        guard let list = sectionList else { return [] }
-
-        var allSections: [SearchSection] = []
-
-        for sectionDict in list {
-
-            // MARK: Top result
-            if let cardShelf = sectionDict["musicCardShelfRenderer"] as? [String: Any] {
-
-                let basicHeader = (cardShelf["header"] as? [String: Any])?["musicCardShelfHeaderBasicRenderer"] as? [String: Any]
-                let title = runsText(basicHeader?["title"]) ?? topResultTitle
-
-                var items: [YTItem] = []
-
-                if let top = parseTopResult(from: cardShelf) {
-                    items.append(top)
-                }
-
-                if let cardContents = cardShelf["contents"] as? [[String: Any]] {
-                    for itemDict in cardContents {
-                        if let renderer = itemDict["musicResponsiveListItemRenderer"] as? [String: Any],
-                           let item = YTItem.fromResponsiveListItem(renderer),
-                           items.first?.id != item.id {
-                            items.append(item)
-                        }
-                    }
-                }
-
-                if !items.isEmpty {
-                    allSections.append(SearchSection(title: title, items: items, subtitle: topResultDetail(from: cardShelf)))
-                }
-            }
-
-            // MARK: Shelf
-            if let shelf = sectionDict["musicShelfRenderer"] as? [String: Any] {
-
-                let items: [YTItem] = (shelf["contents"] as? [[String: Any]] ?? []).compactMap { dict in
-                    guard let renderer = dict["musicResponsiveListItemRenderer"] as? [String: Any] else {
-                        return nil
-                    }
-                    return YTItem.fromResponsiveListItem(renderer)
-                }
-
-                guard !items.isEmpty else { continue }
-
-                if let title = runsText(shelf["title"]) {
-                    allSections.append(SearchSection(title: title, items: items))
-                } else {
-                    allSections.append(contentsOf: groupItemsByType(items))
-                }
-            }
-
-            // MARK: Fallback section
-            if let itemSection = sectionDict["itemSectionRenderer"] as? [String: Any] {
-
-                let items: [YTItem] = (itemSection["contents"] as? [[String: Any]] ?? []).compactMap { dict in
-                    guard let renderer = dict["musicResponsiveListItemRenderer"] as? [String: Any] else {
-                        return nil
-                    }
-                    return YTItem.fromResponsiveListItem(renderer)
-                }
-
-                if !items.isEmpty {
-                    allSections.append(contentsOf: groupItemsByType(items))
-                }
-            }
-        }
+        let contents = json["contents"] as? [String: Any]
+        let tab = ((contents?["tabbedSearchResultsRenderer"] as? [String: Any])?["tabs"] as? [[String: Any]])?.first
+        let sectionList = ((tab?["tabRenderer"] as? [String: Any])?["content"] as? [String: Any])?["sectionListRenderer"] as? [String: Any]
+            ?? contents?["sectionListRenderer"] as? [String: Any]
+        let allSections = (sectionList?["contents"] as? [[String: Any]] ?? []).flatMap(sections)
 
         let sectionOrder = [
             topResultTitle,
@@ -135,6 +54,37 @@ enum SearchParser {
             (sectionOrder.firstIndex(of: $1.title) ?? 999)
         }
         return merged
+    }
+
+    /// The sections one response section adds: the top result card, a titled shelf, or rows grouped by kind.
+    private static func sections(_ section: [String: Any]) -> [SearchSection] {
+        if let card = section["musicCardShelfRenderer"] as? [String: Any] {
+            return topResultSection(card).map { [$0] } ?? []
+        }
+        if let shelf = section["musicShelfRenderer"] as? [String: Any] {
+            let items = rowItems(shelf)
+            guard !items.isEmpty else { return [] }
+            return runsText(shelf["title"]).map { [SearchSection(title: $0, items: items)] } ?? groupItemsByType(items)
+        }
+        if let itemSection = section["itemSectionRenderer"] as? [String: Any] {
+            return groupItemsByType(rowItems(itemSection))
+        }
+        return []
+    }
+
+    /// The top result, then the rows under it, without repeating it.
+    private static func topResultSection(_ card: [String: Any]) -> SearchSection? {
+        let header = (card["header"] as? [String: Any])?["musicCardShelfHeaderBasicRenderer"] as? [String: Any]
+        var items = parseTopResult(from: card).map { [$0] } ?? []
+        items += rowItems(card).filter { $0.id != items.first?.id }
+        guard !items.isEmpty else { return nil }
+        return SearchSection(title: runsText(header?["title"]) ?? topResultTitle, items: items, subtitle: topResultDetail(from: card))
+    }
+
+    private static func rowItems(_ shelf: [String: Any]) -> [YTItem] {
+        (shelf["contents"] as? [[String: Any]] ?? []).compactMap { row in
+            (row["musicResponsiveListItemRenderer"] as? [String: Any]).flatMap(YTItem.fromResponsiveListItem)
+        }
     }
 
     /// Moves the videos to their own section, once each. A video that is the top result

@@ -31,6 +31,7 @@ let package = Package(
                 "Trop/Networking/Models/YTItem.swift",
                 "Trop/Networking/SwiftyTubeShared.swift",
                 "Trop/Profile/BadgeTally.swift",
+                "Trop/Search/SearchParser.swift",
                 "Trop/Services/PlaylistReorder.swift",
                 "Trop/Utilities/Log.swift",
                 "Trop/Utilities/SongTitle.swift",
