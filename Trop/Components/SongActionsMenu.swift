@@ -550,7 +550,7 @@ private struct ArtistPickerRow: View {
             return ArtworkURLs.sized(saved, width: pixels, height: pixels)
         }
         guard let json = try? await InnerTubeClient.tropShared.browse(browseId: browseId) else { return nil }
-        let page = ArtistDetailViewModel.parseArtistDetail(from: json, browseId: browseId)
+        let page = ArtistPageParser.parse(json, browseId: browseId)
         return ArtworkURLs.sized(page.thumbnailUrl, width: pixels, height: pixels)
     }
 }
