@@ -12,6 +12,7 @@ let package = Package(
             path: "Trop",
             sources: [
                 "Activity/ReleaseMatch.swift",
+                "Audio/MixFrame.swift",
                 "Audio/MixPlanner.swift",
                 "Audio/TrackAnalyzer.swift",
                 "Home/CrateDigRound.swift",

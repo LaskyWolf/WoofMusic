@@ -107,19 +107,6 @@ final class Crossfade {
     private static let lockGain = 0.5
     private static let maxLockCorrection = 0.02
     static let bassCut = -24.0
-    /// Filter sweep range: the incoming low-pass opens over the first half,
-    /// the outgoing high-pass rises over the second.
-    private static let lowPassSweep: (from: Double, to: Double) = (300, 16_000)
-    private static let highPassSweep: (from: Double, to: Double) = (20, 1_500)
-    /// EQ swap: where the incoming high-pass starts (only the highs heard) and
-    /// where the outgoing low-pass ends (only the bass left), at full strength.
-    private static let swapHighs = 3_000.0
-    private static let swapBass = 250.0
-    /// How far the riser's high-pass climbs, at full strength.
-    private static let riserHighPass = 2_000.0
-    /// Tape stop: beats it takes to stop, and the speed it fades out at.
-    private static let tapeStopBeats = 4.0
-    private static let tapeStopSpeed = 0.15
     /// Steps a timed AutoMix's effects run over: its fade split into this many "beats".
     private static let timedBeats = 16
     /// The outgoing deck's speed before a tape stop slowed it, put back when the mix ends.
@@ -433,12 +420,12 @@ final class Crossfade {
     /// - Halfway (a bar line): the bass swaps from the outgoing song to the
     ///   incoming one, and the incoming song becomes the current song.
     /// - Second half: the outgoing song fades out.
-    /// The style's effects run alongside (`applyStyle`); echo and wash then
+    /// The style's effects run alongside (`MixFrame`); echo and wash then
     /// let their tail ring before the outgoing deck stops.
     private func runBeatMix(_ plan: Plan, beats: Int, period: Double) async {
         let mix = plan.mix
         guard begin(), let incoming, let outgoing else { return }
-        startEffects(plan.style, incoming: incoming, outgoing: outgoing)
+        startEffects(plan.style, outgoing: outgoing)
         // Counted in the outgoing song's beats, with the incoming beat locked to them. Off for a timed
         // mix (no common beat) and a tape stop (the outgoing song slows, so its position stops counting).
         let locked = mix.isBeatMatched && plan.style != .tapeStop
@@ -479,7 +466,7 @@ final class Crossfade {
             let elapsedBeats = outPosition.map { ($0 - mix.fadeStart) / period } ?? wallBeats
             let t = min(1, max(0, elapsedBeats / Double(beats)))
 
-            applyStyle(style, t: t, beats: beats)
+            apply(MixFrame.at(style, t: t, beats: beats, duck: MixFrame.duck(mix, t: t), strength: effectStrength))
             if !bassSwapped, t >= 0.5 {
                 bassSwapped = true
                 setBass(incoming, gain: 0)
@@ -506,7 +493,7 @@ final class Crossfade {
             try? await Task.sleep(for: .milliseconds(50))
         }
         guard !Task.isCancelled else { return }
-        if let tail = tailSeconds(style, period: period), !outgoingFinished {
+        if let tail = MixFrame.tailSeconds(style, period: period), !outgoingFinished {
             // The song is cut and its sends closed: only the echo or reverb is left.
             effect(outgoing, PlayerController.effectsLabel, "volume@dry", "volume", 0)
             effect(outgoing, PlayerController.effectsLabel, "volume@echosend", "volume", 0)
@@ -521,129 +508,35 @@ final class Crossfade {
         complete(speed: lastSpeed)
     }
 
-    /// Volumes and effect levels at mix progress `t` (0...1). The outgoing
-    /// song fades out over the second half: by its deck volume, or for echo
-    /// and wash by its dry path only, so their tail outlives it.
-    private func applyStyle(_ style: MixPlanner.Style, t: Double, beats: Int) {
+    /// Sends one moment of the mix to the decks.
+    private func apply(_ frame: MixFrame) {
         guard let incoming, let outgoing else { return }
-        let outGain = t < 0.5 ? 1 : cos((t - 0.5) * .pi)
-        let inGain = (t < 0.5 ? sin(t * .pi) : 1) * duck(t)
-        let strength = effectStrength
+        if let volume = frame.outgoing { player.deck(outgoing, set: "volume", Self.mpvVolume(volume)) }
+        if let volume = frame.incoming { player.deck(incoming, set: "volume", Self.mpvVolume(volume)) }
+        filter(outgoing, PlayerController.highPassLabel, "highpass", frame.outHighPass)
+        filter(outgoing, PlayerController.lowPassLabel, "lowpass", frame.outLowPass)
+        filter(incoming, PlayerController.highPassLabel, "highpass", frame.inHighPass)
+        filter(incoming, PlayerController.lowPassLabel, "lowpass", frame.inLowPass)
         let fx = PlayerController.effectsLabel
-        switch style {
-        // Gains and filter mixes change in 50 ms steps: a big step is an
-        // audible click, so every send and filter switch ramps over many ticks.
-        case .echo:
-            setVolumes(outgoing: 1, incoming: inGain)
-            effect(outgoing, fx, "volume@dry", "volume", outGain)
-            // The last bar feeds the echo, rising to its middle and back to 0 at its end.
-            let barBeats = Double(TrackAnalyzer.beatsPerBar)
-            let intoBar = (t - 1) * Double(beats) + barBeats
-            effect(outgoing, fx, "volume@echosend", "volume", max(0, min(intoBar, barBeats - intoBar)) / (barBeats / 2) * strength)
-        case .wash:
-            setVolumes(outgoing: 1, incoming: inGain)
-            effect(outgoing, fx, "volume@dry", "volume", outGain)
-            // Back to 0 over the last 2 beats, so the reverb keeps a tail, not a cut.
-            let fadeOut = (1 - t) * Double(beats) / 2
-            effect(outgoing, fx, "volume@verbsend", "volume", max(0, min(1, (t - 0.5) * 2, fadeOut)) * strength)
-        case .sweep:
-            setVolumes(outgoing: outGain, incoming: inGain)
-            // A filter at the edge of hearing still shifts the bass phase,
-            // so switching it on or off at once clicks: its mix fades instead.
-            if t < 0.5 {
-                let cutoff = MixPlanner.sweep(from: lowPassStart, to: Self.lowPassSweep.to, progress: t * 2)
-                effect(incoming, PlayerController.lowPassLabel, "lowpass", "f", cutoff)
-                effect(outgoing, PlayerController.highPassLabel, "highpass", "m", t * 2)
-            } else {
-                let cutoff = MixPlanner.sweep(from: Self.highPassSweep.from, to: highPassEnd, progress: (t - 0.5) * 2)
-                effect(incoming, PlayerController.lowPassLabel, "lowpass", "m", 1 - (t - 0.5) * 2)
-                effect(outgoing, PlayerController.highPassLabel, "highpass", "f", cutoff)
-                effect(outgoing, PlayerController.highPassLabel, "highpass", "m", 1)
-            }
-        case .swap:
-            setVolumes(outgoing: outGain, incoming: inGain)
-            applySwap(t: t, strength: strength)
-        case .riser:
-            applyRiser(t: t, beats: beats, strength: strength)
-        case .tapeStop:
-            applyTapeStop(t: t, beats: beats)
-        case .blend, .loop:
-            setVolumes(outgoing: outGain, incoming: inGain)
-        }
+        if let dry = frame.dry { effect(outgoing, fx, "volume@dry", "volume", dry) }
+        if let send = frame.echoSend { effect(outgoing, fx, "volume@echosend", "volume", send) }
+        if let send = frame.verbSend { effect(outgoing, fx, "volume@verbsend", "volume", send) }
+        if let speed = frame.outSpeed { effect(outgoing, "speed", "speed", "speed", (tapeBaseSpeed ?? 1) * speed, property: true) }
     }
 
-    /// Filter values set before the incoming deck is heard: it's still at volume 0.
-    private func startEffects(_ style: MixPlanner.Style, incoming: MpvDeck, outgoing: MpvDeck) {
-        switch style {
-        case .sweep:
-            effect(incoming, PlayerController.lowPassLabel, "lowpass", "f", lowPassStart)
-            effect(incoming, PlayerController.lowPassLabel, "lowpass", "m", 1)
-            // Off (m=0) while it moves from its 1 kHz rest to the sweep start.
-            effect(outgoing, PlayerController.highPassLabel, "highpass", "f", Self.highPassSweep.from)
-        case .swap:
-            // Only the incoming highs at first; the outgoing low-pass waits open.
-            effect(incoming, PlayerController.highPassLabel, "highpass", "f", swapHighs)
-            effect(incoming, PlayerController.highPassLabel, "highpass", "m", 1)
-            effect(outgoing, PlayerController.lowPassLabel, "lowpass", "f", Self.lowPassSweep.to)
-        case .riser:
-            // Off (m=0) while it moves from its 1 kHz rest to the bottom.
-            effect(outgoing, PlayerController.highPassLabel, "highpass", "f", Self.highPassSweep.from)
-        case .tapeStop:
+    private func filter(_ deck: MpvDeck, _ label: String, _ target: String, _ filter: MixFrame.Filter) {
+        if let cutoff = filter.cutoff { effect(deck, label, target, "f", cutoff) }
+        if let mix = filter.mix { effect(deck, label, target, "m", mix) }
+    }
+
+    /// Filter values set before the incoming deck is heard, and the tape stop's starting speed.
+    private func startEffects(_ style: MixPlanner.Style, outgoing: MpvDeck) {
+        if style == .tapeStop {
             // The outgoing song slows from its own speed, pitch and all.
             tapeBaseSpeed = player.speed(of: outgoing)
             player.deck(outgoing, set: "audio-pitch-correction", "no")
-        case .blend, .echo, .wash, .loop:
-            break
         }
-    }
-
-    /// Where the incoming high-pass starts for a swap.
-    private var swapHighs: Double {
-        MixPlanner.sweep(from: Self.highPassSweep.from, to: Self.swapHighs, progress: effectStrength)
-    }
-
-    /// Swap: highs, then mids. The incoming high-pass opens downward over the first half.
-    /// The bass swaps on the halfway bar; then the outgoing low-pass closes down to its bass.
-    private func applySwap(t: Double, strength: Double) {
-        guard let incoming, let outgoing else { return }
-        if t < 0.5 {
-            effect(incoming, PlayerController.highPassLabel, "highpass", "f",
-                   MixPlanner.sweep(from: swapHighs, to: Self.highPassSweep.from, progress: t * 2))
-            effect(incoming, PlayerController.highPassLabel, "highpass", "m", 1)
-        } else {
-            let bass = MixPlanner.sweep(from: Self.lowPassSweep.to, to: Self.swapBass, progress: strength)
-            effect(incoming, PlayerController.highPassLabel, "highpass", "m", 1 - (t - 0.5) * 2)
-            effect(outgoing, PlayerController.lowPassLabel, "lowpass", "f",
-                   MixPlanner.sweep(from: Self.lowPassSweep.to, to: bass, progress: (t - 0.5) * 2))
-            effect(outgoing, PlayerController.lowPassLabel, "lowpass", "m", min(1, (t - 0.5) * 8))
-        }
-    }
-
-    /// Riser: the build. The outgoing low end thins and a reverb swells. On the halfway bar its dry
-    /// sound drops out over a beat, the reverb rings on, and the incoming song lands at full.
-    private func applyRiser(t: Double, beats: Int, strength: Double) {
-        guard let outgoing else { return }
-        let build = min(1, t * 2)
-        let dropped = min(1, max(0, (t - 0.5) * Double(beats)))
-        let top = MixPlanner.sweep(from: Self.highPassSweep.from, to: Self.riserHighPass, progress: strength)
-        setVolumes(outgoing: 1, incoming: dropped * duck(t))
-        effect(outgoing, PlayerController.highPassLabel, "highpass", "f",
-               MixPlanner.sweep(from: Self.highPassSweep.from, to: top, progress: build))
-        effect(outgoing, PlayerController.highPassLabel, "highpass", "m", min(1, t * 8))
-        effect(outgoing, PlayerController.effectsLabel, "volume@dry", "volume", 1 - dropped)
-        effect(outgoing, PlayerController.effectsLabel, "volume@verbsend", "volume", build * build * 0.8 * strength * (1 - dropped))
-    }
-
-    /// Tape stop: the last beats before halfway slow the outgoing song down to a stop, its pitch
-    /// falling with it; the incoming song starts on the halfway bar, faded in over a beat.
-    private func applyTapeStop(t: Double, beats: Int) {
-        guard let outgoing else { return }
-        let stop = min(0.5, Self.tapeStopBeats / Double(beats))
-        let slowed = min(1, max(0, (t - (0.5 - stop)) / stop))
-        let dropped = min(1, max(0, (t - 0.5) * Double(beats)))
-        setVolumes(outgoing: (1 - slowed).squareRoot(), incoming: dropped * duck(t))
-        let speed = (tapeBaseSpeed ?? 1) * (1 - (1 - Self.tapeStopSpeed) * slowed)
-        effect(outgoing, "speed", "speed", "speed", speed, property: true)
+        apply(MixFrame.start(style, strength: effectStrength))
     }
 
     /// Transition Effects setting (0...1), read live so it can be tuned by
@@ -651,34 +544,6 @@ final class Crossfade {
     /// sweep filters travel.
     private var effectStrength: Double {
         min(1, max(0, SettingsStore.shared.transitionEffects))
-    }
-
-    /// Where the incoming low-pass starts: at full strength 300 Hz, at zero
-    /// strength already open.
-    private var lowPassStart: Double {
-        MixPlanner.sweep(from: Self.lowPassSweep.to, to: Self.lowPassSweep.from, progress: effectStrength)
-    }
-
-    /// Where the outgoing high-pass ends up.
-    private var highPassEnd: Double {
-        MixPlanner.sweep(from: Self.highPassSweep.from, to: Self.highPassSweep.to, progress: effectStrength)
-    }
-
-    /// Incoming level factor at progress `t`: held at `duckLevel` while the
-    /// outgoing song still sings over it, then released over 2 beats.
-    private func duck(_ t: Double) -> Double {
-        guard let plan, let until = plan.mix.duckUntil, let beats = plan.mix.beats else { return 1 }
-        let release = min(1, max(0, (t - until) * Double(beats) / 2))
-        return MixPlanner.duckLevel + (1 - MixPlanner.duckLevel) * release
-    }
-
-    /// How long a style's tail rings after the mix, nil when it has none.
-    private func tailSeconds(_ style: MixPlanner.Style, period: Double) -> Double? {
-        switch style {
-        case .echo: MixPlanner.echoTail(period: period)
-        case .wash, .riser: MixPlanner.washTail
-        case .blend, .sweep, .loop, .swap, .tapeStop: nil
-        }
     }
 
     /// Starts the incoming deck. False (and reset) when a deck is missing.
