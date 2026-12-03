@@ -339,19 +339,8 @@ final class SearchViewModel {
             let searchRaw = try await SearchService.shared.search(query: query)
             guard query == submittedQuery else { return }
 
-            if let local = await localResults {
-                localSongs = local.songs
-                localArtists = local.artists
-                localAlbums = local.albums
-                localPlaylists = local.playlists
-            }
-
-            results = SearchParser.parseSearchResults(from: searchRaw)
-            selectedSectionFilter = nil
-            isShowingLibrary = false
-            extractHero()
-            let summary = results.map { "\($0.title):\($0.items.count)" }.joined(separator: ", ")
-            Log.search.debug("Results for '\(query)': [\(summary)] hero=\(heroArtist?.name ?? "none")")
+            let local = await localResults
+            show(searchRaw, local: local, for: query)
             let hasResults = !results.isEmpty || heroArtist != nil
             if hasResults { phase = .results }
             await addVideos(for: query)
@@ -365,6 +354,21 @@ final class SearchViewModel {
                 phase = .failed
             }
         }
+    }
+
+    private func show(_ searchRaw: [String: Any], local: SearchService.LocalSearchResults?, for query: String) {
+        if let local {
+            localSongs = local.songs
+            localArtists = local.artists
+            localAlbums = local.albums
+            localPlaylists = local.playlists
+        }
+        results = SearchParser.parseSearchResults(from: searchRaw)
+        selectedSectionFilter = nil
+        isShowingLibrary = false
+        extractHero()
+        let summary = results.map { "\($0.title):\($0.items.count)" }.joined(separator: ", ")
+        Log.search.debug("Results for '\(query)': [\(summary)] hero=\(heroArtist?.name ?? "none")")
     }
 
     /// The main results have only a few videos. YouTube's Videos filter finds more.

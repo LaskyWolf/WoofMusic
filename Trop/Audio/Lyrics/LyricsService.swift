@@ -54,6 +54,12 @@ actor LyricsService {
     }
 
     func fetchLyrics(videoId: String) async throws -> [LyricLine] {
+        if let known = try await knownLyrics(videoId: videoId) { return known }
+        return try await fetchFresh(videoId: videoId)
+    }
+
+    /// Edited, cached or already-loading lyrics; throws for a song recently found without any.
+    private func knownLyrics(videoId: String) async throws -> [LyricLine]? {
         if let custom = customEntry(for: videoId) {
             await updateAvailability(videoId: videoId, available: true, providerName: custom.providerName)
             return custom.lines
@@ -70,6 +76,11 @@ actor LyricsService {
             guard let result = try await flight.value else { throw LyricsError.notFound }
             return result.lines
         }
+        return nil
+    }
+
+    /// Asks the providers. Songs without lyrics are remembered for a while.
+    private func fetchFresh(videoId: String) async throws -> [LyricLine] {
         // Stored before the first await, so callers arriving meanwhile share it.
         let flight = Task<FetchResult?, Error> {
             guard let query = await resolveQuery(videoId: videoId) else { return nil }

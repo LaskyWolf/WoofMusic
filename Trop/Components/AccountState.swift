@@ -127,18 +127,7 @@ final class AccountState {
         defer { isFetchingAccountInfo = false }
         let startedEpoch = sessionEpoch
         for attempt in 1...3 {
-            let info: AccountInfo
-            do {
-                info = try await InnerTubeClient.tropShared.accountInfo()
-            } catch {
-                if error.isCancellation { return }
-                if error is URLError {
-                    Log.loginViewModel.notice("fetchAccountInfo: attempt \(attempt) failed: \(error)")
-                } else {
-                    Log.loginViewModel.error("fetchAccountInfo: attempt \(attempt) failed: \(error)")
-                }
-                return
-            }
+            guard let info = await requestAccountInfo(attempt: attempt) else { return }
             // The answer belongs to the profile that asked.
             guard startedEpoch == sessionEpoch else { return }
             guard !info.name.isEmpty, info.name != "Guest" else {
@@ -146,13 +135,7 @@ final class AccountState {
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
                     continue
                 }
-                Log.loginViewModel.notice("fetchAccountInfo: giving up — menu stayed guest-shaped")
-                if !hasAttemptedTokenRefresh {
-                    hasAttemptedTokenRefresh = true
-                    // Release the guard so the fetch after the renewal can run.
-                    isFetchingAccountInfo = false
-                    await refreshRotatedSession()
-                }
+                await giveUpOnGuestMenu()
                 return
             }
             accountName = info.name
@@ -165,6 +148,31 @@ final class AccountState {
             if accountImageUrl != nil || attempt == 3 { return }
             try? await Task.sleep(nanoseconds: 2_000_000_000)
         }
+    }
+
+    /// Nil when the request failed; a network error is expected, anything else is logged as an error.
+    private func requestAccountInfo(attempt: Int) async -> AccountInfo? {
+        do {
+            return try await InnerTubeClient.tropShared.accountInfo()
+        } catch {
+            if error.isCancellation { return nil }
+            if error is URLError {
+                Log.loginViewModel.notice("fetchAccountInfo: attempt \(attempt) failed: \(error)")
+            } else {
+                Log.loginViewModel.error("fetchAccountInfo: attempt \(attempt) failed: \(error)")
+            }
+            return nil
+        }
+    }
+
+    /// The menu still looks signed out: renew the session once.
+    private func giveUpOnGuestMenu() async {
+        Log.loginViewModel.notice("fetchAccountInfo: giving up — menu stayed guest-shaped")
+        guard !hasAttemptedTokenRefresh else { return }
+        hasAttemptedTokenRefresh = true
+        // Release the guard so the fetch after the renewal can run.
+        isFetchingAccountInfo = false
+        await refreshRotatedSession()
     }
 
     /// Renews the rotating session tokens through a hidden webview (Google

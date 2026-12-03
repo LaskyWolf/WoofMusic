@@ -148,29 +148,12 @@ actor LyricsManager {
 
         // Returns as soon as no higher-priority provider is still pending,
         // instead of waiting for every provider (each up to 10 s).
-        // Each child returns its index, its hit, and its error when it could
-        // not reach the provider (a `LyricsError` is an answer: no match).
         let (winner, networkError) = await withTaskGroup(
             of: (Int, ProviderHit?, (any Error)?).self,
             returning: (ProviderHit?, (any Error)?).self
         ) { group in
             for (index, provider) in candidates {
-                group.addTask {
-                    do {
-                        let fetched = try await Self.withTimeout(seconds: 10) {
-                            try await provider.fetch(query: query)
-                        }
-                        let lines = LyricsParsing.droppingPlaceholder(LyricsParsing.droppingCredits(fetched))
-                        guard !lines.isEmpty, !wordTimedOnly || lines.contains(where: { $0.words != nil }) else {
-                            return (index, nil, nil)
-                        }
-                        return (index, ProviderHit(order: index, lines: lines, providerName: provider.name), nil)
-                    } catch is LyricsError {
-                        return (index, nil, nil)
-                    } catch {
-                        return (index, nil, error)
-                    }
-                }
+                group.addTask { await Self.ask(provider, order: index, query: query, wordTimedOnly: wordTimedOnly) }
             }
             var pending = Set(candidates.map(\.index))
             var winner: ProviderHit?
@@ -191,6 +174,23 @@ actor LyricsManager {
         }
         if winner == nil, let networkError { throw networkError }
         return winner
+    }
+
+    /// One provider's answer: its order, its hit, and its error when it could not
+    /// be reached (a `LyricsError` is an answer: no match).
+    private static func ask(
+        _ provider: LyricsProvider, order index: Int, query: LyricsQuery, wordTimedOnly: Bool
+    ) async -> (Int, ProviderHit?, (any Error)?) {
+        do {
+            let fetched = try await withTimeout(seconds: 10) { try await provider.fetch(query: query) }
+            let lines = LyricsParsing.droppingPlaceholder(LyricsParsing.droppingCredits(fetched))
+            guard !lines.isEmpty, !wordTimedOnly || lines.contains(where: { $0.words != nil }) else { return (index, nil, nil) }
+            return (index, ProviderHit(order: index, lines: lines, providerName: provider.name), nil)
+        } catch is LyricsError {
+            return (index, nil, nil)
+        } catch {
+            return (index, nil, error)
+        }
     }
 
     private static func withTimeout<T: Sendable>(seconds: Double, work: @escaping @Sendable () async throws -> T) async throws -> T {
