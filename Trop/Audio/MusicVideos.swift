@@ -94,17 +94,6 @@ final class MusicVideos {
     }
 }
 
-extension SongItem {
-    /// Saved songs keep all their artists in one name, so each part counts too.
-    var matchTrack: VideoMatch.Track {
-        let names = artists.flatMap { artist in
-            [artist.name] + artist.name.components(separatedBy: CharacterSet(charactersIn: ",&"))
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-        }
-        return VideoMatch.Track(title: title, artists: names, duration: duration)
-    }
-}
-
 /// A music video's picture. mpv plays the sound, and the picture follows its time.
 @MainActor
 @Observable

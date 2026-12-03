@@ -247,6 +247,15 @@ struct SongItem: Codable, Hashable {
     /// A row without a type can still say "Video" in its subtitle.
     var isMusicVideo: Bool { musicVideoType.map { Self.videoTypes.contains($0) } ?? (isVideo == true) }
 
+    /// Saved songs keep all their artists in one name, so each part counts too.
+    var matchTrack: VideoMatch.Track {
+        let names = artists.flatMap { artist in
+            [artist.name] + artist.name.components(separatedBy: CharacterSet(charactersIn: ",&"))
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+        }
+        return VideoMatch.Track(title: title, artists: names, duration: duration)
+    }
+
     /// Unavailable songs show greyed out and never enter the queue or the download counts.
     var isAvailable: Bool { isUnavailable != true }
 
