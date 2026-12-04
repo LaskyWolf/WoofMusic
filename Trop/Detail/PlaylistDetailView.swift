@@ -144,25 +144,28 @@ final class PlaylistDetailViewModel {
         lastMove = Task {
             await previous?.value
             // A move made after one that failed started from an order that was never saved, so it's dropped.
-            if !isRestoringOrder {
-                do {
-                    if let action {
-                        try await PlaylistSongEdits.edit(playlistId, [action])
-                        if !hasCheckedOrder { try await keepOrder(rowIds) }
-                    }
-                    try await SyncBridge.store.savePlaylistOrder(order, playlistId: playlistId)
-                } catch {
-                    Log.playlistDetail.error("Failed to move a song in \(self.playlistId): \(error)")
-                    editError = error.localizedDescription
-                    // The last order that was saved. The page loads again below, if there's a connection.
-                    playlist?.songs = before
-                    isRestoringOrder = true
-                }
-            }
+            if !isRestoringOrder { await saveMove(action, rowIds: rowIds, order: order, restoring: before) }
             if isRestoringOrder, move == moveCount {
                 await fetch()
                 isRestoringOrder = false
             }
+        }
+    }
+
+    /// Sends a move to YouTube and saves the order. On failure the page goes back to `before`.
+    private func saveMove(_ action: [String: Any]?, rowIds: [String?], order: [String], restoring before: [SongItem]) async {
+        do {
+            if let action {
+                try await PlaylistSongEdits.edit(playlistId, [action])
+                if !hasCheckedOrder { try await keepOrder(rowIds) }
+            }
+            try await SyncBridge.store.savePlaylistOrder(order, playlistId: playlistId)
+        } catch {
+            Log.playlistDetail.error("Failed to move a song in \(self.playlistId): \(error)")
+            editError = error.localizedDescription
+            // The last order that was saved. The page loads again below, if there's a connection.
+            playlist?.songs = before
+            isRestoringOrder = true
         }
     }
 
