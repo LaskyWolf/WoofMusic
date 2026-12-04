@@ -208,17 +208,7 @@ struct MiniPlayerBarView: View {
 
     private func dragGesture(pageWidth: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 10, coordinateSpace: .local)
-            .onChanged { value in
-                guard !isCommitting else { return }
-                // The first movement decides: sideways changes song, up or down opens or closes.
-                if dragAxis == nil {
-                    dragAxis = abs(value.translation.width) > abs(value.translation.height) ? .horizontal : .vertical
-                }
-                guard dragAxis == .horizontal else { return }
-                let minOffset = np.hasNext ? -pageWidth : 0
-                let maxOffset = np.hasPrevious ? pageWidth : 0
-                dragOffset = min(max(value.translation.width, minOffset), maxOffset)
-            }
+            .onChanged { value in dragChanged(value.translation, pageWidth: pageWidth) }
             .onEnded { value in
                 guard !isCommitting else { return }
                 defer { dragAxis = nil }
@@ -231,6 +221,19 @@ struct MiniPlayerBarView: View {
                     break
                 }
             }
+    }
+
+    private func dragChanged(_ translation: CGSize, pageWidth: CGFloat) {
+        guard !isCommitting else { return }
+        // The first movement decides: sideways changes song, up or down opens or closes.
+        if dragAxis == nil {
+            dragAxis = abs(translation.width) > abs(translation.height) ? .horizontal : .vertical
+        }
+        guard dragAxis == .horizontal else { return }
+        // The bar only follows the finger towards a song that exists.
+        let minOffset = np.hasNext ? -pageWidth : 0
+        let maxOffset = np.hasPrevious ? pageWidth : 0
+        dragOffset = min(max(translation.width, minOffset), maxOffset)
     }
 
     /// Up opens the player. Down closes the bar: the song stops and the queue empties.
