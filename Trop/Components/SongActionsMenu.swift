@@ -13,8 +13,8 @@ import SwiftUI
 struct SongActionsMenu<MenuLabel: View>: View {
     let song: SongItem
     var showsQueueActions = true
-    /// The full player's menu also offers the sleep timer.
-    var showsSleepTimer = false
+    /// The full player's menu also offers the video, the sleep timer and Listen Together.
+    var isPlayerMenu = false
     /// Collapses the full player so a pushed page is visible underneath.
     var onCollapseRequest: (() -> Void)?
     var onNavigate: ((DetailRoute) -> Void)?
@@ -31,7 +31,7 @@ struct SongActionsMenu<MenuLabel: View>: View {
     @ViewBuilder var label: () -> MenuLabel
 
     private enum Sheet: Identifiable {
-        case playlist, radio, details, similar, artists, sleepTimer, shareCard, shareSong, listenTogether
+        case playlist, radio, details, similar, artists, sleepTimer, shareCard, shareSong, listenTogether, devices
         var id: Self { self }
     }
 
@@ -42,6 +42,9 @@ struct SongActionsMenu<MenuLabel: View>: View {
     @State private var confirmRemoveDownload = false
     @State private var confirmRemoveFromPlaylist = false
     @State private var isResolvingArtist = false
+
+    /// Added from Files: nothing that needs YouTube works for it.
+    private var isLocal: Bool { LocalSong.isLocal(song.videoId) }
 
     var body: some View {
         host {
@@ -59,44 +62,15 @@ struct SongActionsMenu<MenuLabel: View>: View {
                 }
             }
 
-            if showsQueueActions, song.isAvailable {
-                Section {
-                    Button("Play Next", systemImage: "text.insert") {
-                        Haptics.success()
-                        NowPlaying.shared.enqueueNext(song)
-                    }
-                    Button("Add to Queue", systemImage: "text.append", action: addToQueue)
-                    if ListenTogether.shared.isGuest {
-                        Button("Suggest to Room", systemImage: "person.2.wave.2") {
-                            ListenTogether.shared.suggest(song)
-                        }
-                    }
-                }
-            }
+            queueSection
 
-            if song.isAvailable {
+            if song.isAvailable, !isLocal {
                 DownloadMenuButton(song: song)
             }
 
-            if showsSleepTimer {
-                sleepTimerMenu
-                Button(
-                    ListenTogether.shared.roomCode.map { "Listen Together · \($0)" } ?? "Listen Together…",
-                    systemImage: "person.2.wave.2"
-                ) { sheet = .listenTogether }
-            }
+            if isPlayerMenu { playerItems }
 
-            // The rarer actions share one item, so the menu fits the screen without scrolling.
-            Menu("More", systemImage: "ellipsis.circle") {
-                if song.isAvailable {
-                    Button("Start Radio…", systemImage: "dot.radiowaves.left.and.right") { sheet = .radio }
-                }
-                PinMenuButton(song: song, pin: pin)
-                ShareCardMenuButton(videoId: song.videoId) { sheet = .shareCard }
-                if let onSelect {
-                    Button("Select", systemImage: "checkmark.circle", action: onSelect)
-                }
-            }
+            moreMenu
 
             RemoveMenuItems(
                 song: song, canRemove: onRemove != nil,
@@ -104,19 +78,7 @@ struct SongActionsMenu<MenuLabel: View>: View {
                 confirmRemoveDownload: $confirmRemoveDownload
             )
 
-            Menu("Go To", systemImage: "arrow.forward.circle") {
-                if !song.artists.filter({ !$0.name.isEmpty }).isEmpty {
-                    Button("Artist", systemImage: "music.mic", action: handleViewArtist)
-                        .disabled(isResolvingArtist)
-                }
-                if let albumId = song.firstAlbumBrowseId {
-                    Button("Album", systemImage: "square.stack") {
-                        navigate(.album(browseId: albumId))
-                    }
-                }
-                Button("Similar Songs…", systemImage: "sparkles") { sheet = .similar }
-                Button("Song Details…", systemImage: "info.circle") { sheet = .details }
-            }
+            goToMenu
         }
         .confirmationDialog("Remove this download?", isPresented: $confirmRemoveDownload,
                             titleVisibility: .visible) {
@@ -128,63 +90,117 @@ struct SongActionsMenu<MenuLabel: View>: View {
                             titleVisibility: .visible) {
             Button("Remove", role: .destructive) { onRemove?() }
         }
-        .sheet(item: $sheet) { sheet in
-            switch sheet {
-            case .playlist:
-                AddSongToPlaylistSheet(song: song)
-            case .radio:
-                RadioOptionsSheet(song: song)
-            case .details:
-                NavigationStack {
-                    SongDetailsView(song: song)
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Done") { self.sheet = nil }
-                            }
-                        }
+        .sheet(item: $sheet) { sheetContent($0) }
+    }
+
+    @ViewBuilder private var queueSection: some View {
+        if showsQueueActions, song.isAvailable {
+            Section {
+                Button("Play Next", systemImage: "text.insert") {
+                    Haptics.success()
+                    NowPlaying.shared.enqueueNext(song)
                 }
-                .appSheetChrome()
-            case .similar:
-                NavigationStack {
-                    SimilarSongsView(
-                        song: song,
-                        onNavigate: { navigate($0) },
-                        onPlaySong: { similar, songs in
-                            self.sheet = nil
-                            PlaybackQueue.play(similar, in: songs, log: Log.search, context: "SimilarTo tap")
-                            AppRouter.shared.expandPlayer()
-                        }
-                    )
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { self.sheet = nil }
-                        }
+                Button("Add to Queue", systemImage: "text.append", action: addToQueue)
+                if ListenTogether.shared.isGuest, !isLocal {
+                    Button("Suggest to Room", systemImage: "person.2.wave.2") {
+                        ListenTogether.shared.suggest(song)
                     }
                 }
-                .appSheetChrome()
-            case .artists:
-                ArtistPickerSheet(artists: song.artists.filter { !$0.name.isEmpty }) { artist in
-                    self.sheet = nil
-                    openArtist(artist)
-                }
-            case .sleepTimer:
-                SleepTimerSheet()
-            case .shareCard:
-                LyricShareComposer(videoId: song.videoId)
-            case .shareSong:
-                SongShareSheet(song: song)
-            case .listenTogether:
-                // Its own stack only as a sheet: Settings pushes it into its stack.
-                NavigationStack {
-                    ListenTogetherView()
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Done") { self.sheet = nil }
-                            }
-                        }
-                }
-                .appSheetChrome()
             }
+        }
+    }
+
+    @ViewBuilder private var playerItems: some View {
+        VideoMenuButton(song: song)
+        sleepTimerMenu
+        Button(
+            ListenTogether.shared.roomCode.map { "Listen Together · \($0)" } ?? "Listen Together…",
+            systemImage: "person.2.wave.2"
+        ) { sheet = .listenTogether }
+        Button("Devices…", systemImage: "macbook.and.iphone") { sheet = .devices }
+    }
+
+    @ViewBuilder private var moreMenu: some View {
+        // The rarer actions share one item, so the menu fits the screen without scrolling.
+        Menu("More", systemImage: "ellipsis.circle") {
+            if song.isAvailable, !isLocal {
+                Button("Start Radio…", systemImage: "dot.radiowaves.left.and.right") { sheet = .radio }
+            }
+            PinMenuButton(song: song, pin: pin)
+            ShareCardMenuButton(videoId: song.videoId) { sheet = .shareCard }
+            if let onSelect {
+                Button("Select", systemImage: "checkmark.circle", action: onSelect)
+            }
+        }
+    }
+
+    private var goToMenu: some View {
+        Menu("Go To", systemImage: "arrow.forward.circle") {
+            if !song.namedArtists.isEmpty {
+                Button("Artist", systemImage: "music.mic", action: handleViewArtist)
+                    .disabled(isResolvingArtist)
+            }
+            if let albumId = song.firstAlbumBrowseId {
+                Button("Album", systemImage: "square.stack") {
+                    navigate(.album(browseId: albumId))
+                }
+            }
+            if !isLocal {
+                Button("Similar Songs…", systemImage: "sparkles") { sheet = .similar }
+            }
+            Button("Song Details…", systemImage: "info.circle") { sheet = .details }
+        }
+    }
+
+    /// A sheet page in its own navigation stack, with a Done button.
+    private func doneStack(@ViewBuilder _ content: () -> some View) -> some View {
+        NavigationStack {
+            content()
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { sheet = nil }
+                    }
+                }
+        }
+        .appSheetChrome()
+    }
+
+    @ViewBuilder private func sheetContent(_ sheet: Sheet) -> some View {
+        switch sheet {
+        case .playlist:
+            AddSongToPlaylistSheet(song: song)
+        case .radio:
+            RadioOptionsSheet(song: song)
+        case .details:
+            doneStack { SongDetailsView(song: song) }
+        case .similar:
+            doneStack {
+                SimilarSongsView(
+                    song: song,
+                    onNavigate: { navigate($0) },
+                    onPlaySong: { similar, songs in
+                        self.sheet = nil
+                        PlaybackQueue.play(similar, in: songs, log: Log.search, context: "SimilarTo tap")
+                        AppRouter.shared.expandPlayer()
+                    }
+                )
+            }
+        case .artists:
+            ArtistPickerSheet(artists: song.namedArtists) { artist in
+                self.sheet = nil
+                openArtist(artist)
+            }
+        case .sleepTimer:
+            SleepTimerSheet()
+        case .shareCard:
+            LyricShareComposer(videoId: song.videoId)
+        case .shareSong:
+            SongShareSheet(song: song)
+        case .listenTogether:
+            // Its own stack only as a sheet: Settings pushes it into its stack.
+            doneStack { ListenTogetherView() }
+        case .devices:
+            DevicesView()
         }
     }
 
@@ -236,7 +252,7 @@ struct SongActionsMenu<MenuLabel: View>: View {
 
     private func handleViewArtist() {
         guard !isResolvingArtist else { return }
-        let namedArtists = song.artists.filter { !$0.name.isEmpty }
+        let namedArtists = song.namedArtists
         if namedArtists.count > 1 {
             sheet = .artists
             return
@@ -261,19 +277,13 @@ struct SongActionsMenu<MenuLabel: View>: View {
             var browseId: String?
             do {
                 let json = try await SearchService.shared.search(query: name)
-                let wanted = name.trimmingCharacters(in: .whitespacesAndNewlines)
                 let artists = SearchParser.parseSearchResults(from: json)
                     .flatMap(\.items)
                     .compactMap { item -> ArtistItem? in
                         if case .artist(let artist) = item { return artist }
                         return nil
                     }
-                // Prefer the exact name; otherwise trust search ranking.
-                let exact = artists.first {
-                    $0.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                        .caseInsensitiveCompare(wanted) == .orderedSame
-                }
-                browseId = (exact ?? artists.first)?.browseId
+                browseId = artists.bestMatch(forName: name)?.browseId
             } catch {
                 browseId = nil
             }
@@ -281,6 +291,24 @@ struct SongActionsMenu<MenuLabel: View>: View {
                 navigate(.artist(browseId: browseId))
             }
         }
+    }
+}
+
+extension SongItem {
+    /// The artists Go To can open: those with a name.
+    var namedArtists: [YTArtist] { artists.filter { !$0.name.isEmpty } }
+}
+
+extension [ArtistItem] {
+    /// The artist with exactly this name, ignoring case and outer spaces.
+    /// Otherwise the first one, as search ranks them.
+    func bestMatch(forName name: String) -> ArtistItem? {
+        let wanted = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let exact = first {
+            $0.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                .caseInsensitiveCompare(wanted) == .orderedSame
+        }
+        return exact ?? first
     }
 }
 
@@ -298,6 +326,22 @@ private struct LikeMenuButton: View {
         Button(liked ? "Unlike" : "Like", systemImage: liked ? "heart.fill" : "heart") {
             if liked { Haptics.impact() } else { Haptics.success() }
             Task { await likeStore.toggle(song: song) }
+        }
+    }
+}
+
+/// Switches the full player between the song and its video. Only for songs that have one.
+private struct VideoMenuButton: View {
+    let song: SongItem
+    private let videos = MusicVideos.shared
+
+    var body: some View {
+        if videos.hasVideo(song) {
+            let isShown = videos.showsVideo(song)
+            Button(isShown ? "Hide Video" : "Show Video", systemImage: isShown ? "photo" : "play.rectangle") {
+                Haptics.selection()
+                videos.toggle()
+            }
         }
     }
 }
@@ -525,7 +569,7 @@ private struct ArtistPickerRow: View {
             return ArtworkURLs.sized(saved, width: pixels, height: pixels)
         }
         guard let json = try? await InnerTubeClient.tropShared.browse(browseId: browseId) else { return nil }
-        let page = ArtistDetailViewModel.parseArtistDetail(from: json, browseId: browseId)
+        let page = ArtistPageParser.parse(json, browseId: browseId)
         return ArtworkURLs.sized(page.thumbnailUrl, width: pixels, height: pixels)
     }
 }
@@ -724,47 +768,7 @@ struct AddSongToPlaylistSheet: View {
     var body: some View {
         NavigationStack {
             Group {
-                if isLoading {
-                    // Same rows and insets as the playlist list below.
-                    VStack(spacing: 0) {
-                        ForEach(0..<6, id: \.self) { _ in
-                            ShimmerMediaRow()
-                                .padding(.horizontal, 16)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                } else if playlists.isEmpty {
-                    ContentUnavailableView(
-                        "No Playlists",
-                        systemImage: "music.note.list",
-                        description: Text("Create one below to start collecting songs.")
-                    )
-                } else {
-                    List(playlists, id: \.id) { playlist in
-                        let isAdded = addedTo.contains(playlist.id)
-                        Button {
-                            addTo(playlist)
-                        } label: {
-                            HStack(spacing: 12) {
-                                MediaListRow(
-                                    url: playlist.thumbnailUrl,
-                                    title: playlist.name,
-                                    subtitle: (songCounts[playlist.id] ?? playlist.remoteSongCount).map { "\($0) songs" }
-                                )
-                                if isAdded {
-                                    Image(systemName: "checkmark")
-                                        .fontWeight(.semibold)
-                                        .foregroundStyle(.green)
-                                }
-                            }
-                        }
-                        .accessibilityAddTraits(isAdded ? .isSelected : [])
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-                    }
-                    .listStyle(.plain)
-                }
+                content
             }
             .navigationTitle("Add to Playlist")
             .navigationBarTitleDisplayMode(.inline)
@@ -788,15 +792,66 @@ struct AddSongToPlaylistSheet: View {
                 placeholder: "Playlist name",
                 text: $newPlaylistTitle,
                 okTitle: "Create",
-                message: Text(songs.count == 1
-                    ? "Adds “\(songs[0].title)” once created."
-                    : "Adds \(songs.count) songs once created.")
+                message: newPlaylistMessage
             ) {
                 Task { await createAndAdd() }
             }
             .task { await loadPlaylists() }
         }
         .appSheetChrome()
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if isLoading {
+            // Same rows and insets as the playlist list below.
+            VStack(spacing: 0) {
+                ForEach(0..<6, id: \.self) { _ in
+                    ShimmerMediaRow()
+                        .padding(.horizontal, 16)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        } else if playlists.isEmpty {
+            ContentUnavailableView(
+                "No Playlists",
+                systemImage: "music.note.list",
+                description: Text("Create one below to start collecting songs.")
+            )
+        } else {
+            List(playlists, id: \.id) { playlist in
+                playlistRow(playlist)
+            }
+            .listStyle(.plain)
+        }
+    }
+
+    private func playlistRow(_ playlist: PlaylistEntity) -> some View {
+        let isAdded = addedTo.contains(playlist.id)
+        return Button {
+            addTo(playlist)
+        } label: {
+            HStack(spacing: 12) {
+                MediaListRow(
+                    url: playlist.thumbnailUrl,
+                    title: playlist.name,
+                    subtitle: (songCounts[playlist.id] ?? playlist.remoteSongCount).map { "\($0) songs" }
+                )
+                if isAdded {
+                    Image(systemName: "checkmark")
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.green)
+                }
+            }
+        }
+        .accessibilityAddTraits(isAdded ? .isSelected : [])
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+    }
+
+    private var newPlaylistMessage: Text {
+        songs.count == 1 ? Text("Adds “\(songs[0].title)” once created.") : Text("Adds \(songs.count) songs once created.")
     }
 
     private func loadPlaylists() async {
@@ -942,6 +997,10 @@ struct SongDetailsView: View {
     // MARK: Helpers
 
     private func loadMetadata() async {
+        guard !LocalSong.isLocal(song.videoId) else {
+            viewCountText = "—"
+            return
+        }
         if song.duration <= 0 {
             if let duration = await InnerTubeClient.tropShared.resolveDuration(videoId: song.videoId) {
                 resolvedDuration = duration

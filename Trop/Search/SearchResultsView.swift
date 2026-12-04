@@ -196,6 +196,8 @@ struct SearchResultsView: View {
                         albumCarousel(items: section.items)
                     case "Podcasts":
                         podcastCarousel(items: section.items)
+                    case SearchParser.videosTitle where viewModel.selectedSectionFilter == nil:
+                        videoCarousel(items: section.items)
                     default:
                         ForEach(section.items, id: \.id) { item in
                             resultRow(item)
@@ -364,7 +366,23 @@ struct SearchResultsView: View {
                 }
             }
             .padding(.horizontal, DesignTokens.screenHPadding)
+            .padding(.top, DesignTokens.markRoom)
         }
+        .padding(.top, -DesignTokens.markRoom)
+    }
+
+    /// With the Videos filter on, they're listed as rows instead.
+    private func videoCarousel(items: [YTItem]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: DesignTokens.cardSpacing) {
+                ForEach(items, id: \.id) { item in
+                    YouTubeGridItemView(item: item, onTap: { handleItemTap(item) }, showsVideo: true)
+                }
+            }
+            .padding(.horizontal, DesignTokens.screenHPadding)
+            .padding(.top, DesignTokens.markRoom)
+        }
+        .padding(.top, -DesignTokens.markRoom)
     }
 
     /// Podcast shows as radio-dial tiles, like Home's podcast shelves.
@@ -455,17 +473,16 @@ struct SearchResultsView: View {
     }
 
     private var noRecentSearchesView: some View {
-        ContentUnavailableView(
-            "No Recent Searches",
-            systemImage: "magnifyingglass",
-            description: settings.isIncognito ? nil : Text("Your recent searches will appear here.")
-        )
+        ContentUnavailableView {
+            PupLabel(title: "No Recent Searches", page: .search)
+        } description: {
+            if !settings.isIncognito { Text("Your recent searches will appear here.") }
+        }
     }
 
     private func errorView(_ error: Error?) -> some View {
         RetryStateView(
             title: "Search failed",
-            systemImage: "exclamationmark.triangle",
             message: error?.localizedDescription ?? "Something went wrong.",
             retry: { viewModel.submit(viewModel.submittedQuery) }
         )

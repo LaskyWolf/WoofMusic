@@ -6,22 +6,27 @@
 import Combine
 import SwiftUI
 
-/// The account page pushed from Settings: picture, name, sign in or out,
-/// Woof Recap and the badge shelf. Recap and badges come from this device's
-/// history, so they work signed out too.
+/// The account page pushed from Settings: picture, name and email, Woof Recap,
+/// the badges, Settings Sync, the accounts and the app's version. Recap and badges
+/// come from this device's history and sync has its own code, so they work signed out too.
 struct ProfileView: View {
     @Environment(SettingsStore.self) private var settings
     private let account = AccountState.shared
 
     @State private var isEditingPicture = false
     @State private var confirmsSignOut = false
+    /// The newest earned first, then the closest to being earned.
     @State private var badges: [RecapBadge] = []
+    @State private var showsAllBadges = false
     @State private var lastMonthHasHistory = false
     @State private var recapInterval = RecapService.monthToDate()
     @State private var showsRecap = false
     @State private var selectedBadge: RecapBadge?
     /// Changing account while a song downloads would save it into the wrong profile.
     @State private var isDownloading = DownloadManager.shared.hasActiveDownloads
+
+    /// Three rows, so the accounts under them stay close.
+    private static let firstBadges = 9
 
     var body: some View {
         List {
@@ -31,62 +36,20 @@ struct ProfileView: View {
                     .listRowBackground(Color.clear)
             }
 
-            if account.isLoggedIn {
-                accountsSection
-            }
+            signInOrEmailSection
+
+            recapSection
+            if !badges.isEmpty { badgesSection }
 
             Section {
-                if account.isLoggedIn {
-                    Button("Sign Out", role: .destructive) { confirmsSignOut = true }
-                        .disabled(isDownloading && account.profiles.count > 1)
-                } else {
-                    Button {
-                        account.isLoginSheetPresented = true
-                    } label: {
-                        Label("Sign In to YouTube Music", systemImage: "person.crop.circle.badge.plus")
-                    }
-                    .tint(settings.accentColor)
-                }
-            } footer: {
-                if !account.isLoggedIn {
-                    Text("Sign in to sync your library.")
-                }
+                SyncCodeCard()
+            } header: {
+                Text("Sync")
             }
+
+            if account.isLoggedIn { signedInSections }
 
             AppUpdateSection()
-
-            Section {
-                recapRow("This Month's Recap", icon: "sparkles", interval: RecapService.monthToDate())
-                if lastMonthHasHistory {
-                    let last = RecapService.lastMonth()
-                    recapRow("\(RecapService.monthName(last)) Recap", icon: "calendar", interval: last)
-                }
-            } header: {
-                Text("Woof Recap")
-            } footer: {
-                if !settings.trackPlayHistory {
-                    Text("Turn on Track Play History in Settings to build your recap.")
-                }
-            }
-            // The recap is built from play history.
-            .disabled(!settings.trackPlayHistory)
-
-            Section {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 16) {
-                    ForEach(badges) { badge in
-                        Button { selectedBadge = badge } label: {
-                            BadgeTile(badge: badge)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.vertical, 8)
-            } header: {
-                Text("Badges")
-            } footer: {
-                Text("Badges come from what this account played on this iPhone.")
-            }
         }
         .listSectionSpacing(.compact)
         .navigationTitle("Profile")
@@ -102,27 +65,111 @@ struct ProfileView: View {
             Text("Its library and downloads stay on this iPhone for when you sign back in.")
         }
         .sheet(isPresented: $isEditingPicture, onDismiss: { Task { await account.fetchAccountInfo() } }) {
-            NavigationStack {
-                ProfilePictureWebView()
-                    .ignoresSafeArea(edges: .bottom)
-                    .navigationTitle("YouTube Studio")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { isEditingPicture = false }
-                        }
-                    }
-            }
+            pictureEditor
         }
         .sheet(item: $selectedBadge) { badge in
             BadgeDetailView(badge: badge)
-                .appSheetChrome([.medium])
+                .appSheetChrome()
         }
         .recapStory(isPresented: $showsRecap, interval: recapInterval)
-        .task(id: showsRecap) {
+        .onAppear { PlaySync.shared.start() }
+        .task(id: "\(showsRecap)-\(PlaySync.shared.changes)-\(settings.timeBender)") {
             // Also runs when the recap closes, so badges match what it showed.
             badges = await RecapService.lifetimeBadges()
             lastMonthHasHistory = await RecapService.hasHistory(in: RecapService.lastMonth())
+        }
+    }
+
+    @ViewBuilder
+    private var signInOrEmailSection: some View {
+        if !account.isLoggedIn {
+            signInSection
+        } else if let email = account.accountEmail {
+            Section {
+                LabeledContent("Email", value: email)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var signedInSections: some View {
+        accountsSection
+        Section {
+            Button("Sign Out", role: .destructive) { confirmsSignOut = true }
+                .disabled(isDownloading && account.profiles.count > 1)
+        }
+    }
+
+    private var pictureEditor: some View {
+        NavigationStack {
+            ProfilePictureWebView()
+                .ignoresSafeArea(edges: .bottom)
+                .navigationTitle("YouTube Studio")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { isEditingPicture = false }
+                    }
+                }
+        }
+    }
+
+    private var signInSection: some View {
+        Section {
+            Button {
+                account.isLoginSheetPresented = true
+            } label: {
+                Label("Sign In to YouTube Music", systemImage: "person.crop.circle.badge.plus")
+            }
+            .tint(settings.accentColor)
+        } footer: {
+            Text("Sign in to sync your library.")
+        }
+    }
+
+    private var recapSection: some View {
+        Section {
+            recapRow("This Month's Recap", icon: "calendar", interval: RecapService.monthToDate())
+            if lastMonthHasHistory {
+                let last = RecapService.lastMonth()
+                recapRow("\(RecapService.monthName(last)) Recap", icon: "calendar", interval: last)
+            }
+        } header: {
+            Text("Woof Recap")
+        } footer: {
+            if !settings.trackPlayHistory {
+                Text("Turn on Track Play History in Settings to build your recap.")
+            }
+        }
+        // The recap is built from play history.
+        .disabled(!settings.trackPlayHistory)
+    }
+
+    private var badgesSection: some View {
+        let shown = showsAllBadges ? badges : Array(badges.prefix(Self.firstBadges))
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .top), count: 3)
+        return Section {
+            LazyVGrid(columns: columns, spacing: 18) {
+                ForEach(shown) { badge in
+                    Button { selectedBadge = badge } label: {
+                        BadgeTile(badge: badge)
+                    }
+                    .buttonStyle(ZoomPressStyle())
+                }
+            }
+            .padding(.vertical, 8)
+            .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
+            .listRowSeparator(.hidden)
+            Button(showsAllBadges ? "Show Fewer Badges" : "Show All \(badges.count) Badges") {
+                showsAllBadges.toggle()
+            }
+            .tint(settings.accentColor)
+            .frame(maxWidth: .infinity)
+            .listRowSeparator(.hidden)
+        } header: {
+            Text("Badges, \(badges.filter(\.isUnlocked).count) of \(badges.count)")
+        } footer: {
+            Text("Badges come from what this account played. With a sync code, that includes your other devices.")
         }
     }
 
@@ -193,10 +240,12 @@ struct ProfileView: View {
             Text(account.isLoggedIn ? account.accountName : "Not Signed In")
                 .font(.title2.weight(.bold))
                 .lineLimit(1)
-            Text(account.isLoggedIn ? "YouTube Music" : "Recap and badges use this iPhone's history")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+            if let detail = account.isLoggedIn ? account.accountHandle : "Recap and badges use this iPhone's history" {
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
         }
         .padding(.vertical, 8)
     }
@@ -224,66 +273,32 @@ struct ProfileView: View {
 
 // MARK: - Badges
 
-/// A badge's hexagon gem: its colours when unlocked, grey and faded when locked.
-struct BadgeGem: View {
-    let kind: RecapBadge.Kind
-    var isUnlocked = true
-    var size: CGFloat = 52
-
-    var body: some View {
-        Text(kind.emoji)
-            .font(.system(size: size * 0.46))
-            .frame(width: size, height: size * 1.12)
-            .background(LinearGradient(colors: kind.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-            .clipShape(BadgeHexagon())
-            .grayscale(isUnlocked ? 0 : 1)
-            .opacity(isUnlocked ? 1 : 0.35)
-            .accessibilityHidden(true)
-    }
-}
-
-/// Gem, name with a lock when locked, and the rule or the progress toward it.
-struct BadgeTile: View {
+/// A badge's sticker, or its empty place in grey until it's earned.
+private struct BadgeTile: View {
     let badge: RecapBadge
-    var isNew = false
 
     var body: some View {
-        VStack(spacing: 5) {
-            BadgeGem(kind: badge.kind, isUnlocked: badge.isUnlocked)
-                .overlay(alignment: .topTrailing) {
-                    if isNew {
-                        Text("NEW")
-                            .font(.system(size: 9, weight: .heavy))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(SettingsStore.shared.accentColor, in: Capsule())
-                            .offset(x: 10, y: -2)
-                    }
-                }
-            HStack(spacing: 3) {
-                Text(badge.kind.name)
-                if !badge.isUnlocked {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 8))
-                }
-            }
-            .font(.caption.weight(.semibold))
-            .lineLimit(1)
-            Text(badge.isUnlocked ? badge.kind.summary : badge.progressText)
-                .font(.caption2)
+        VStack(spacing: 2) {
+            Sticker(art: badge.kind.art, isMissing: !badge.isUnlocked)
+                .frame(width: 88, height: 88)
+                .accessibilityHidden(true)
+            Text(badge.kind.name)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+            Text(badge.isUnlocked ? "Earned" : badge.progressText)
+                .font(.footnote)
                 .foregroundStyle(.secondary)
-                .lineLimit(2)
+            if !badge.isUnlocked {
+                ProgressView(value: badge.progress)
+                    .frame(width: 64)
+                    .padding(.top, DesignTokens.cardInnerSpacing)
+                    .accessibilityHidden(true)
+            }
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityText)
-    }
-
-    private var accessibilityText: String {
-        let state = badge.isUnlocked ? "unlocked" : "locked, " + badge.progressText
-        return badge.kind.name + ", " + state + (isNew ? ", new" : "")
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -291,81 +306,34 @@ private struct BadgeDetailView: View {
     let badge: RecapBadge
 
     var body: some View {
-        VStack(spacing: 12) {
-            BadgeGem(kind: badge.kind, isUnlocked: badge.isUnlocked, size: 96)
-            Text(badge.kind.name)
-                .font(.title2.weight(.bold))
-            Text(badge.kind.summary)
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            if badge.isUnlocked {
-                Label("Unlocked", systemImage: "checkmark.seal.fill")
-                    .font(.headline)
-                    .foregroundStyle(SettingsStore.shared.accentColor)
-            } else {
-                ProgressView(value: badge.progress) {
-                    Text(badge.progressText)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+        ScrollView {
+            VStack(spacing: DesignTokens.rowSpacing) {
+                Sticker(art: badge.kind.art, isMissing: !badge.isUnlocked)
+                    .frame(width: 188, height: 188)
+                    .accessibilityHidden(true)
+                Text(badge.kind.name)
+                    .font(.bricolage(28, relativeTo: .title))
+                    .accessibilityAddTraits(.isHeader)
+                Text(badge.kind.summary)
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                if let day = badge.earnedOn {
+                    Text("Earned on \(day.formatted(date: .long, time: .omitted))").font(.headline)
+                } else if badge.isUnlocked {
+                    Text("Earned").font(.headline)
+                } else {
+                    ProgressView(value: badge.progress)
+                        .frame(width: 220)
+                        .accessibilityHidden(true)
+                    Text(badge.progressText).font(.headline)
                 }
-                .tint(SettingsStore.shared.accentColor)
-                .padding(.horizontal, 40)
             }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(DesignTokens.screenHPadding)
+            .padding(.top, DesignTokens.screenHPadding)
         }
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-/// Pointy-top hexagon filling its frame.
-struct BadgeHexagon: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + rect.height * 0.25))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + rect.height * 0.75))
-        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + rect.height * 0.75))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + rect.height * 0.25))
-        path.closeSubpath()
-        return path
-    }
-}
-
-extension RecapBadge.Kind {
-    /// Light to dark gem gradient.
-    var colors: [Color] {
-        let pair = hexPair
-        return [Color(hex: pair.0), Color(hex: pair.1)]
-    }
-
-    /// Light and dark gem colours as 0xRRGGBB; the stats widget draws them too.
-    var hexPair: (UInt32, UInt32) {
-        switch self {
-        case .nightOwl: (0xB98CFF, 0x4B2A8A)
-        case .earlyBird: (0xFFE08A, 0xE07B39)
-        case .loyalPup: (0xFFD36E, 0xD9822B)
-        case .streak: (0xFF8A8A, 0xA8324A)
-        case .explorer: (0x7FE0D2, 0x2A7A70)
-        case .podcastSage: (0xFFA98A, 0xB8463A)
-        case .timeBender: (0x9FD0FF, 0x2B5FA8)
-        case .firstSteps: (0xFFF3A8, 0xE0A92B)
-        case .thousandClub: (0xFFB3D9, 0xB0306E)
-        case .hundredHours: (0xE8D3A8, 0x8A6235)
-        case .marathon: (0xA8F0A0, 0x2F8A3A)
-        case .weekendWarrior: (0xFFC2E8, 0x9A3AA8)
-        case .lunchBreak: (0xFFE3B0, 0xC9783A)
-        case .insomniac: (0x8FA8FF, 0x2A2F7A)
-        case .ironPaw: (0xC9D2DE, 0x4A5566)
-        case .oldFriend: (0xF2E6D0, 0x9A7A52)
-        case .onRepeat: (0x8AF0FF, 0x2A7AA8)
-        case .superfan: (0xFFE98A, 0xC9952B)
-        case .deepDiver: (0x8AD8FF, 0x1F4F8A)
-        case .collector: (0xD9B38C, 0x7A4A2B)
-        case .varietyPack: (0xFFB08A, 0xC93A5A)
-        case .podcastPup: (0xFFC9A8, 0xB8603A)
-        case .bingeListener: (0xC8A8FF, 0x5A3AA8)
-        }
+        .scrollBounceBehavior(.basedOnSize)
+        .tint(SettingsStore.shared.accentColor)
     }
 }

@@ -18,48 +18,57 @@ rename_ffmpegkit_frameworks() {
     local xcf="$FFMPEG_KIT_XCF"
     local prefix="fk_"
     local libs=(libavcodec libavdevice libavfilter libavformat libavutil libswresample libswscale)
+    local l
     for l in "${libs[@]}"; do
-        local new="${prefix}${l}"
-        local xc="$xcf/$l.xcframework"
-        [ -d "$xc" ] || continue
-        mv "$xc" "$xcf/$new.xcframework"
-        local xcnew="$xcf/$new.xcframework"
-        # Keep the xcframework manifest in sync with the renamed inner framework
-        # Note: $new.framework contains $l.framework as a substring, so we must
-        # patch LibraryPath (.../l.framework) before BinaryPath (.../l.framework/l)
-        # and use a trailing-slash pattern for the binary name to avoid re-matching
-        local xpl="$xcnew/Info.plist"
-        if [ -f "$xpl" ]; then
-            sed -i '' -e "s#$l\.framework#$new.framework#g" -e "s#/$l#/$new#g" "$xpl"
-        fi
-        find "$xcnew" -type d -name "$l.framework" | while read -r fw; do
-            local parent
-            parent="$(dirname "$fw")"
-            mv "$fw" "$parent/$new.framework"
-            local bin="$parent/$new.framework/$l"
-            [ -f "$bin" ] || continue
-            mv "$bin" "$parent/$new.framework/$new"
-            local newbin="$parent/$new.framework/$new"
-            /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable $new" "$parent/$new.framework/Info.plist" 2>/dev/null || true
-            chmod +w "$newbin"
-            install_name_tool -id "@rpath/$new.framework/$new" "$newbin" 2>/dev/null || true
-        done
+        rename_ffmpegkit_xcframework "$xcf" "$l" "${prefix}${l}"
     done
-    # Rewrite cross-references across every ffmpeg-kit Mach-O binary
-    local allbins=()
-    while IFS= read -r -d '' b; do allbins+=("$b"); done < <(find "$xcf" -type f -path "*.framework/*" \( -name "fk_*" -o -name "ffmpegkit" \) -print0)
-    for old in "${libs[@]}"; do
-        local new="${prefix}${old}"
-        local oldpath="@rpath/$old.framework/$old"
-        local newpath="@rpath/$new.framework/$new"
-        for b in "${allbins[@]}"; do
-            if file "$b" 2>/dev/null | grep -q "Mach-O"; then
-                chmod +w "$b"
-                install_name_tool -change "$oldpath" "$newpath" "$b" 2>/dev/null || true
-            fi
-        done
-    done
+    relink_ffmpegkit_binaries "$xcf" "$prefix" "${libs[@]}"
     echo "Renamed ffmpeg-kit frameworks with '${prefix}' prefix."
+}
+
+# Renames one ffmpeg library's xcframework and every framework inside it.
+rename_ffmpegkit_xcframework() {
+    local xcf="$1" l="$2" new="$3"
+    [ -d "$xcf/$l.xcframework" ] || return 0
+    local xcnew="$xcf/$new.xcframework"
+    mv "$xcf/$l.xcframework" "$xcnew"
+    # Keep the xcframework manifest in sync with the renamed inner framework
+    # Note: $new.framework contains $l.framework as a substring, so we must
+    # patch LibraryPath (.../l.framework) before BinaryPath (.../l.framework/l)
+    # and use a trailing-slash pattern for the binary name to avoid re-matching
+    if [ -f "$xcnew/Info.plist" ]; then
+        sed -i '' -e "s#$l\.framework#$new.framework#g" -e "s#/$l#/$new#g" "$xcnew/Info.plist"
+    fi
+    find "$xcnew" -type d -name "$l.framework" | while read -r fw; do
+        rename_ffmpegkit_framework "$fw" "$l" "$new"
+    done
+}
+
+# Renames one framework folder, its binary, bundle executable and install name.
+rename_ffmpegkit_framework() {
+    local fw="$1" l="$2" new="$3"
+    local renamed
+    renamed="$(dirname "$fw")/$new.framework"
+    mv "$fw" "$renamed"
+    [ -f "$renamed/$l" ] || return 0
+    mv "$renamed/$l" "$renamed/$new"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable $new" "$renamed/Info.plist" 2>/dev/null || true
+    chmod +w "$renamed/$new"
+    install_name_tool -id "@rpath/$new.framework/$new" "$renamed/$new" 2>/dev/null || true
+}
+
+# Rewrites cross-references across every ffmpeg-kit Mach-O binary.
+relink_ffmpegkit_binaries() {
+    local xcf="$1" prefix="$2"
+    shift 2
+    local b old
+    while IFS= read -r -d '' b; do
+        file "$b" 2>/dev/null | grep -q "Mach-O" || continue
+        chmod +w "$b"
+        for old in "$@"; do
+            install_name_tool -change "@rpath/$old.framework/$old" "@rpath/$prefix$old.framework/$prefix$old" "$b" 2>/dev/null || true
+        done
+    done < <(find "$xcf" -type f -path "*.framework/*" \( -name "fk_*" -o -name "ffmpegkit" \) -print0)
 }
 # Remove any stray extra Mach-O binary inside a framework (e.g. a leftover
 # capitalized duplicate such as Ffmpegkit next to ffmpegkit). iOS/isideload expect
@@ -73,14 +82,20 @@ sanitize_framework_binaries() {
         local exe
         exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$fw/Info.plist" 2>/dev/null)"
         [ -n "$exe" ] || continue
-        for f in "$fw"/*; do
-            [ -f "$f" ] || continue
-            [ "$(basename "$f")" = "$exe" ] && continue
-            if file "$f" 2>/dev/null | grep -q "Mach-O"; then
-                echo "Removing stray binary $(basename "$f") from $(basename "$fw")"
-                rm -f "$f"
-            fi
-        done
+        remove_stray_binaries "$fw" "$exe"
+    done
+}
+
+# Removes every Mach-O file in the framework except its executable.
+remove_stray_binaries() {
+    local fw="$1" exe="$2"
+    for f in "$fw"/*; do
+        [ -f "$f" ] || continue
+        [ "$(basename "$f")" = "$exe" ] && continue
+        if file "$f" 2>/dev/null | grep -q "Mach-O"; then
+            echo "Removing stray binary $(basename "$f") from $(basename "$fw")"
+            rm -f "$f"
+        fi
     done
 }
 
@@ -243,6 +258,21 @@ if [ -n "${CURRENT_PROJECT_VERSION:-}" ]; then
 fi
 if [ -n "${MARKETING_VERSION:-}" ]; then
     XCODE_VERSION_ARGS+=("MARKETING_VERSION=$MARKETING_VERSION")
+fi
+
+# RUN_APP_TESTS=1 runs the TropAppTests target on an iPhone simulator instead of
+# building the IPA. The Discord SDK is left out: its args point at the device slice.
+if [ "${RUN_APP_TESTS:-0}" = "1" ]; then
+    SIMULATOR_ID="$(xcrun simctl list devices available iPhone -j | python3 -c \
+        'import json,sys; print(next(d["udid"] for r, ds in json.load(sys.stdin)["devices"].items() if "iOS" in r for d in ds))')"
+    xcodebuild -project "$WORKING_LOCATION/$PROJECT_NAME.xcodeproj" \
+        -scheme "$PROJECT_NAME" \
+        -configuration Debug \
+        -derivedDataPath "$DERIVED_DATA_PATH" \
+        -destination "id=$SIMULATOR_ID" \
+        test \
+        SKIP_SWIFTLINT=YES CODE_SIGNING_ALLOWED=NO
+    exit
 fi
 
 # shellcheck disable=SC2086

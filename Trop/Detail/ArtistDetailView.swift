@@ -43,7 +43,7 @@ final class ArtistDetailViewModel {
 
         do {
             let json = try await innerTube.browse(browseId: browseId)
-            let parsed = Self.parseArtistDetail(from: json, browseId: browseId)
+            let parsed = ArtistPageParser.parse(json, browseId: browseId)
             Self.preloadHeroArtwork(for: parsed.thumbnailUrl)
             artist = parsed
             ArtistDetailCache.store(parsed)
@@ -57,169 +57,7 @@ final class ArtistDetailViewModel {
     }
 }
 
-// MARK: - Parser
-
 extension ArtistDetailViewModel {
-    /// Parses InnerTube browse JSON into an ArtistDetailInfo.
-    /// Handles both musicImmersiveHeaderRenderer and musicResponsiveHeaderRenderer for the header,
-    /// then extracts top songs from musicShelfRenderer and albums, singles, videos,
-    /// playlists and related artists from musicCarouselShelfRenderer shelves.
-    static func parseArtistDetail(from json: [String: Any], browseId: String) -> ArtistDetailInfo {
-        var name = "Unknown Artist"
-        var thumbnailUrl: String?
-        var subscriberCountText: String?
-        var descriptionText: String?
-        var isSubscribed = false
-        var songs: [SongItem] = []
-        var buckets = ArtistCarouselBuckets()
-
-        // --- Header ---
-        // Artist pages can use either an immersive header (large background image)
-        // or a responsive header (smaller, more compact).
-        if let header = json["header"] as? [String: Any] {
-            if let immersive = header["musicImmersiveHeaderRenderer"] as? [String: Any] {
-                name = InnerTubeJSON.runsText(immersive["title"] as? [String: Any]) ?? "Unknown Artist"
-                thumbnailUrl = InnerTubeJSON.musicThumbnailURL(immersive)
-                let subscription = extractSubscriptionDetails(from: immersive)
-                isSubscribed = subscription.isSubscribed ?? false
-                subscriberCountText = subscription.subscriberCountText
-            } else if let responsive = header["musicResponsiveHeaderRenderer"] as? [String: Any] {
-                name = InnerTubeJSON.runsText(responsive["title"] as? [String: Any]) ?? "Unknown Artist"
-                thumbnailUrl = InnerTubeJSON.musicThumbnailURL(responsive)
-                let subscription = extractSubscriptionDetails(from: responsive)
-                isSubscribed = subscription.isSubscribed ?? false
-                subscriberCountText = subscription.subscriberCountText
-            }
-        }
-
-        if name == "Unknown Artist" || thumbnailUrl == nil,
-           let microformat = json["microformat"] as? [String: Any],
-           let mfRenderer = microformat["microformatDataRenderer"] as? [String: Any] {
-            if name == "Unknown Artist", let mfTitle = mfRenderer["title"] as? String {
-                name = mfTitle
-            }
-            if thumbnailUrl == nil, let thumb = mfRenderer["thumbnail"] as? [String: Any],
-               let thumbnails = thumb["thumbnails"] as? [[String: Any]],
-               let last = thumbnails.last,
-               let url = last["url"] as? String {
-                thumbnailUrl = url
-            }
-            if descriptionText == nil, let desc = mfRenderer["description"] as? String {
-                descriptionText = desc
-            }
-        }
-
-        // --- Sections ---
-        if let sections = BrowseLens.browseSections(json) {
-
-            for sectionDict in sections {
-                // musicShelfRenderer typically contains a list of songs
-                if let shelf = sectionDict["musicShelfRenderer"] as? [String: Any],
-                   let items = shelf["contents"] as? [[String: Any]] {
-                    for itemDict in items {
-                        if let renderer = itemDict["musicResponsiveListItemRenderer"] as? [String: Any],
-                           let song = SongItem.from(renderer) {
-                            songs.append(song)
-                        }
-                    }
-                }
-
-                // musicDescriptionShelfRenderer is the "About" shelf; it beats the microformat text.
-                if let shelf = sectionDict["musicDescriptionShelfRenderer"] as? [String: Any],
-                   let about = InnerTubeJSON.runsText(shelf["description"] as? [String: Any]),
-                   !about.isEmpty {
-                    descriptionText = about
-                }
-
-                // musicCarouselShelfRenderer holds albums, singles, videos,
-                // playlists and related artists — classified per shelf below.
-                if let carousel = sectionDict["musicCarouselShelfRenderer"] as? [String: Any],
-                   let items = carousel["contents"] as? [[String: Any]] {
-                    let shelfTitle = extractCarouselTitle(carousel)
-                    for itemDict in items {
-                        guard let twoRow = itemDict["musicTwoRowItemRenderer"] as? [String: Any] else { continue }
-                        classifyCarouselItem(twoRow, shelfTitle: shelfTitle, buckets: &buckets)
-                    }
-                }
-            }
-        }
-
-        return ArtistDetailInfo(
-            name: name,
-            thumbnailUrl: thumbnailUrl,
-            subscriberCountText: subscriberCountText,
-            descriptionText: descriptionText,
-            isSubscribed: isSubscribed,
-            browseId: browseId,
-            songs: songs,
-            albums: buckets.albums,
-            singles: buckets.singles,
-            videos: buckets.videos,
-            playlists: buckets.playlists,
-            relatedArtists: buckets.relatedArtists
-        )
-    }
-
-    /// Buckets for one artist page's carousel shelves.
-    private struct ArtistCarouselBuckets {
-        var albums: [AlbumItem] = []
-        var singles: [AlbumItem] = []
-        var videos: [SongItem] = []
-        var playlists: [PlaylistItem] = []
-        var relatedArtists: [ArtistItem] = []
-    }
-
-    /// Routes one carousel tile into albums, singles, videos, playlists or
-    /// related artists based on its page type (and shelf/subtitle hints for
-    /// singles & EPs, which share the album page type).
-    private static func classifyCarouselItem(
-        _ twoRow: [String: Any],
-        shelfTitle: String,
-        buckets: inout ArtistCarouselBuckets
-    ) {
-        let pageType = HomePageParser.extractPageType(twoRow)
-        switch pageType {
-        case "MUSIC_PAGE_TYPE_ALBUM", "MUSIC_PAGE_TYPE_AUDIOBOOK":
-            guard let albumItem = AlbumItem.from(twoRow) else { return }
-            if isSingleOrEP(shelfTitle: shelfTitle, renderer: twoRow) {
-                buckets.singles.append(albumItem)
-            } else {
-                buckets.albums.append(albumItem)
-            }
-        case "MUSIC_PAGE_TYPE_ARTIST", "MUSIC_PAGE_TYPE_USER_CHANNEL":
-            if let artistItem = ArtistItem.from(twoRow) {
-                buckets.relatedArtists.append(artistItem)
-            }
-        case "MUSIC_PAGE_TYPE_PLAYLIST":
-            if let playlistItem = PlaylistItem.from(twoRow) {
-                buckets.playlists.append(playlistItem)
-            }
-        default:
-            // Music videos expose a watch endpoint instead of a browse page.
-            if pageType == "MUSIC_PAGE_TYPE_VIDEO" || HomePageParser.hasWatchEndpoint(twoRow),
-               let video = SongItem.from(twoRow) {
-                buckets.videos.append(video)
-            }
-        }
-    }
-
-    /// Singles & EPs share the album page type, so the shelf title
-    /// ("Singles & EPs") or subtitle ("Single • 2024") decides.
-    private static let singleOrEPWords: Set<String> = ["single", "singles", "ep", "eps"]
-
-    private static func words(in text: String) -> [String] {
-        text.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted)
-    }
-
-    private static func isSingleOrEP(shelfTitle: String, renderer: [String: Any]) -> Bool {
-        if words(in: shelfTitle).contains(where: singleOrEPWords.contains) {
-            return true
-        }
-        let subtitleWords = InnerTubeJSON.runsTexts(renderer["subtitle"] as? [String: Any])
-            .flatMap { words(in: $0) }
-        return subtitleWords.contains(where: singleOrEPWords.contains)
-    }
-
     /// Warms Nuke's cache before the artist screen appears, avoiding a second
     /// visible loading state for the immersive header artwork.
     private static func preloadHeroArtwork(for thumbnailUrl: String?) {
@@ -229,58 +67,6 @@ extension ArtistDetailViewModel {
         }
 
         ArtworkLoader.warm(url)
-    }
-
-    /// YouTube Music subscription payloads vary: the subscribed state is in `subscriptionButton`, 
-    /// the count in `subscriptionButton2`, and older responses include a notification toggle.
-    private static func extractSubscriptionDetails(
-        from header: [String: Any]
-    ) -> (isSubscribed: Bool?, subscriberCountText: String?) {
-        var isSubscribed: Bool?
-        var subscriberCountText: String?
-
-        let buttons = ["subscriptionButton2", "subscriptionButton"]
-            .compactMap { header[$0] as? [String: Any] }
-
-        for button in buttons {
-            if let subscribe = button["subscribeButtonRenderer"] as? [String: Any] {
-                if isSubscribed == nil {
-                    isSubscribed = subscribe["subscribed"] as? Bool
-                }
-
-                if subscriberCountText == nil {
-                    for key in ["subscriberCountWithSubscribeText", "longSubscriberCountText", "shortSubscriberCountText"] {
-                        if let count = InnerTubeJSON.runsText(subscribe[key] as? [String: Any]), !count.isEmpty {
-                            subscriberCountText = count
-                            break
-                        }
-                    }
-                }
-            }
-
-            if let toggle = button["subscriptionNotificationToggleButtonRenderer"] as? [String: Any] {
-                if isSubscribed == nil {
-                    isSubscribed = toggle["subscribed"] as? Bool
-                }
-                if subscriberCountText == nil,
-                   let count = InnerTubeJSON.runsText(toggle["subscribedText"] as? [String: Any]),
-                   !count.isEmpty {
-                    subscriberCountText = count
-                }
-            }
-        }
-
-        return (isSubscribed, subscriberCountText)
-    }
-
-    /// Extracts the title from a musicCarouselShelfBasicHeaderRenderer.
-    private static func extractCarouselTitle(_ carousel: [String: Any]) -> String {
-        guard let header = carousel["header"] as? [String: Any],
-              let basicHeader = header["musicCarouselShelfBasicHeaderRenderer"] as? [String: Any],
-              let title = InnerTubeJSON.runsText(basicHeader["title"] as? [String: Any]) else {
-            return "Unknown"
-        }
-        return title
     }
 }
 
@@ -309,8 +95,8 @@ struct ArtistDetailView: View {
             isLoading: viewModel.isLoading,
             error: viewModel.error,
             data: viewModel.artist,
-            noun: "artist",
-            emptyIcon: "music.mic",
+            // Profiles and channels open here too.
+            noun: "page",
             retry: { await viewModel.load() }
         ) { artist in
             artistContent(for: artist)
@@ -357,41 +143,54 @@ struct ArtistDetailView: View {
                 header(for: artist)
             }
 
-            if !artist.songs.isEmpty {
-                songsSection(songs: artist.songs)
-            }
+            musicShelves(for: artist)
+            moreShelves(for: artist)
 
-            if !artist.albums.isEmpty {
-                albumCarousel(title: "Albums", albums: artist.albums)
-            }
+            about(for: artist)
 
-            if !artist.singles.isEmpty {
-                albumCarousel(title: "Singles & EPs", albums: artist.singles)
-            }
-
-            if !artist.playlists.isEmpty {
-                playlistsSection(playlists: artist.playlists)
-            }
-
-            if !artist.relatedArtists.isEmpty {
-                relatedArtistsSection(artists: artist.relatedArtists)
-            }
-
-            // A profile's description is only "Profile • @handle": the handle alone, centred.
-            if !artist.hasMusic, let handle = artist.handle {
-                Text(handle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
-            } else if let description = artist.descriptionText, !description.isEmpty {
-                aboutSection(description: description)
-            }
-
-            if artist.songs.isEmpty && artist.albums.isEmpty && artist.singles.isEmpty
-                && artist.playlists.isEmpty && artist.relatedArtists.isEmpty {
+            if artist.hasNoShelves {
                 DetailEmptyLabel(text: artist.hasMusic ? "No content found" : "Nothing public on this profile yet")
             }
+        }
+    }
+
+    @ViewBuilder
+    private func musicShelves(for artist: ArtistDetailInfo) -> some View {
+        if !artist.songs.isEmpty {
+            songsSection(songs: artist.songs)
+        }
+        if !artist.albums.isEmpty {
+            albumCarousel(title: "Albums", albums: artist.albums)
+        }
+        if !artist.singles.isEmpty {
+            albumCarousel(title: "Singles & EPs", albums: artist.singles)
+        }
+    }
+
+    @ViewBuilder
+    private func moreShelves(for artist: ArtistDetailInfo) -> some View {
+        if !artist.videos.isEmpty {
+            videosSection(videos: artist.videos)
+        }
+        if !artist.playlists.isEmpty {
+            playlistsSection(playlists: artist.playlists)
+        }
+        if !artist.relatedArtists.isEmpty {
+            relatedArtistsSection(artists: artist.relatedArtists)
+        }
+    }
+
+    /// The description, or for a profile, whose description is only "Profile • @handle", the handle alone, centred.
+    @ViewBuilder
+    private func about(for artist: ArtistDetailInfo) -> some View {
+        if !artist.hasMusic, let handle = artist.handle {
+            Text(handle)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+        } else if let description = artist.descriptionText, !description.isEmpty {
+            aboutSection(description: description)
         }
     }
 
@@ -409,18 +208,7 @@ struct ArtistDetailView: View {
                     .lineLimit(1)
             }
         } buttons: {
-            Button(action: {
-                tappedSubscribe = true
-                toggleSubscribe(artist)
-            }, label: {
-                HeaderRoundIcon(
-                    systemImage: artist.isSubscribed ? "person.fill.checkmark" : "person.badge.plus",
-                    tint: artist.isSubscribed ? SettingsStore.shared.accentColor : .primary,
-                    motion: tappedSubscribe ? (artist.isSubscribed ? .followArtist : .deflate) : nil,
-                    trigger: artist.isSubscribed
-                )
-            })
-            .accessibilityLabel(artist.isSubscribed ? "Unsubscribe" : "Subscribe")
+            subscribeButton(for: artist)
 
             // A profile with no songs has nothing to play.
             if !artist.songs.isEmpty {
@@ -438,6 +226,21 @@ struct ArtistDetailView: View {
             guard artist.hasMusic else { return }
             artistKind = await ArtistKindService.shared.kind(for: artist.name)
         }
+    }
+
+    private func subscribeButton(for artist: ArtistDetailInfo) -> some View {
+        Button(action: {
+            tappedSubscribe = true
+            toggleSubscribe(artist)
+        }, label: {
+            HeaderRoundIcon(
+                systemImage: artist.isSubscribed ? "person.fill.checkmark" : "person.badge.plus",
+                tint: artist.isSubscribed ? SettingsStore.shared.accentColor : .primary,
+                motion: tappedSubscribe ? (artist.isSubscribed ? .followArtist : .deflate) : nil,
+                trigger: artist.isSubscribed
+            )
+        })
+        .accessibilityLabel(artist.isSubscribed ? "Unsubscribe" : "Subscribe")
     }
 
     /// "Artist" (or its MusicBrainz kind) for a channel with music; a channel
@@ -509,6 +312,19 @@ struct ArtistDetailView: View {
         }
     }
 
+    private func videosSection(videos: [SongItem]) -> some View {
+        carouselSection(title: "Videos") {
+            ForEach(videos.indices, id: \.self) { i in
+                let video = videos[i]
+                YouTubeGridItemView(
+                    item: .song(video),
+                    onTap: { PlaybackQueue.play(video, in: videos, log: Log.artistDetail, context: "Video playback") },
+                    showsVideo: true
+                )
+            }
+        }
+    }
+
     @ViewBuilder
     private func playlistsSection(playlists: [PlaylistItem]) -> some View {
         carouselSection(title: "Playlists") {
@@ -563,7 +379,9 @@ struct ArtistDetailView: View {
                     content()
                 }
                 .padding(.horizontal, 16)
+                .padding(.top, DesignTokens.markRoom)
             }
+            .padding(.top, -DesignTokens.markRoom)
         }
         .padding(.bottom, 8)
     }

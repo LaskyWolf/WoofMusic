@@ -49,78 +49,11 @@ struct DiscordSettingsView: View {
 
     var body: some View {
         List {
-            if !infoDismissed {
-                Section {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label(
-                            "Discord Rich Presence uses Discord's Social SDK. Token stays encrypted in Keychain.",
-                            systemImage: "info.circle"
-                        )
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        Button("Dismiss") { infoDismissed = true }
-                            .font(.footnote)
-                    }
-                }
-            }
+            if !infoDismissed { infoSection }
 
             // Login / Profile — top cell handles both states
             Section("Account") {
-                if let user = currentUser {
-                    HStack(spacing: 14) {
-                        CachedAvatarView(url: avatarURL(for: user), size: 56)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(user.name).font(.headline)
-                            Text("@\(user.username)").font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button("Logout", role: .destructive) {
-                            DiscordRpcManager.shared.logout()
-                            currentUser = nil
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .tint(.red)
-                    }
-                    .padding(.vertical, 4)
-
-                    if let err = lastError {
-                        Text(mapError(err)).font(.footnote).foregroundStyle(.red)
-                    }
-                } else {
-                    HStack(spacing: 14) {
-                        Image(systemName: "person.crop.circle.badge.xmark")
-                            .font(.system(size: 36))
-                            .foregroundStyle(.secondary)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Not logged in").font(.headline)
-                            Text("Connect to show listening activity").font(.caption).foregroundStyle(.secondary)
-                            if let err = lastError {
-                                Text(mapError(err)).font(.caption2).foregroundStyle(.red).lineLimit(2)
-                            } else if isBusy {
-                                Text("Authorizing…").font(.caption2).foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer()
-                        if isBusy {
-                            ProgressView()
-                        } else {
-                            Button("Login") {
-                                isBusy = true
-                                DiscordRpcManager.shared.authorize { success in
-                                    isBusy = false
-                                    if success {
-                                        Task { await refreshUser() }
-                                    }
-                                }
-                            }
-                                .buttonStyle(.borderedProminent)
-                                .controlSize(.small)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
+                if let user = currentUser { userRow(user) } else { loggedOutRow }
             }
 
             // Options shown always — login gates RPC but not configuration
@@ -133,56 +66,14 @@ struct DiscordSettingsView: View {
             }
 
             if advancedMode {
-                    Section("Presence") {
-                        Picker("Activity Type", selection: $activityType) {
-                            Text("Playing").tag("0")
-                            Text("Listening").tag("2")
-                            Text("Watching").tag("3")
-                            Text("Competing").tag("5")
-                        }
-                        .onChange(of: activityType) { _, _ in
-                            DiscordRpcManager.shared.notifySettingsChanged()
-                        }
+                presenceSection
+                buttonsSection
+                statusSection
+            }
 
-                        valueRow("Activity Name", value: displayActivityName) { showActivityNameEditor = true }
-                        valueRow("State Template", value: stateTemplate) { showStateTemplateEditor = true }
-                        valueRow("Details Template", value: detailsTemplate) { showDetailsTemplateEditor = true }
-                    }
-
-                    Section("Buttons") {
-                        Toggle("Button 1", isOn: $btn1Enabled)
-                            .onChange(of: btn1Enabled) { _, _ in
-                                DiscordRpcManager.shared.notifySettingsChanged()
-                            }
-                        if btn1Enabled {
-                            valueRow("Label", value: btn1Label, lineLimit: nil) { showBtn1LabelEditor = true }
-                            valueRow("URL", value: btn1Url) { showBtn1UrlEditor = true }
-                        }
-                        Toggle("Button 2", isOn: $btn2Enabled)
-                            .onChange(of: btn2Enabled) { _, _ in
-                                DiscordRpcManager.shared.notifySettingsChanged()
-                            }
-                        if btn2Enabled {
-                            valueRow("Label", value: btn2Label, lineLimit: nil) { showBtn2LabelEditor = true }
-                            valueRow("URL", value: btn2Url) { showBtn2UrlEditor = true }
-                        }
-                    }
-
-                    Section("Status") {
-                        Picker("User Status", selection: $userStatus) {
-                            Text("Online").tag("online")
-                            Text("Idle").tag("idle")
-                            Text("DND").tag("dnd")
-                        }
-                        .onChange(of: userStatus) { _, _ in
-                            DiscordRpcManager.shared.notifySettingsChanged()
-                        }
-                    }
-                }
-
-                Section("Preview") {
-                    RichPresencePreview()
-                }
+            Section("Preview") {
+                RichPresencePreview()
+            }
         }
         .navigationTitle("Discord")
         .navigationBarTitleDisplayMode(.inline)
@@ -208,6 +99,132 @@ struct DiscordSettingsView: View {
         }
         .textPrompt("Button 2 URL", isPresented: $showBtn2UrlEditor, placeholder: "URL", text: $btn2Url) {
             DiscordRpcManager.shared.notifySettingsChanged()
+        }
+    }
+
+    private var infoSection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(
+                    "Discord Rich Presence uses Discord's Social SDK. Token stays encrypted in Keychain.",
+                    systemImage: "info.circle"
+                )
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                Button("Dismiss") { infoDismissed = true }
+                    .font(.footnote)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func userRow(_ user: DiscordUser) -> some View {
+        HStack(spacing: 14) {
+            CachedAvatarView(url: avatarURL(for: user), size: 56)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(user.name).font(.headline)
+                Text("@\(user.username)").font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Logout", role: .destructive) {
+                DiscordRpcManager.shared.logout()
+                currentUser = nil
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .tint(.red)
+        }
+        .padding(.vertical, 4)
+
+        if let err = lastError {
+            Text(mapError(err)).font(.footnote).foregroundStyle(.red)
+        }
+    }
+
+    private var loggedOutRow: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "person.crop.circle.badge.xmark")
+                .font(.system(size: 36))
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Not logged in").font(.headline)
+                Text("Connect to show listening activity").font(.caption).foregroundStyle(.secondary)
+                if let err = lastError {
+                    Text(mapError(err)).font(.caption2).foregroundStyle(.red).lineLimit(2)
+                } else if isBusy {
+                    Text("Authorizing…").font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            if isBusy {
+                ProgressView()
+            } else {
+                Button("Login") {
+                    isBusy = true
+                    DiscordRpcManager.shared.authorize { success in
+                        isBusy = false
+                        if success {
+                            Task { await refreshUser() }
+                        }
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var presenceSection: some View {
+        Section("Presence") {
+            Picker("Activity Type", selection: $activityType) {
+                Text("Playing").tag("0")
+                Text("Listening").tag("2")
+                Text("Watching").tag("3")
+                Text("Competing").tag("5")
+            }
+            .onChange(of: activityType) { _, _ in
+                DiscordRpcManager.shared.notifySettingsChanged()
+            }
+
+            valueRow("Activity Name", value: displayActivityName) { showActivityNameEditor = true }
+            valueRow("State Template", value: stateTemplate) { showStateTemplateEditor = true }
+            valueRow("Details Template", value: detailsTemplate) { showDetailsTemplateEditor = true }
+        }
+    }
+
+    private var buttonsSection: some View {
+        Section("Buttons") {
+            Toggle("Button 1", isOn: $btn1Enabled)
+                .onChange(of: btn1Enabled) { _, _ in
+                    DiscordRpcManager.shared.notifySettingsChanged()
+                }
+            if btn1Enabled {
+                valueRow("Label", value: btn1Label, lineLimit: nil) { showBtn1LabelEditor = true }
+                valueRow("URL", value: btn1Url) { showBtn1UrlEditor = true }
+            }
+            Toggle("Button 2", isOn: $btn2Enabled)
+                .onChange(of: btn2Enabled) { _, _ in
+                    DiscordRpcManager.shared.notifySettingsChanged()
+                }
+            if btn2Enabled {
+                valueRow("Label", value: btn2Label, lineLimit: nil) { showBtn2LabelEditor = true }
+                valueRow("URL", value: btn2Url) { showBtn2UrlEditor = true }
+            }
+        }
+    }
+
+    private var statusSection: some View {
+        Section("Status") {
+            Picker("User Status", selection: $userStatus) {
+                Text("Online").tag("online")
+                Text("Idle").tag("idle")
+                Text("DND").tag("dnd")
+            }
+            .onChange(of: userStatus) { _, _ in
+                DiscordRpcManager.shared.notifySettingsChanged()
+            }
         }
     }
 

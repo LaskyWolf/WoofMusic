@@ -23,9 +23,9 @@ It plays without ads and mixes songs like a DJ.
 
 | | |
 | --- | --- |
-| 🎧 **AutoMix** | Beat-matched transitions: the two songs share a tempo and the bass swaps on the bar. |
+| 🎧 **AutoMix** | DJ-style transitions: the songs share a tempo (also at half or double speed), the bass swaps on the bar, and each mix picks an effect: sweep, EQ swap, loop, echo, wash, riser or tape stop. Songs whose beats don't match still get a timed effect. |
 | 🌊 **Smart Crossfade** | Fades into the next song where the current one winds down. |
-| ⬇️ **Real downloads** | Songs, albums and playlists play offline, and a badge marks what is saved across the app. |
+| ⬇️ **Real downloads** | Songs, albums and playlists play offline with their covers. Without a connection, Home shows what is saved, and the queue skips the rest. |
 | 👤 **Separate accounts** | Each Google account keeps its own library, downloads, history, Recap and linked services. |
 | 🧊 **Native iOS 26** | Liquid Glass controls, system menus and zoom transitions, with icons that move when you use them. |
 
@@ -33,7 +33,15 @@ It plays without ads and mixes songs like a DJ.
 
 - Your YouTube Music Home, Explore, moods and genres, with Flow, On Repeat, Rewind and artist mixes
 - AutoMix, equalizer, sleep timer, landscape player and song comments
+- Two-column Home, Library, Explore and Downloads on iPhone in landscape
+- Crate Dig, a small game on Home while offline: find the record each piece of a cover comes from
 - Library sync, playlist editing, offline downloads and multi-select
+- Playlists you can edit can be reordered by dragging their songs
+- Audio files can be added from the Files app
+- Music videos in Search, Home, Explore and artist pages, matched with their songs, with a setting to never show video
+- Monthly Woof Recap with 50 badges
+- Optional sync of settings, History, Recap and badges with Woof Music on your computer, using one private code for every Woof app
+- With the same code, shows what your other devices play and moves the music between them, from the player's ⋯ menu
 - Listen Together rooms that work with Metrolist
 - Synced lyrics from five providers, translated on the device
 - Several Google accounts, search and Incognito mode
@@ -50,7 +58,9 @@ It plays without ads and mixes songs like a DJ.
 
 ## Privacy
 
-- The app has no analytics and no server of its own. It talks to YouTube Music directly.
+- The app has no analytics. It talks to YouTube Music directly.
+- Sync is off until you make or enter a sync code. Your settings, except Appearance, and your plays are then encrypted on the iPhone and saved on Woof Cloud, the project's own server. Each Google account's plays are kept apart, under a name that hides the account. Your Google sign-in, library, search history and downloads are never synced. How it works: [settings](docs/settings-sync.md) and [plays](docs/play-sync.md).
+- With a sync code, devices that are on tell each other what they play through Woof Cloud. These messages are encrypted too, and Woof Cloud keeps none of them. It keeps only the last queue you played, also encrypted, so it can go on elsewhere. Incognito songs are never sent. [How it works](docs/devices.md).
 - SponsorBlock receives the ID of each song you play. Turn off the non-music skip in Settings to stop that.
 - Lyrics providers receive the title and artist of songs they look up.
 - YouTube Music receives each play while you are signed in, so it appears in your history.
@@ -68,7 +78,7 @@ You need iOS 26 or later and a YouTube Music account. This project does not publ
 2. Open the **Actions** tab and run the **iPhone Build** workflow.
 3. Download the `WoofMusic-iOS` artifact from the finished run. It contains `WoofMusic-<version>.ipa`.
 4. Sideload it with a tool that re-signs apps with your Apple ID: AltStore, SideStore, Feather or KravaSign. AltStore PAL is not supported.
-5. Open Woof Music and sign in from the top of Settings.
+5. Open Woof Music and follow the welcome screen. You can also set up sync and sign in later, in Settings.
 
 ### Build on a Mac
 
@@ -79,6 +89,12 @@ You need Xcode.
 ```
 
 The IPA is written to `build/WoofMusic-<version>.ipa`. The version comes from `MARKETING_VERSION` in the Xcode project.
+
+To run the unit tests of the app's logic (AutoMix, song titles, playlist moves and more):
+
+```bash
+swift test
+```
 
 ### Discord Social SDK
 

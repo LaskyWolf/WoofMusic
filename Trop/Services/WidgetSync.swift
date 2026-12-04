@@ -112,7 +112,7 @@ final class WidgetSync {
             upNext: upNext
         )
         if state != lastNowPlaying, WidgetStore.write(state, to: WidgetStore.nowPlayingFile) {
-            let songChanged = lastNowPlaying.map { $0.title != state.title } ?? false
+            let songChanged = Self.songChanged(from: lastNowPlaying, to: state)
             lastNowPlaying = state
             WidgetCenter.shared.reloadTimelines(ofKind: WidgetKind.nowPlaying)
             // The song that just ended counts in this month's numbers.
@@ -123,6 +123,11 @@ final class WidgetSync {
                 }
             }
         }
+    }
+
+    /// True when the widget showed another song before. The first write is no change.
+    static func songChanged(from old: NowPlayingState?, to new: NowPlayingState) -> Bool {
+        old.map { $0.title != new.title } ?? false
     }
 
     /// A 300 px cover for the widget.
@@ -159,8 +164,12 @@ final class WidgetSync {
 
     /// The songs behind the Quick Picks widget, for its play and shuffle intents.
     static func quickPickSongs() -> [SongItem] {
-        let snapshot = WidgetStore.read(QuickPicksSnapshot.self, from: WidgetStore.quickPicksFile)
-        return snapshot?.songs.compactMap { song in
+        songs(in: WidgetStore.read(QuickPicksSnapshot.self, from: WidgetStore.quickPicksFile))
+    }
+
+    /// The songs whose payload decodes. Cards without one are skipped.
+    static func songs(in snapshot: QuickPicksSnapshot?) -> [SongItem] {
+        snapshot?.songs.compactMap { song in
             song.payload.flatMap { try? JSONDecoder().decode(SongItem.self, from: $0) }
         } ?? []
     }
@@ -184,18 +193,16 @@ final class WidgetSync {
             artists.append(StatsSnapshot.Artist(name: artist.name, minutes: artist.minutes,
                                                 artwork: await smallCover(artist.thumbnailUrl)))
         }
-        // Unlocked first: the widget has room for 7 of the 23.
-        let badges = (stats.badges.filter(\.isUnlocked) + stats.badges.filter { !$0.isUnlocked }).map { badge in
-            let pair = badge.kind.hexPair
-            return StatsSnapshot.Badge(emoji: badge.kind.emoji, name: badge.kind.name,
-                                       isUnlocked: badge.isUnlocked, colors: [pair.0, pair.1])
+        // The widget has room for the first 7.
+        let badges = stats.badges.newestFirst.map {
+            StatsSnapshot.Badge(kind: $0.kind, name: $0.kind.name, isUnlocked: $0.isUnlocked)
         }
         let snapshot = StatsSnapshot(
             monthName: RecapService.monthName(interval),
             minutes: stats.totalMinutes,
             weeklyMinutes: stats.weeklyMinutes,
             streakDays: streak,
-            streakGoal: RecapService.streakDays,
+            streakGoal: BadgeTally.streakDays,
             topSong: topSong,
             topSongPlays: stats.topSong?.plays ?? 0,
             topArtists: artists,
@@ -207,7 +214,7 @@ final class WidgetSync {
 
     // MARK: - Covers
 
-    private func widgetSong(_ song: SongItem) async -> WidgetSong {
+    func widgetSong(_ song: SongItem) async -> WidgetSong {
         WidgetSong(
             videoId: song.videoId,
             title: SongTitle.display(song.title),
@@ -225,7 +232,7 @@ final class WidgetSync {
         return data
     }
 
-    private static func jpeg(_ image: UIImage, side: CGFloat, maxBytes: Int) -> Data? {
+    static func jpeg(_ image: UIImage, side: CGFloat, maxBytes: Int) -> Data? {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let size = CGSize(width: side, height: side)
@@ -238,7 +245,7 @@ final class WidgetSync {
         return nil
     }
 
-    private static func rgb(_ color: Color) -> UInt32 {
+    static func rgb(_ color: Color) -> UInt32 {
         var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
         _ = UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
         func byte(_ value: CGFloat) -> UInt32 { UInt32(max(0, min(1, value)) * 255) }

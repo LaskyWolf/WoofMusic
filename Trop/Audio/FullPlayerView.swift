@@ -13,8 +13,10 @@ struct FullPlayerView: View {
 
     @Environment(SettingsStore.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     private let player = PlayerController.shared
     @Bindable private var np = NowPlaying.shared
+    private let videos = MusicVideos.shared
 
     @ObservedObject private var likeStore = LikeStore.shared
     private var isLiked: Bool {
@@ -66,6 +68,7 @@ struct FullPlayerView: View {
     @State private var isLandscape = false
     @State private var radioReplacesPlay = false
     private var playerBackgroundColors: [Color] { np.dominantColors }
+    private var showsVideo: Bool { np.currentSong.map { videos.showsVideo($0) } ?? false }
     private var showsCardCover: Bool { settings.playerStyle == .card }
 
     /// The landscape Immersive cover: from the screen's leading edge to a little past the middle.
@@ -78,157 +81,10 @@ struct FullPlayerView: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack {
-                // A gradient's colours don't animate: each palette is its own
-                // view, and the new one fades in over the old one.
-                ZStack {
-                if settings.playerBackgroundStyle == .solid {
-                    Color.black
-                        .ignoresSafeArea()
-                } else if settings.playerStyle == .card {
-                    // The cover's colour, brighter at the top and dark enough for
-                    // white text from the middle down, where the controls sit.
-                    let base = playerBackgroundColors.first ?? .black
-                    LinearGradient(
-                        stops: [
-                            .init(color: base.mix(with: .black, by: 0.15), location: 0),
-                            .init(color: base.mix(with: .black, by: 0.6), location: 0.55)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .ignoresSafeArea()
-                    .id(playerBackgroundColors)
-                    .transition(.opacity)
-                } else {
-                    LinearGradient(
-                        colors: [
-                            readableBackgroundColors.first ?? Color(red: 0.15, green: 0.15, blue: 0.2),
-                            readableBackgroundColors.last ?? Color(red: 0.05, green: 0.05, blue: 0.08)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    // An overlay, not a ZStack sibling: on a screen narrower than
-                    // 400 points the glow's fixed width would widen the player,
-                    // shift it right and show the previous cover at the left edge.
-                    .overlay {
-                        Circle()
-                            .fill(readableBackgroundColors.first ?? .blue)
-                            .frame(width: 400, height: 400)
-                            .blur(radius: 120)
-                            .opacity(0.45)
-                            .offset(y: -150)
-                    }
-                    .ignoresSafeArea()
-                    .id(playerBackgroundColors)
-                    .transition(.opacity)
-                }
-                }
-                .animation(.easeInOut(duration: 0.8), value: playerBackgroundColors)
-
-                if !showsCardCover, isLandscape {
-                    // The cover fills the left column up to the screen's edges and
-                    // fades out sideways, under the start of the controls.
-                    let insets = geometry.safeAreaInsets
-                    let pageSize = CGSize(
-                        width: landscapeCoverWidth(geometry),
-                        height: geometry.size.height + artworkTopInset + insets.bottom
-                    )
-                    artworkPager(pageSize: pageSize)
-                        .frame(width: pageSize.width, height: pageSize.height)
-                        .compositingGroup()
-                        .clipped()
-                        .mask {
-                            LinearGradient(
-                                stops: [
-                                    .init(color: .white, location: 0),
-                                    .init(color: .white, location: 0.6),
-                                    .init(color: .clear, location: 1)
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        }
-                        .offset(x: -insets.leading, y: -artworkTopInset)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .opacity(showsKaraoke ? 0 : 1)
-                } else if !showsCardCover {
-                    // Shorter while the speed dial is open, so the title stays on the faded part.
-                    let artworkHeight = (geometry.size.height + artworkTopInset) * (showsSpeedDial ? 0.48 : 0.58)
-                    // Clipped to the screen width, so a neighbour shows only the
-                    // part dragged in from the edge.
-                    artworkPager(pageSize: CGSize(width: geometry.size.width, height: artworkHeight))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: artworkHeight)
-                        .compositingGroup()
-                        .clipped()
-                        .mask {
-                            LinearGradient(
-                                stops: [
-                                    .init(color: .white, location: 0),
-                                    .init(color: .white, location: 0.62),
-                                    .init(color: .clear, location: 1)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        }
-                        .offset(y: -artworkTopInset)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                        .opacity(showsKaraoke ? 0 : 1)
-                }
-
-                if isLandscape {
-                    // Two columns, so nothing has to shrink below a usable size:
-                    // the cover (and an open panel) on the left, the controls on the right.
-                    HStack(spacing: 24) {
-                        artworkArea(pageWidth: showsCardCover ? geometry.size.width / 2 : landscapeCoverWidth(geometry))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .overlay { playerPanel }
-
-                        VStack(spacing: 0) {
-                            playerHandle
-
-                            titleAndActionsRow
-                                .padding(.bottom, 12)
-                                .opacity(showsKaraoke ? 0 : 1)
-
-                            Spacer(minLength: 0)
-
-                            controlsSection
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .padding(.horizontal, 16)
-                } else {
-                    VStack(spacing: 0) {
-                        playerHandle
-
-                        VStack(spacing: 0) {
-                            artworkArea(pageWidth: geometry.size.width)
-
-                            titleAndActionsRow
-                                .padding(.horizontal, 32)
-                                .padding(.top, 20)
-                                .padding(.bottom, 16)
-                                .opacity(showsKaraoke ? 0 : 1)
-
-                            // Hidden under an open panel: the glass is see-through.
-                            PlayerLyricPreview(lines: syncedLyrics)
-                                .opacity(showsPanel ? 0 : 1)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        // No bottom padding: the panel covers the lyric line and the
-                        // progress bar's touch area leaves the gap above its track.
-                        .overlay {
-                            playerPanel
-                                .padding(.horizontal, 20)
-                        }
-
-                        controlsSection
-                    }
-                }
-
+                playerBackground
+                    .animation(.easeInOut(duration: 0.8), value: playerBackgroundColors)
+                backdropCover(geometry)
+                playerLayout(geometry)
             }
             .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isLandscape = $0 }
             // An overlay, so its taller-than-screen size does not push the player down.
@@ -237,60 +93,19 @@ struct FullPlayerView: View {
             // animation away from the player.
             // A few points wider than the player on each side, so no edge of the
             // screen is left without the animation.
-            .overlay(alignment: .top) {
-                let sleepOverlaySize = CGSize(
-                    width: geometry.size.width + 2 * Self.sleepOverlayBleed,
-                    height: geometry.size.height + artworkTopInset
-                )
-                SleepEndedOverlay(size: sleepOverlaySize)
-                    .frame(width: sleepOverlaySize.width, height: sleepOverlaySize.height)
-                    .offset(y: -artworkTopInset)
-            }
-            .overlay {
-                RadioBloomOverlay(
-                    event: np.radioBloom,
-                    cover: { coverFrame.rect },
-                    // The row is symmetric: the play button sits at its centre.
-                    playButton: { controlsFrame.rect },
-                    // The queue button is the last of the row's three equal columns.
-                    queueButton: {
-                        let row = secondaryFrame.rect
-                        return CGRect(x: row.maxX - row.width / 3, y: row.minY, width: row.width / 3, height: row.height)
-                    },
-                    coverCornerRadius: showsCardCover ? Self.cardCoverRadius : 0,
-                    isImmersive: !showsCardCover,
-                    replacesPlayButton: $radioReplacesPlay
-                )
-            }
-            .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.25), value: showQueue)
-            .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.25), value: showLyrics)
-            .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.25), value: showComments)
-            .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.25), value: showsKaraoke)
-            .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.42, bounce: 0.22), value: showsSpeedDial)
+            .overlay(alignment: .top) { sleepOverlay(geometry) }
+            .overlay { radioBloom }
+            .animation(panelAnimation, value: showQueue)
+            .animation(panelAnimation, value: showLyrics)
+            .animation(panelAnimation, value: showComments)
+            .animation(panelAnimation, value: showsKaraoke)
+            .animation(panelAnimation, value: showsVideo)
+            .animation(speedDialAnimation, value: showsSpeedDial)
             .offset(y: pullDistance)
             .gesture(pullToDismiss(height: geometry.size.height))
             // Outside the pull offset; it is torn down with the player.
-            .overlay {
-                if showsFullscreenCover {
-                    FullscreenCoverOverlay(
-                        source: coverFrame.rect,
-                        sourceCornerRadius: showsCardCover ? Self.cardCoverRadius : 0,
-                        fadesBottom: !showsCardCover,
-                        onClosed: { showsFullscreenCover = false },
-                        cover: { cover(for: $0) }
-                    )
-                }
-            }
-            .onChange(of: np.videoId) { oldValue, newValue in
-                if oldValue != nil, newValue != nil {
-                    titleChangeDirection = np.queueIndex < lastTitleQueueIndex ? -1 : 1
-                    titleChangeTrigger &+= 1
-                }
-                lastTitleQueueIndex = np.queueIndex
-                showLyrics = false
-                showComments = false
-                preloadLyrics()
-            }
+            .overlay { fullscreenCover }
+            .onChange(of: np.videoId) { songChanged(from: $0, to: $1) }
             .onChange(of: np.queueSongs.count) { _, _ in
                 np.preloadNeighborArtwork()
                 preloadLyrics()
@@ -299,21 +114,14 @@ struct FullPlayerView: View {
                 artworkDragOffset = 0
                 np.preloadNeighborArtwork()
             }
-            .onChange(of: showQueue) { _, newValue in
-                if newValue {
-                    showLyrics = false
-                    showComments = false
-                    np.preloadNeighborArtwork()
-                }
-            }
-            .onChange(of: showLyrics) { _, newValue in
-                if newValue { showQueue = false; showComments = false }
-            }
-            .onChange(of: showComments) { _, newValue in
-                if newValue { showQueue = false; showLyrics = false }
-            }
+            .onChange(of: showQueue) { _, isOpen in panelOpened(queue: isOpen) }
+            .onChange(of: showLyrics) { _, isOpen in panelOpened(lyrics: isOpen) }
+            .onChange(of: showComments) { _, isOpen in panelOpened(comments: isOpen) }
             .task { np.preloadNeighborArtwork() }
             .task(id: np.videoId) { await loadCurrentLyrics() }
+            .task(id: videoSearchKey) {
+                if let song = np.currentSong { await videos.find(for: song) }
+            }
             .alert("Artist unavailable", isPresented: $artistUnavailable) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -326,6 +134,225 @@ struct FullPlayerView: View {
                     .routerSheet()
             )
         }
+    }
+
+    private var panelAnimation: Animation { .easeInOut(duration: reduceMotion ? 0.15 : 0.25) }
+
+    private var speedDialAnimation: Animation {
+        reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.42, bounce: 0.22)
+    }
+
+    /// The music video is looked up again when the song, the setting or the connection changes.
+    private var videoSearchKey: String {
+        "\(np.currentSong?.videoId ?? "") \(settings.hideVideos) \(Connectivity.shared.isOffline)"
+    }
+
+    /// Solid black, the card's cover colour, or the Immersive gradient with its glow.
+    @ViewBuilder
+    private var playerBackground: some View {
+        if settings.playerBackgroundStyle == .solid {
+            Color.black
+                .ignoresSafeArea()
+        } else if settings.playerStyle == .card {
+            // The cover's colour, brighter at the top and dark enough for
+            // white text from the middle down, where the controls sit.
+            let base = playerBackgroundColors.first ?? .black
+            PlayerGradient(
+                top: base.mix(with: .black, by: 0.15),
+                bottom: base.mix(with: .black, by: 0.6),
+                end: 0.55
+            )
+            .ignoresSafeArea()
+        } else {
+            PlayerGradient(
+                top: readableBackgroundColors.first ?? Color(red: 0.15, green: 0.15, blue: 0.2),
+                bottom: readableBackgroundColors.last ?? Color(red: 0.05, green: 0.05, blue: 0.08)
+            )
+            // An overlay, not a ZStack sibling: on a screen narrower than
+            // 400 points the glow's fixed width would widen the player,
+            // shift it right and show the previous cover at the left edge.
+            .overlay {
+                Circle()
+                    .fill(readableBackgroundColors.first ?? .blue)
+                    .frame(width: 400, height: 400)
+                    .blur(radius: 120)
+                    .opacity(0.45)
+                    .offset(y: -150)
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    /// The Immersive cover behind the controls, faded out toward them. None for the card style.
+    @ViewBuilder
+    private func backdropCover(_ geometry: GeometryProxy) -> some View {
+        if !showsCardCover, isLandscape {
+            // The cover fills the left column up to the screen's edges and
+            // fades out sideways, under the start of the controls.
+            let insets = geometry.safeAreaInsets
+            let pageSize = CGSize(
+                width: landscapeCoverWidth(geometry),
+                height: geometry.size.height + artworkTopInset + insets.bottom
+            )
+            artworkPager(pageSize: pageSize)
+                .frame(width: pageSize.width, height: pageSize.height)
+                .compositingGroup()
+                .clipped()
+                .mask {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .white, location: 0),
+                            .init(color: .white, location: 0.6),
+                            .init(color: .clear, location: 1)
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                }
+                .offset(x: -insets.leading, y: -artworkTopInset)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .opacity(showsKaraoke ? 0 : 1)
+        } else if !showsCardCover {
+            // Shorter while the speed dial is open, so the title stays on the faded part.
+            let artworkHeight = (geometry.size.height + artworkTopInset) * (showsSpeedDial ? 0.48 : 0.58)
+            // Clipped to the screen width, so a neighbour shows only the
+            // part dragged in from the edge.
+            artworkPager(pageSize: CGSize(width: geometry.size.width, height: artworkHeight))
+                .frame(maxWidth: .infinity)
+                .frame(height: artworkHeight)
+                .compositingGroup()
+                .clipped()
+                .mask {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .white, location: 0),
+                            .init(color: .white, location: 0.62),
+                            .init(color: .clear, location: 1)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
+                .offset(y: -artworkTopInset)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .opacity(showsKaraoke ? 0 : 1)
+        }
+    }
+
+    /// Portrait: cover, title and controls stacked. Landscape: the cover and panel left, the controls right.
+    @ViewBuilder
+    private func playerLayout(_ geometry: GeometryProxy) -> some View {
+        if isLandscape {
+            // Two columns, so nothing has to shrink below a usable size:
+            // the cover (and an open panel) on the left, the controls on the right.
+            HStack(spacing: 24) {
+                artworkArea(pageWidth: showsCardCover ? geometry.size.width / 2 : landscapeCoverWidth(geometry))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay { playerPanel }
+
+                VStack(spacing: 0) {
+                    playerHandle
+
+                    titleAndActionsRow
+                        .padding(.bottom, 12)
+                        .opacity(showsKaraoke ? 0 : 1)
+
+                    Spacer(minLength: 0)
+
+                    controlsSection
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .padding(.horizontal, 16)
+        } else {
+            VStack(spacing: 0) {
+                playerHandle
+
+                VStack(spacing: 0) {
+                    artworkArea(pageWidth: geometry.size.width)
+
+                    titleAndActionsRow
+                        .padding(.horizontal, 32)
+                        .padding(.top, 20)
+                        .padding(.bottom, 16)
+                        .opacity(showsKaraoke ? 0 : 1)
+
+                    // Hidden under an open panel: the glass is see-through.
+                    PlayerLyricPreview(lines: syncedLyrics)
+                        .opacity(showsPanel ? 0 : 1)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // No bottom padding: the panel covers the lyric line and the
+                // progress bar's touch area leaves the gap above its track.
+                .overlay {
+                    playerPanel
+                        .padding(.horizontal, 20)
+                }
+
+                controlsSection
+            }
+        }
+    }
+
+    private func sleepOverlay(_ geometry: GeometryProxy) -> some View {
+        let sleepOverlaySize = CGSize(
+            width: geometry.size.width + 2 * Self.sleepOverlayBleed,
+            height: geometry.size.height + artworkTopInset
+        )
+        return SleepEndedOverlay(size: sleepOverlaySize)
+            .frame(width: sleepOverlaySize.width, height: sleepOverlaySize.height)
+            .offset(y: -artworkTopInset)
+    }
+
+    private var radioBloom: some View {
+        RadioBloomOverlay(
+            event: np.radioBloom,
+            cover: { coverFrame.rect },
+            // The row is symmetric: the play button sits at its centre.
+            playButton: { controlsFrame.rect },
+            // The queue button is the last of the row's five equal columns.
+            queueButton: {
+                let row = secondaryFrame.rect
+                return CGRect(x: row.maxX - row.width / 5, y: row.minY, width: row.width / 5, height: row.height)
+            },
+            coverCornerRadius: showsCardCover ? Self.cardCoverRadius : 0,
+            isImmersive: !showsCardCover,
+            replacesPlayButton: $radioReplacesPlay
+        )
+    }
+
+    @ViewBuilder
+    private var fullscreenCover: some View {
+        if showsFullscreenCover {
+            FullscreenCoverOverlay(
+                source: coverFrame.rect,
+                sourceCornerRadius: showsCardCover ? Self.cardCoverRadius : 0,
+                fadesBottom: !showsCardCover,
+                onClosed: { showsFullscreenCover = false },
+                cover: { cover(for: $0) }
+            )
+        }
+    }
+
+    /// A new song: the title slides the way the queue moved, and open panels close.
+    private func songChanged(from oldValue: String?, to newValue: String?) {
+        if oldValue != nil, newValue != nil {
+            titleChangeDirection = np.queueIndex < lastTitleQueueIndex ? -1 : 1
+            titleChangeTrigger &+= 1
+        }
+        lastTitleQueueIndex = np.queueIndex
+        showLyrics = false
+        showComments = false
+        preloadLyrics()
+    }
+
+    /// Only one panel is open at a time: opening one closes the others.
+    private func panelOpened(queue: Bool = false, lyrics: Bool = false, comments: Bool = false) {
+        guard queue || lyrics || comments else { return }
+        if !queue { showQueue = false }
+        if !lyrics { showLyrics = false }
+        if !comments { showComments = false }
+        if queue { np.preloadNeighborArtwork() }
     }
 
     private func closePanelOrPlayer() {
@@ -354,39 +381,12 @@ struct FullPlayerView: View {
         )
         .padding(.bottom, 16)
 
-        // Takes its room from the cover area above, and grows out of
-        // the speed chip: its top centre sits right under the chip.
-        if showsSpeedDial {
-            PlaybackSpeedDial(onClose: closeSpeedDial)
-                .scaleEffect(isSpeedDialFolding ? 0.08 : 1, anchor: .top)
-                .opacity(isSpeedDialFolding ? 0 : 1)
-                .padding(.horizontal, 22)
-                .padding(.bottom, 12)
-                .transition(reduceMotion ? .opacity : .scale(scale: 0.08, anchor: .top).combined(with: .opacity))
-                .accessibilityAction(.escape, closeSpeedDial)
-        }
+        if showsSpeedDial { speedDial }
 
         Color.clear.frame(height: 8)
 
-        PlaybackControlsRow(
-            isPlaying: np.isPlaying,
-            hasPrevious: np.hasPrevious,
-            hasNext: np.hasNext,
-            onPrevious: { skip(.previous) },
-            onPlayPause: { player.togglePlayPause() },
-            onNext: { skip(.next) },
-            hidesPlayPause: karaokeReplacesPlay || radioReplacesPlay
-        )
-        // The karaoke mascot takes the play button's place.
-        .overlay {
-            KaraokeCountdownOverlay(
-                trigger: LyricsState.shared.karaokeGreeting,
-                isOn: LyricsState.shared.karaokeGreetingIsOn,
-                replacesPlayButton: $karaokeReplacesPlay
-            )
-        }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { controlsFrame.rect = $0 }
-        .padding(.bottom, 8)
+        transportRow
+            .padding(.bottom, 8)
 
         PlayerVolumeSlider()
 
@@ -401,6 +401,39 @@ struct FullPlayerView: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { secondaryFrame.rect = $0 }
 
         Color.clear.frame(height: 8)
+    }
+
+    /// Takes its room from the cover area above, and grows out of
+    /// the speed chip: its top centre sits right under the chip.
+    private var speedDial: some View {
+        PlaybackSpeedDial(onClose: closeSpeedDial)
+            .scaleEffect(isSpeedDialFolding ? 0.08 : 1, anchor: .top)
+            .opacity(isSpeedDialFolding ? 0 : 1)
+            .padding(.horizontal, 22)
+            .padding(.bottom, 12)
+            .transition(reduceMotion ? .opacity : .scale(scale: 0.08, anchor: .top).combined(with: .opacity))
+            .accessibilityAction(.escape, closeSpeedDial)
+    }
+
+    /// Previous, play/pause and next. The karaoke mascot takes the play button's place.
+    private var transportRow: some View {
+        PlaybackControlsRow(
+            isPlaying: np.isPlaying,
+            hasPrevious: np.hasPrevious,
+            hasNext: np.hasNext,
+            onPrevious: { skip(.previous) },
+            onPlayPause: { player.togglePlayPause() },
+            onNext: { skip(.next) },
+            hidesPlayPause: karaokeReplacesPlay || radioReplacesPlay
+        )
+        .overlay {
+            KaraokeCountdownOverlay(
+                trigger: LyricsState.shared.karaokeGreeting,
+                isOn: LyricsState.shared.karaokeGreetingIsOn,
+                replacesPlayButton: $karaokeReplacesPlay
+            )
+        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { controlsFrame.rect = $0 }
     }
 
     private var playerHandle: some View {
@@ -480,13 +513,7 @@ struct FullPlayerView: View {
         } onEnded: { predictedEnd in
             guard !isCommittingSwipe else { return }
             // Held past the threshold, or flicked hard enough to coast past it.
-            if predictedEnd <= -pageWidth * TrackSwipe.commitFraction, np.hasNext {
-                TrackSwipe.commit(.next, pageWidth: pageWidth, offset: $artworkDragOffset, isCommitting: $isCommittingSwipe)
-            } else if predictedEnd >= pageWidth * TrackSwipe.commitFraction, np.hasPrevious {
-                TrackSwipe.commit(.previous, pageWidth: pageWidth, offset: $artworkDragOffset, isCommitting: $isCommittingSwipe)
-            } else {
-                withAnimation(TrackSwipe.springBack) { artworkDragOffset = 0 }
-            }
+            TrackSwipe.release(at: predictedEnd, pageWidth: pageWidth, offset: $artworkDragOffset, isCommitting: $isCommittingSwipe)
         }
     }
 
@@ -495,7 +522,7 @@ struct FullPlayerView: View {
     private var fullscreenCoverPinch: some Gesture {
         MagnifyGesture()
             .onChanged { value in
-                guard value.magnification > 1.25, !showsFullscreenCover, !showQueue, !showLyrics else { return }
+                guard value.magnification > 1.25, !showsFullscreenCover, !showsVideo, !showQueue, !showLyrics else { return }
                 showsFullscreenCover = true
             }
     }
@@ -655,8 +682,11 @@ struct FullPlayerView: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { page in
             pagerFrame.rect = page
             if showsCardCover {
-                let side = Self.cardCoverSide(in: page.size)
-                coverFrame.rect = CGRect(x: page.midX - side / 2, y: page.midY - side / 2, width: side, height: side)
+                let size = Self.cardCoverSize(in: page.size, isVideo: showsVideo)
+                coverFrame.rect = CGRect(
+                    x: page.midX - size.width / 2, y: page.midY - size.height / 2,
+                    width: size.width, height: size.height
+                )
             } else {
                 coverFrame.rect = page
             }
@@ -666,25 +696,44 @@ struct FullPlayerView: View {
 
     private static let cardCoverRadius: CGFloat = 16
 
-    /// The Card cover is a square inset from the page's sides.
-    private static func cardCoverSide(in size: CGSize) -> CGFloat {
-        max(0, min(size.width - 64, size.height))
+    private static let videoShape: CGFloat = 16 / 9
+
+    /// The Card cover is a square inset from the page's sides. A video is wider and shows whole.
+    private static func cardCoverSize(in size: CGSize, isVideo: Bool) -> CGSize {
+        if isVideo {
+            let width = max(0, min(size.width - 32, size.height * videoShape))
+            return CGSize(width: width, height: width / videoShape)
+        }
+        let side = max(0, min(size.width - 64, size.height))
+        return CGSize(width: side, height: side)
     }
 
     @ViewBuilder
     private func artworkPage(for song: SongItem, size: CGSize) -> some View {
+        let isVideo = showsVideo && song.videoId == np.currentSong?.videoId
         if showsCardCover {
-            let side = Self.cardCoverSide(in: size)
+            let coverSize = Self.cardCoverSize(in: size, isVideo: isVideo)
             cover(for: song)
-                .frame(width: side, height: side)
+                .frame(width: coverSize.width, height: coverSize.height)
+                .overlay { if isVideo { video(song) } }
                 .clipShape(RoundedRectangle(cornerRadius: Self.cardCoverRadius, style: .continuous))
                 .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
                 .frame(width: size.width, height: size.height)
         } else {
             cover(for: song)
                 .frame(width: size.width, height: size.height)
+                .overlay { if isVideo { video(song) } }
                 .clipped()
         }
+    }
+
+    /// The Immersive video fills the cover's area, so only its middle shows.
+    private func video(_ song: SongItem) -> some View {
+        MusicVideoView(
+            videoId: song.videoId,
+            fillsFrame: !showsCardCover,
+            isActive: scenePhase == .active && !showsPanel
+        )
     }
 
     /// The player's own artwork once it belongs to this song; until then,
@@ -698,147 +747,6 @@ struct FullPlayerView: View {
         } else {
             MiniArtworkView(song: song, placeholderIconSize: 64)
                 .id(song.videoId)
-        }
-    }
-}
-
-private final class CoverFrameBox {
-    var rect: CGRect = .zero
-}
-
-/// The current lyric line under the title. Its own view so only this line,
-/// not the whole player, redraws as `currentTime` ticks.
-private struct PlayerLyricPreview: View {
-    let lines: [LyricLine]
-
-    @Environment(SettingsStore.self) private var settings
-    private let np = NowPlaying.shared
-
-    private var activeLyricText: String? {
-        guard let firstLine = lines.first else { return nil }
-        let lyricTime = np.currentTime + settings.lyricsOffsetSeconds
-        return lines.last { line in
-            guard let startTime = line.startTime else { return false }
-            return startTime <= lyricTime
-        }?.text ?? firstLine.text
-    }
-
-    var body: some View {
-        Group {
-            if let activeLyricText {
-                Text(activeLyricText)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.82))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .multilineTextAlignment(settings.lyricsAlignment.multilineTextAlignment)
-                    .frame(maxWidth: .infinity, alignment: settings.lyricsAlignment.textAlignment)
-                    .padding(.horizontal, 32)
-                    .padding(.bottom, 2)
-                    .accessibilityLabel("Current lyric: \(activeLyricText)")
-            } else {
-                Color.clear
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 33, alignment: .bottom)
-        .allowsHitTesting(false)
-    }
-}
-
-/// Progress bar and time labels. Its own view so only this part, not the
-/// whole player, redraws as `currentTime` ticks.
-private struct PlayerProgressSection: View {
-    /// The open dial stands in for the chip.
-    let hidesChip: Bool
-    let onChipTap: () -> Void
-
-    private let player = PlayerController.shared
-    private let np = NowPlaying.shared
-    private let speed = PlaybackSpeed.shared
-    @State private var editingProgress: Float = 0
-    @State private var isEditingSlider = false
-
-    var body: some View {
-        let elapsed = isEditingSlider ? TimeInterval(editingProgress) * np.duration : np.currentTime
-        let rate = speed.rate
-        VStack(spacing: 6) {
-            ProgressBar(
-                progress: Binding(
-                    get: { isEditingSlider ? editingProgress : np.progress },
-                    set: { editingProgress = $0 }
-                ),
-                accentColor: np.dominantColors.first ?? .white,
-                isPlaying: np.isPlaying,
-                onEditingChanged: { editing in
-                    if !editing {
-                        player.seek(to: TimeInterval(editingProgress) * np.duration)
-                    }
-                    isEditingSlider = editing
-                }
-            )
-
-            HStack {
-                Text(DurationFormat.playbackTime(elapsed))
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.6))
-
-                Spacer()
-
-                // Away from 1×: the time left at that speed.
-                Text(rate == 1
-                    ? DurationFormat.playbackTime(np.duration)
-                    : "−\(DurationFormat.playbackTime(max(0, np.duration - elapsed) / rate))")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.6))
-            }
-            // The dial takes the chip's place while open; its header closes it.
-            .overlay {
-                speedChip(rate: rate)
-                    .scaleEffect(hidesChip ? 0.6 : 1)
-                    .opacity(hidesChip ? 0 : 1)
-                    .allowsHitTesting(!hidesChip)
-            }
-        }
-        .padding(.horizontal, 32)
-    }
-
-    /// Shows the speed and opens the dial; accent-filled away from 1×.
-    private func speedChip(rate: Double) -> some View {
-        let isChanged = rate != 1
-        return Button {
-            onChipTap()
-        } label: {
-            Text(PlaybackSpeed.label(rate))
-                .font(.caption2.weight(.bold).monospacedDigit())
-                .foregroundStyle(.white)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 3)
-                .background(Capsule().fill(isChanged ? SettingsStore.shared.accentColor.opacity(0.55) : .white.opacity(0.14)))
-                .overlay { Capsule().strokeBorder(isChanged ? SettingsStore.shared.accentColor : .white.opacity(0.2), lineWidth: 1) }
-                .padding(.vertical, 4)
-                .padding(.horizontal, 8)
-                .tapArea(outset: 8)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Playback speed, \(PlaybackSpeed.label(rate))")
-        .accessibilityHint("Opens the speed dial")
-    }
-}
-
-/// The full player's "⋯" menu. `.equatable()` skips the player's redraws
-/// here, because a menu rebuilt while open flickers.
-private struct PlayerSongMenu: View, Equatable {
-    let song: SongItem
-    let onCollapse: () -> Void
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.song.videoId == rhs.song.videoId
-    }
-
-    var body: some View {
-        SongActionsMenu(song: song, showsQueueActions: false, showsSleepTimer: true, onNavigate: { AppRouter.shared.presentSheet($0) }) {
-            PlayerOptionsGlyph()
         }
     }
 }

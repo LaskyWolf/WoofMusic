@@ -94,6 +94,8 @@ import UIKit
     var dominantColors: [Color] = [.purple, .black]
     var accentColor: Color? = .purple
     var musicVideoType: String?
+    var hasNext = true
+    var hasPrevious = true
     func playNext() {}
     func playPrevious() {}
 }

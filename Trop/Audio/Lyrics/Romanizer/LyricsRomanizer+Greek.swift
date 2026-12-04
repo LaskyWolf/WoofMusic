@@ -18,75 +18,44 @@ extension LyricsRomanizer {
         while i < scalars.count {
             let char = Character(scalars[i])
             let lower = char.lowercased()
-            let isLetter = greekMap[lower] != nil
 
             // Common digraphs first.
-            if i + 1 < scalars.count {
-                let pair = lower + String(Character(scalars[i + 1])).lowercased()
-                switch pair {
-                case "ου":
-                    out += char.isUppercase ? "OU" : "ou"
-                    atWordStart = false
-                    i += 2
-                    continue
-                case "αυ":
-                    out += char.isUppercase ? "Av" : "av"
-                    atWordStart = false
-                    i += 2
-                    continue
-                case "ευ":
-                    out += char.isUppercase ? "Ev" : "ev"
-                    atWordStart = false
-                    i += 2
-                    continue
-                case "μπ":
-                    out += char.isUppercase ? "B" : "b"
-                    atWordStart = false
-                    i += 2
-                    continue
-                case "ντ":
-                    out += char.isUppercase ? "D" : "d"
-                    atWordStart = false
-                    i += 2
-                    continue
-                case "γγ":
-                    // Double gamma is always the nasal [ŋɡ].
-                    out += char.isUppercase ? "Ng" : "ng"
-                    atWordStart = false
-                    i += 2
-                    continue
-                case "γκ":
-                    // Hard g word-initially, nasal cluster medially.
-                    out += char.isUppercase
-                        ? (atWordStart ? "G" : "Ng")
-                        : (atWordStart ? "g" : "ng")
-                    atWordStart = false
-                    i += 2
-                    continue
-                case "γχ":
-                    out += char.isUppercase ? "Nch" : "nch"
-                    atWordStart = false
-                    i += 2
-                    continue
-                case "γξ":
-                    out += char.isUppercase ? "Nx" : "nx"
-                    atWordStart = false
-                    i += 2
-                    continue
-                default:
-                    break
-                }
+            if i + 1 < scalars.count,
+               let latin = greekDigraph(lower + String(Character(scalars[i + 1])).lowercased(), atWordStart: atWordStart) {
+                out += char.isUppercase ? greekUppercased(digraph: latin) : latin
+                atWordStart = false
+                i += 2
+                continue
             }
 
-            if let mapped = greekMap[lower] {
+            let mapped = greekMap[lower]
+            if let mapped {
                 out += char.isUppercase ? mapped.capitalized : mapped
             } else {
                 out.append(char)
             }
-            atWordStart = !isLetter
+            atWordStart = mapped == nil
             i += 1
         }
         return out
+    }
+
+    private static let greekDigraphs: [String: String] = [
+        "ου": "ou", "αυ": "av", "ευ": "ev", "μπ": "b", "ντ": "d",
+        // Double gamma is always the nasal [ŋɡ].
+        "γγ": "ng",
+        "γχ": "nch", "γξ": "nx"
+    ]
+
+    private static func greekDigraph(_ pair: String, atWordStart: Bool) -> String? {
+        // Hard g word-initially, nasal cluster medially.
+        if pair == "γκ" { return atWordStart ? "g" : "ng" }
+        return greekDigraphs[pair]
+    }
+
+    /// ου is written all caps ("OU"); every other digraph is capitalized.
+    private static func greekUppercased(digraph latin: String) -> String {
+        latin == "ou" ? "OU" : latin.capitalized
     }
 
     private static let greekMap: [String: String] = [

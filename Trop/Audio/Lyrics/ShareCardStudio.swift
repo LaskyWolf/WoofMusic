@@ -94,7 +94,7 @@ struct ShareCardContent {
 
     /// The song link; with `atLine`, it starts playback at the first picked line.
     func link(atLine: Bool) -> URL? {
-        guard let videoId else { return nil }
+        guard let videoId, !LocalSong.isLocal(videoId) else { return nil }
         var address = "https://music.youtube.com/watch?v=\(videoId)"
         if atLine, let startTime, startTime >= 1 { address += "&t=\(Int(startTime))" }
         return URL(string: address)
@@ -670,21 +670,25 @@ private struct ShareCardLinesView: View {
                     Rectangle().fill(colors[1]).frame(width: 4)
                 }
         case .chat:
-            // The lines answer each other, like messages.
-            let shape = UnevenRoundedRectangle(
-                topLeadingRadius: 18, bottomLeadingRadius: isEven ? 4 : 18,
-                bottomTrailingRadius: isEven ? 18 : 4, topTrailingRadius: 18, style: .continuous
-            )
-            Text(line)
-                .font(.system(size: fontSize - 1, weight: .semibold, design: .rounded))
-                .foregroundStyle(Self.ink)
-                .lineLimit(3)
-                .minimumScaleFactor(0.6)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(isEven ? Color.white : colors[2].mix(with: .white, by: 0.6), in: shape)
-                .frame(maxWidth: .infinity, alignment: isEven ? .leading : .trailing)
+            chatBubble(line, isEven: isEven, fontSize: fontSize)
         }
+    }
+
+    /// The lines answer each other, like messages.
+    private func chatBubble(_ line: String, isEven: Bool, fontSize: CGFloat) -> some View {
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: 18, bottomLeadingRadius: isEven ? 4 : 18,
+            bottomTrailingRadius: isEven ? 18 : 4, topTrailingRadius: 18, style: .continuous
+        )
+        return Text(line)
+            .font(.system(size: fontSize - 1, weight: .semibold, design: .rounded))
+            .foregroundStyle(Self.ink)
+            .lineLimit(3)
+            .minimumScaleFactor(0.6)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(isEven ? Color.white : colors[2].mix(with: .white, by: 0.6), in: shape)
+            .frame(maxWidth: .infinity, alignment: isEven ? .leading : .trailing)
     }
 }
 
@@ -861,50 +865,56 @@ struct ShareCardStudio: View {
                         }
                     }
                 }
-                group("Stickers") {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 4) {
-                            if !stickers.isEmpty {
-                                Button {
-                                    withAnimation(.spring(duration: 0.3)) { stickers.removeAll() }
-                                } label: {
-                                    Image(systemName: "trash")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.red)
-                                        .frame(width: 36, height: 36)
-                                        .background(.quaternary, in: Circle())
-                                }
-                                .buttonStyle(IconPressStyle(motion: .deflate))
-                                .accessibilityLabel("Remove all stickers")
-                                .transition(.scale.combined(with: .opacity))
-                            }
-                            ForEach(Self.stickerChoices, id: \.self) { emoji in
-                                Button { addSticker(emoji) } label: {
-                                    Text(verbatim: emoji)
-                                        .font(.title3)
-                                        .frame(width: 36, height: 36)
-                                        .background(.quaternary, in: Circle())
-                                }
-                                .buttonStyle(IconPressStyle(motion: .pop))
-                                .accessibilityLabel("Add \(emoji) sticker")
-                            }
-                        }
+                group("Stickers") { stickerStrip }
+            }
+            formatRow
+        }
+    }
+
+    private var stickerStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                if !stickers.isEmpty {
+                    Button {
+                        withAnimation(.spring(duration: 0.3)) { stickers.removeAll() }
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.red)
+                            .frame(width: 36, height: 36)
+                            .background(.quaternary, in: Circle())
                     }
+                    .buttonStyle(IconPressStyle(motion: .deflate))
+                    .accessibilityLabel("Remove all stickers")
+                    .transition(.scale.combined(with: .opacity))
+                }
+                ForEach(Self.stickerChoices, id: \.self) { emoji in
+                    Button { addSticker(emoji) } label: {
+                        Text(verbatim: emoji)
+                            .font(.title3)
+                            .frame(width: 36, height: 36)
+                            .background(.quaternary, in: Circle())
+                    }
+                    .buttonStyle(IconPressStyle(motion: .pop))
+                    .accessibilityLabel("Add \(emoji) sticker")
                 }
             }
-            HStack(spacing: 8) {
-                if hasTimestamp {
-                    toggleChip("Time", systemImage: "play.circle", isOn: $showsTimestamp)
-                }
-                toggleChip("QR Code", systemImage: "qrcode", isOn: $showsCode)
-                Spacer(minLength: 0)
-                Picker("Format", selection: $exportsVideo) {
-                    Text("Photo").tag(false)
-                    Text("Video").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 140)
+        }
+    }
+
+    private var formatRow: some View {
+        HStack(spacing: 8) {
+            if hasTimestamp {
+                toggleChip("Time", systemImage: "play.circle", isOn: $showsTimestamp)
             }
+            toggleChip("QR Code", systemImage: "qrcode", isOn: $showsCode)
+            Spacer(minLength: 0)
+            Picker("Format", selection: $exportsVideo) {
+                Text("Photo").tag(false)
+                Text("Video").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 140)
         }
     }
 

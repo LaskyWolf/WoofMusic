@@ -52,7 +52,8 @@ struct ShimmerFill: View {
     }
 }
 
-private func shimmerPhase(at date: Date) -> CGFloat {
+/// 0...1 through one 1.6 s sweep.
+func shimmerPhase(at date: Date) -> CGFloat {
     let period: TimeInterval = 1.6
     return CGFloat(date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period)
 }
@@ -179,9 +180,10 @@ struct ShimmerChips: View {
 // MARK: - ShimmerLoadingView
 
 /// Home's loading placeholder, in the order `HomeViewModel` sorts sections:
-/// Keep Listening, Quick Picks, then card carousels and song columns.
+/// Keep Listening, Quick Picks, then card carousels and song columns. In landscape
+/// the first two go in the left column.
 struct ShimmerLoadingView: View {
-    private enum Section: Hashable { case keepListening, quickPicks, squares, list, dials }
+    enum Section: Hashable { case keepListening, quickPicks, squares, list, dials }
 
     /// A mood chip's feed: the real chips are already on screen above, and
     /// the feed has none of the local sections (Keep Listening, Quick Picks).
@@ -189,31 +191,49 @@ struct ShimmerLoadingView: View {
     /// The Podcasts chip's feed: shelves of `RadioDialTile` shows.
     var isPodcastFeed = false
 
-    private var sections: [Section] {
-        if isPodcastFeed { return [.dials, .dials, .dials] }
-        let local: [Section] = isChipFeed
-            ? []
-            : [.keepListening] + (SettingsStore.shared.showQuickPicks ? [.quickPicks] : [])
-        return local + [.squares, .list, .squares]
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var localSections: [Section] {
+        Self.localSectionOrder(isChipFeed: isChipFeed, showQuickPicks: SettingsStore.shared.showQuickPicks)
+    }
+
+    private var feedSections: [Section] {
+        Self.feedSectionOrder(isPodcastFeed: isPodcastFeed)
+    }
+
+    static func localSectionOrder(isChipFeed: Bool, showQuickPicks: Bool) -> [Section] {
+        if isChipFeed { return [] }
+        return showQuickPicks ? [.keepListening, .quickPicks] : [.keepListening]
+    }
+
+    static func feedSectionOrder(isPodcastFeed: Bool) -> [Section] {
+        isPodcastFeed ? [.dials, .dials, .dials] : [.squares, .list, .squares]
     }
 
     var body: some View {
+        let local = localSections
+        let isSplit = verticalSizeClass == .compact && !local.isEmpty
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(sections.indices, id: \.self) { index in
-                    switch sections[index] {
-                    case .keepListening: keepListeningCard
-                    case .quickPicks: quickPicksSection
-                    case .squares: squaresSection
-                    case .list: listSection
-                    case .dials: dialsSection
-                    }
+            stack(isSplit ? feedSections : local + feedSections)
+        }
+        .scrollIndicators(.hidden)
+        .sideColumn(isShown: isSplit) { stack(local) }
+        .allowsHitTesting(false)
+        .shimmerClock()
+    }
+
+    private func stack(_ sections: [Section]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(sections.indices, id: \.self) { index in
+                switch sections[index] {
+                case .keepListening: keepListeningCard
+                case .quickPicks: quickPicksSection
+                case .squares: squaresSection
+                case .list: listSection
+                case .dials: dialsSection
                 }
             }
         }
-        .scrollIndicators(.hidden)
-        .allowsHitTesting(false)
-        .shimmerClock()
     }
 
     /// Same box as `HorizontalSection`: title, content, then the section gap.

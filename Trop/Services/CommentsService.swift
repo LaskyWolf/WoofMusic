@@ -56,6 +56,7 @@ actor CommentsService {
     // MARK: - Private
 
     private func initialToken(videoId: String) async -> String? {
+        guard !LocalSong.isLocal(videoId) else { return nil }
         for client in [music, youtube] {
             await sync(client)
             if let json = try? await client.next(videoId: videoId, client: .web),

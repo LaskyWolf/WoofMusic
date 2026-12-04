@@ -5,7 +5,7 @@
 
 import Foundation
 
-/// Adds and removes songs on a playlist. `browse/edit_playlist` wants the bare
+/// Adds, removes and moves songs on a playlist. `browse/edit_playlist` wants the bare
 /// playlist id, but library rows store the browse id (VL…), and
 /// `MutationService` forwards that id unchanged. Synced playlists therefore go
 /// straight to `editPlaylist` with the prefix stripped; local playlists keep
@@ -14,9 +14,12 @@ import Foundation
 enum PlaylistSongEdits {
     static func add(songId: String, to playlistId: String) async throws {
         guard try await isSynced(playlistId) else {
-            try await SyncBridge.mutations.addToPlaylist(playlistId: playlistId, songId: songId)
+            // Not MutationService: it saves every song at position 0, above songs moved by hand.
+            try await SyncBridge.store.appendToPlaylist(songId: songId, playlistId: playlistId)
             return
         }
+        guard !LocalSong.isLocal(songId) else { throw LocalSong.NotOnYouTube() }
+        // Not `edit`: YouTube also refuses a song that's already there, and then there's nothing to do.
         _ = try await InnerTubeClient.tropShared.editPlaylist(
             playlistId: bareId(playlistId),
             actions: PlaylistEditAction.dictionaries([.addVideo(videoId: songId)])
@@ -28,11 +31,18 @@ enum PlaylistSongEdits {
             try await SyncBridge.mutations.removeFromPlaylist(playlistId: playlistId, songId: songId, setVideoId: setVideoId)
             return
         }
-        _ = try await InnerTubeClient.tropShared.editPlaylist(
-            playlistId: bareId(playlistId),
-            actions: PlaylistEditAction.dictionaries([.removeVideo(setVideoId: setVideoId)])
-        )
+        try await edit(playlistId, PlaylistEditAction.dictionaries([.removeVideo(setVideoId: setVideoId)]))
         try await SyncBridge.store.deleteMapEntry(playlistId: playlistId, songId: songId)
+    }
+
+    /// Sends changes to a synced playlist. YouTube can refuse one in an answer that looks fine except for its status.
+    static func edit(_ playlistId: String, _ actions: [[String: Any]]) async throws {
+        let answer = try await InnerTubeClient.tropShared.editPlaylist(playlistId: bareId(playlistId), actions: actions)
+        if answer["status"] as? String == "STATUS_FAILED" { throw RefusedEdit() }
+    }
+
+    struct RefusedEdit: LocalizedError {
+        var errorDescription: String? { "YouTube Music didn't accept the change. Try again." }
     }
 
     static func bareId(_ playlistId: String) -> String {

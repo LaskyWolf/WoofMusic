@@ -31,7 +31,7 @@ struct SearchView: View {
                     title: "Search",
                     path: $router.searchPath,
                     incognito: $settings.isIncognito
-                )
+                ) { EmptyView() }
 
                 SearchResultsView(viewModel: searchModel, fieldFocused: $fieldFocused)
             }

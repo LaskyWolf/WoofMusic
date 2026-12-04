@@ -40,28 +40,10 @@ struct ProgressBar: View {
                     .frame(width: elapsedWidth, height: trackHeight)
             }
             .padding(.horizontal, trackInset)
-            .animation(.easeInOut(duration: reduceMotion ? 0.12 : (isScrubbing ? 0.4 : 0.3)), value: isScrubbing)
+            .animation(.easeInOut(duration: resizeDuration), value: isScrubbing)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .updating($isScrubbing) { _, active, _ in active = true }
-                    .onChanged { value in
-                        // Tell the parent once per drag, then just move the bar.
-                        if !didStartEditing {
-                            didStartEditing = true
-                            Haptics.selection()
-                            onEditingChanged(true)
-                        }
-                        let percent = width > 0 ? max(0, min(1, value.location.x / width)) : 0
-                        progress = Float(percent)
-                    }
-                    .onEnded { _ in
-                        didStartEditing = false
-                        Haptics.selection()
-                        onEditingChanged(false)
-                    }
-            )
+            .gesture(scrub(width: width))
             .onChange(of: isScrubbing) { _, scrubbing in
                 // A cancelled drag (e.g. the sheet takes over the touch) never
                 // calls onEnded; finish the edit here so the bar doesn't freeze.
@@ -77,9 +59,47 @@ struct ProgressBar: View {
         .accessibilityValue("\(Int(progress * 100))%")
         .accessibilityAdjustableAction { direction in
             onEditingChanged(true)
-            progress = min(1, max(0, progress + (direction == .increment ? 0.05 : -0.05)))
+            progress = Self.stepped(progress, increment: direction == .increment)
             onEditingChanged(false)
         }
+    }
+
+    private var resizeDuration: Double {
+        Self.resizeSeconds(reduceMotion: reduceMotion, isScrubbing: isScrubbing)
+    }
+
+    static func resizeSeconds(reduceMotion: Bool, isScrubbing: Bool) -> Double {
+        if reduceMotion { return 0.12 }
+        return isScrubbing ? 0.4 : 0.3
+    }
+
+    /// One VoiceOver swipe moves the position by 5%, kept between 0 and 1.
+    static func stepped(_ progress: Float, increment: Bool) -> Float {
+        min(1, max(0, progress + (increment ? 0.05 : -0.05)))
+    }
+
+    /// Where a finger at `x` sits on a bar `width` wide, from 0 to 1.
+    static func fraction(x: CGFloat, width: CGFloat) -> Float {
+        Float(width > 0 ? max(0, min(1, x / width)) : 0)
+    }
+
+    private func scrub(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .updating($isScrubbing) { _, active, _ in active = true }
+            .onChanged { value in
+                // Tell the parent once per drag, then just move the bar.
+                if !didStartEditing {
+                    didStartEditing = true
+                    Haptics.selection()
+                    onEditingChanged(true)
+                }
+                progress = Self.fraction(x: value.location.x, width: width)
+            }
+            .onEnded { _ in
+                didStartEditing = false
+                Haptics.selection()
+                onEditingChanged(false)
+            }
     }
 }
 
@@ -103,7 +123,11 @@ struct PlayPauseGlyph: View {
     /// Every caller shows the now-playing item, so a podcast episode swaps
     /// play/pause for a microphone: on while playing, crossed out while paused.
     private func symbol(playing: Bool) -> String {
-        if NowPlaying.shared.musicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" {
+        Self.symbol(playing: playing, musicVideoType: NowPlaying.shared.musicVideoType)
+    }
+
+    static func symbol(playing: Bool, musicVideoType: String?) -> String {
+        if musicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" {
             return playing ? "mic.fill" : "mic.slash.fill"
         }
         return playing ? "pause.fill" : "play.fill"
@@ -234,34 +258,18 @@ struct SecondaryActionsRow: View {
     var body: some View {
         HStack(spacing: 0) {
             if let showLyrics {
-                Button {
-                    showLyrics.wrappedValue.toggle()
-                } label: {
-                    Image(systemName: "quote.bubble")
-                        .font(.title3)
-                        .foregroundStyle(showLyrics.wrappedValue ? .white : .white.opacity(0.7))
-                        .glyphMotion(showLyrics.wrappedValue ? .bubblePop : nil, trigger: showLyrics.wrappedValue)
-                        .frame(width: 44, height: 44)
-                        .background(showLyrics.wrappedValue ? Circle().fill(.white.opacity(0.15)) : Circle().fill(.clear))
-                }
-                .buttonStyle(IconPressStyle(disc: .white))
-                .accessibilityLabel(showLyrics.wrappedValue ? "Close lyrics" : "Open lyrics")
+                PanelToggle(
+                    isOn: showLyrics, symbol: "quote.bubble", glyph: .bubblePop,
+                    label: showLyrics.wrappedValue ? "Close lyrics" : "Open lyrics"
+                )
                 .frame(maxWidth: .infinity)
             }
 
             if let showComments {
-                Button {
-                    showComments.wrappedValue.toggle()
-                } label: {
-                    Image(systemName: showComments.wrappedValue ? "text.bubble.fill" : "text.bubble")
-                        .font(.title3)
-                        .foregroundStyle(showComments.wrappedValue ? .white : .white.opacity(0.7))
-                        .glyphMotion(showComments.wrappedValue ? .bubblePop : nil, trigger: showComments.wrappedValue)
-                        .frame(width: 44, height: 44)
-                        .background(showComments.wrappedValue ? Circle().fill(.white.opacity(0.15)) : Circle().fill(.clear))
-                }
-                .buttonStyle(IconPressStyle(disc: .white))
-                .accessibilityLabel(showComments.wrappedValue ? "Close comments" : "Open comments")
+                PanelToggle(
+                    isOn: showComments, symbol: showComments.wrappedValue ? "text.bubble.fill" : "text.bubble", glyph: .bubblePop,
+                    label: showComments.wrappedValue ? "Close comments" : "Open comments"
+                )
                 .frame(maxWidth: .infinity)
             }
 
@@ -270,39 +278,55 @@ struct SecondaryActionsRow: View {
 
             // Queue + Repeat stacked like Apple Music: repeat sits at the queue's top-right.
             ZStack(alignment: .topTrailing) {
-                Button {
-                    showQueue.toggle()
-                } label: {
-                    Image(systemName: "list.bullet")
-                        .font(.title3)
-                        .foregroundStyle(showQueue ? .white : .white.opacity(0.7))
-                        .glyphMotion(showQueue ? .stackIn : nil, trigger: showQueue)
-                        .frame(width: 44, height: 44)
-                        .background(showQueue ? Circle().fill(.white.opacity(0.15)) : Circle().fill(.clear))
-                }
-                .buttonStyle(IconPressStyle(disc: .white))
-                .accessibilityLabel("Queue")
+                PanelToggle(isOn: $showQueue, symbol: "list.bullet", glyph: .stackIn, label: "Queue")
 
-                Button {
-                    isRepeatOn.toggle()
-                } label: {
-                    Image(systemName: isRepeatOn ? "repeat.1" : "repeat")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(isRepeatOn ? .white : .white.opacity(0.7))
-                        .contentTransition(.symbolEffect(.replace))
-                        .glyphMotion(isRepeatOn ? .repeatOneTurn : .repeatTurn, trigger: isRepeatOn)
-                        .frame(width: 22, height: 22)
-                        .background(isRepeatOn ? Circle().fill(.white.opacity(0.15)) : Circle().fill(.clear))
-                }
-                .buttonStyle(IconPressStyle(disc: .white))
-                .sensoryFeedback(.selection, trigger: isRepeatOn)
-                .accessibilityLabel("Repeat this song")
-                .accessibilityValue(isRepeatOn ? "On" : "Off")
+                repeatButton
                 .offset(x: 4, y: -4)
             }
             .frame(maxWidth: .infinity)
         }
         .padding(.vertical, 16)
+    }
+
+    private var repeatButton: some View {
+        Button {
+            isRepeatOn.toggle()
+        } label: {
+            Image(systemName: isRepeatOn ? "repeat.1" : "repeat")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(isRepeatOn ? .white : .white.opacity(0.7))
+                .contentTransition(.symbolEffect(.replace))
+                .glyphMotion(isRepeatOn ? .repeatOneTurn : .repeatTurn, trigger: isRepeatOn)
+                .frame(width: 22, height: 22)
+                .background(isRepeatOn ? Circle().fill(.white.opacity(0.15)) : Circle().fill(.clear))
+        }
+        .buttonStyle(IconPressStyle(disc: .white))
+        .sensoryFeedback(.selection, trigger: isRepeatOn)
+        .accessibilityLabel("Repeat this song")
+        .accessibilityValue(isRepeatOn ? "On" : "Off")
+    }
+}
+
+/// A player panel button: white and on a disc while its panel is open.
+private struct PanelToggle: View {
+    @Binding var isOn: Bool
+    let symbol: String
+    let glyph: GlyphScript
+    let label: String
+
+    var body: some View {
+        Button {
+            isOn.toggle()
+        } label: {
+            Image(systemName: symbol)
+                .font(.title3)
+                .foregroundStyle(isOn ? .white : .white.opacity(0.7))
+                .glyphMotion(isOn ? glyph : nil, trigger: isOn)
+                .frame(width: 44, height: 44)
+                .background(isOn ? Circle().fill(.white.opacity(0.15)) : Circle().fill(.clear))
+        }
+        .buttonStyle(IconPressStyle(disc: .white))
+        .accessibilityLabel(label)
     }
 }
 

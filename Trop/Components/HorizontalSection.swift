@@ -25,8 +25,10 @@ struct HorizontalSection<Content: View>: View {
             let scroll = ScrollView(.horizontal, showsIndicators: false) {
                 content()
                     .padding(.horizontal, snapsToItems ? 0 : DesignTokens.screenHPadding)
+                    .padding(.top, DesignTokens.markRoom)
             }
             .scrollClipDisabled(!clipsContent)
+            .padding(.top, -DesignTokens.markRoom)
             if snapsToItems {
                 scroll.scrollTargetBehavior(.viewAligned)
             } else {

@@ -110,6 +110,15 @@ struct ListenTogetherView: View {
 
     @ViewBuilder
     private var roomSections: some View {
+        roomCodeSection
+        joinRequestsSection
+        suggestionsSection
+        membersSection
+        leaveSection
+    }
+
+    /// The room code to share, and who controls the music.
+    private var roomCodeSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 6) {
                 Text(room.isHost ? "You're the host" : "Listening along")
@@ -135,7 +144,11 @@ struct ListenTogetherView: View {
                 Text("The host controls the music. Suggest songs from any song's menu.")
             }
         }
+    }
 
+    /// People waiting for the host to let them in.
+    @ViewBuilder
+    private var joinRequestsSection: some View {
         if room.isHost, !room.joinRequests.isEmpty {
             Section("Wants to Join") {
                 ForEach(room.joinRequests) { request in
@@ -157,7 +170,11 @@ struct ListenTogetherView: View {
                 }
             }
         }
+    }
 
+    /// Songs guests suggested, for the host to play next or skip.
+    @ViewBuilder
+    private var suggestionsSection: some View {
         if room.isHost, !room.suggestions.isEmpty {
             Section("Suggestions") {
                 ForEach(room.suggestions) { suggestion in
@@ -181,46 +198,53 @@ struct ListenTogetherView: View {
                 }
             }
         }
+    }
 
+    /// Everyone in the room; the host can hand over or remove someone.
+    private var membersSection: some View {
         Section("In the Room") {
-            ForEach(room.users) { user in
-                HStack {
-                    let name = ListenTogether.split(user.username).name
-                    Label {
-                        Text(user.userId == room.myUserId ? "\(name) (you)" : name)
-                    } icon: {
-                        MemberPicture(name: name, url: room.pictureURL(for: user))
-                            .overlay(alignment: .bottomTrailing) {
-                                if user.isHost {
-                                    Image(systemName: "crown.fill")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundStyle(.yellow)
-                                        .padding(3)
-                                        .background(Color(.secondarySystemGroupedBackground), in: .circle)
-                                        .offset(x: 5, y: 4)
-                                        .accessibilityLabel("Host")
-                                }
-                            }
-                    }
-                    Spacer()
-                    if !user.isConnected {
-                        Text("Away")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .contextMenu {
-                    if room.isHost, user.userId != room.myUserId {
-                        Button("Make Host", systemImage: "crown") { room.makeHost(user) }
-                        Button("Remove", systemImage: "person.fill.xmark", role: .destructive) { room.kick(user) }
-                    }
-                }
-            }
+            ForEach(room.users) { user in memberRow(user) }
         }
+    }
 
+    private var leaveSection: some View {
         Section {
             Button("Leave Room", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                 room.leave()
+            }
+        }
+    }
+
+    private func memberRow(_ user: LTUser) -> some View {
+        HStack {
+            let name = ListenTogether.split(user.username).name
+            Label {
+                Text(user.userId == room.myUserId ? "\(name) (you)" : name)
+            } icon: {
+                MemberPicture(name: name, url: room.pictureURL(for: user))
+                    .overlay(alignment: .bottomTrailing) {
+                        if user.isHost {
+                            Image(systemName: "crown.fill")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(.yellow)
+                                .padding(3)
+                                .background(Color(.secondarySystemGroupedBackground), in: .circle)
+                                .offset(x: 5, y: 4)
+                                .accessibilityLabel("Host")
+                        }
+                    }
+            }
+            Spacer()
+            if !user.isConnected {
+                Text("Away")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .contextMenu {
+            if room.isHost, user.userId != room.myUserId {
+                Button("Make Host", systemImage: "crown") { room.makeHost(user) }
+                Button("Remove", systemImage: "person.fill.xmark", role: .destructive) { room.kick(user) }
             }
         }
     }

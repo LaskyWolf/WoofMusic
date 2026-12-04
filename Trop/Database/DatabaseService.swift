@@ -70,7 +70,7 @@ actor DatabaseService {
         return memoryPool
     }
 
-    private static func registerMigrations(_ migrator: inout DatabaseMigrator) {
+    static func registerMigrations(_ migrator: inout DatabaseMigrator) {
         migrator.registerMigration("v1", migrate: DatabaseMigrations.v1)
         migrator.registerMigration("v2", migrate: DatabaseMigrations.v2)
         migrator.registerMigration("v3", migrate: DatabaseMigrations.v3)
@@ -82,6 +82,7 @@ actor DatabaseService {
         migrator.registerMigration("v9", migrate: DatabaseMigrations.v9)
         migrator.registerMigration("v10", migrate: DatabaseMigrations.v10)
         migrator.registerMigration("v11", migrate: DatabaseMigrations.v11)
+        migrator.registerMigration("v12", migrate: DatabaseMigrations.v12)
     }
 }
 
@@ -195,24 +196,55 @@ extension DatabaseService {
 // MARK: Playback Transactions
 
 extension DatabaseService {
-    func incrementTotalPlayTime(songId: String, playTimeMs: Int64) async throws {
+    /// Saves a play and returns its id, or nil if this play was already saved.
+    func addEvent(songId: String, playTimeMs: Int64) async throws -> Int? {
+        try await dbPool.write { db -> Int? in
+            try PlayEvent(id: nil, songId: songId, timestamp: Date(), playTime: playTimeMs)
+                .insert(db, onConflict: .ignore)
+            // `PlayEvent` doesn't get its id back. When nothing is saved, SQLite still gives the previous row's.
+            return db.changesCount > 0 ? Int(db.lastInsertedRowID) : nil
+        }
+    }
+
+    /// `eventId` is the play this time belongs to, once it's saved.
+    func addPlayTime(songId: String, eventId: Int?, playTimeMs: Int64) async throws {
         try await dbPool.write { db in
             try db.execute(
                 sql: "UPDATE song SET total_play_time = total_play_time + ? WHERE id = ?",
                 arguments: [playTimeMs, songId])
+            guard let eventId else { return }
+            try db.execute(
+                sql: "UPDATE event SET play_time = play_time + ? WHERE id = ?",
+                arguments: [playTimeMs, eventId])
         }
     }
 
     func incrementPlayCount(songId: String, year: Int, month: Int) async throws {
         try await dbPool.write { db in
-            try db.execute(
-                sql: """
-                    INSERT INTO play_count (song_id, year, month, count)
-                    VALUES (?, ?, ?, 1)
-                    ON CONFLICT(song_id, year, month) DO UPDATE SET
-                        count = count + 1
-                    """,
-                arguments: [songId, year, month])
+            try Self.addPlayCount(songId: songId, year: year, month: month, db: db)
+        }
+    }
+
+    static func addPlayCount(songId: String, year: Int, month: Int, db: Database) throws {
+        try db.execute(
+            sql: """
+                INSERT INTO play_count (song_id, year, month, count)
+                VALUES (?, ?, ?, 1)
+                ON CONFLICT(song_id, year, month) DO UPDATE SET
+                    count = count + 1
+                """,
+            arguments: [songId, year, month])
+    }
+
+    /// Deletes plays, and remembers them so a sync doesn't bring them back.
+    func deleteEvents(ids: [Int]) async throws {
+        try await dbPool.write { db in
+            for id in ids {
+                try db.execute(
+                    sql: "INSERT OR IGNORE INTO deleted_play (song_id, timestamp) SELECT song_id, timestamp FROM event WHERE id = ?",
+                    arguments: [id])
+            }
+            _ = try PlayEvent.deleteAll(db, keys: ids)
         }
     }
 }
@@ -393,13 +425,13 @@ extension DatabaseService {
 
 extension DatabaseService {
     struct HistoryEntry: Sendable, Hashable {
-        var event: Event
+        var event: PlayEvent
         var song: SongEntity?
     }
 
     func fetchHistory(limit: Int = 50) async throws -> [HistoryEntry] {
         try await dbPool.read { db in
-            let events = try Event
+            let events = try PlayEvent
                 .order(Column("timestamp").desc)
                 .limit(limit)
                 .fetchAll(db)

@@ -41,28 +41,40 @@ actor ArtistKindService {
         let key = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !key.isEmpty else { return nil }
         for _ in 0..<Self.maxAttempts {
-            if let cached = cache[key] { return cached.isEmpty ? nil : cached }
+            if let cached = cache[key] { return Self.nonEmpty(cached) }
             guard await waitForTurn() else { return nil }
             // Another caller may have looked the same name up while this one waited.
-            if let cached = cache[key] { return cached.isEmpty ? nil : cached }
-            guard let artists = await search(name: name) else {
-                // Rate limited, offline or cancelled: don't cache, try again.
-                continue
-            }
-            let match = artists.first {
-                ($0.score ?? 0) >= Self.minimumScore
-                    && $0.name.caseInsensitiveCompare(name) == .orderedSame
-            }
-            let label = match.flatMap(Self.label(for:)) ?? ""
-            cache[key] = label
-            // ponytail: evicts arbitrary names, not the oldest; an evicted name is just looked up again.
-            while cache.count > Self.maxCachedNames, let evicted = cache.keys.first(where: { $0 != key }) {
-                cache.removeValue(forKey: evicted)
-            }
-            UserDefaults.standard.set(cache, forKey: Self.defaultsKey)
-            return label.isEmpty ? nil : label
+            if let cached = cache[key] { return Self.nonEmpty(cached) }
+            // Rate limited, offline or cancelled: don't cache, try again.
+            guard let artists = await search(name: name) else { continue }
+            let label = Self.label(matching: name, in: artists)
+            store(label, for: key)
+            return Self.nonEmpty(label)
         }
         return nil
+    }
+
+    /// An empty label records a miss, which callers see as nil.
+    private static func nonEmpty(_ label: String) -> String? {
+        label.isEmpty ? nil : label
+    }
+
+    /// The label of the confident exact-name match, or "" when there is none.
+    private static func label(matching name: String, in artists: [MBArtist]) -> String {
+        let match = artists.first {
+            ($0.score ?? 0) >= minimumScore
+                && $0.name.caseInsensitiveCompare(name) == .orderedSame
+        }
+        return match.flatMap(label(for:)) ?? ""
+    }
+
+    private func store(_ label: String, for key: String) {
+        cache[key] = label
+        // ponytail: evicts arbitrary names, not the oldest; an evicted name is just looked up again.
+        while cache.count > Self.maxCachedNames, let evicted = cache.keys.first(where: { $0 != key }) {
+            cache.removeValue(forKey: evicted)
+        }
+        UserDefaults.standard.set(cache, forKey: Self.defaultsKey)
     }
 
     /// Waits until a request may go out under the rate limit. Returns false when
@@ -125,17 +137,19 @@ actor ArtistKindService {
         }
     }
 
+    /// Roles after DJ, in order: the first one the text names wins.
+    private static let roles: [(words: Set<String>, role: String)] = [
+        (["rapper", "rap"], "Rapper"),
+        (["singer", "vocalist"], "Singer"),
+        (["producer"], "Producer"),
+        (["composer"], "Composer")
+    ]
+
     /// A solo artist's role from free text, or nil when it names none.
     private static func role(in text: String) -> String? {
         let words = Set(text.components(separatedBy: CharacterSet.alphanumerics.inverted))
-        let isDJ = words.contains("dj")
-        let isProducer = words.contains("producer")
-        if isDJ { return isProducer ? "DJ/Producer" : "DJ" }
-        if words.contains("rapper") || words.contains("rap") { return "Rapper" }
-        if words.contains("singer") || words.contains("vocalist") { return "Singer" }
-        if isProducer { return "Producer" }
-        if words.contains("composer") { return "Composer" }
-        return nil
+        if words.contains("dj") { return words.contains("producer") ? "DJ/Producer" : "DJ" }
+        return roles.first { !$0.words.isDisjoint(with: words) }?.role
     }
 
     private struct MBSearchResponse: Decodable {

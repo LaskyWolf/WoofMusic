@@ -12,7 +12,7 @@ import GRDB
 /// so it can be deleted) or one only YouTube Music knows about.
 struct HistoryRow: Identifiable {
     let song: SongItem
-    var event: Event?
+    var event: PlayEvent?
     var id: String { event.map { "e\($0.id ?? 0)" } ?? "r\(song.videoId)" }
 }
 
@@ -79,10 +79,11 @@ final class HistoryViewModel {
         }
     }
 
-    func deleteEvents(_ events: [Event]) async {
+    func deleteEvents(_ events: [PlayEvent]) async {
         let ids = events.compactMap(\.id)
-        try? await db.write { db in _ = try Event.deleteAll(db, keys: ids) }
+        try? await db.deleteEvents(ids: ids)
         await loadLocal()
+        PlaySync.shared.start()
     }
 
     // MARK: - Merge
@@ -102,7 +103,7 @@ final class HistoryViewModel {
         var periods: [(date: Date, day: HistoryDay)] = []
         var everywhere = Set(local.map(\.event.songId))
         for section in remote {
-            if let day = Self.day(forTitle: section.title) {
+            if let day = ShelfDates.day(forTitle: section.title) {
                 var known = Set(byDay[day, default: []].map(\.song.videoId))
                 let extra = section.songs.filter { known.insert($0.videoId).inserted }.map { HistoryRow(song: $0, event: nil) }
                 byDay[day, default: []].append(contentsOf: extra)
@@ -111,7 +112,7 @@ final class HistoryViewModel {
             }
             let rows = section.songs.filter { everywhere.insert($0.videoId).inserted }.map { HistoryRow(song: $0, event: nil) }
             guard !rows.isEmpty else { continue }
-            let date = RecapService.shelfDate(section.title, now: Date(), calendar: calendar) ?? .distantPast
+            let date = ShelfDates.periodDate(section.title, now: Date(), calendar: calendar) ?? .distantPast
             periods.append((date, HistoryDay(title: section.title, rows: rows)))
         }
         let dated = byDay.keys.map { (date: $0, day: HistoryDay(title: Self.title(for: $0), rows: byDay[$0] ?? [])) }
@@ -128,38 +129,6 @@ final class HistoryViewModel {
         return day.formatted(date: .abbreviated, time: .omitted)
     }
 
-    /// The day of one of YouTube's section titles ("Today", "Monday", "November 12"), which the
-    /// app asks for in English. Nil for a title in another form.
-    static func day(forTitle title: String, now: Date = Date()) -> Date? {
-        let cal = Calendar.current
-        let text = title.trimmingCharacters(in: .whitespaces)
-        let today = cal.startOfDay(for: now)
-        if text.caseInsensitiveCompare("Today") == .orderedSame { return today }
-        if text.caseInsensitiveCompare("Yesterday") == .orderedSame { return cal.date(byAdding: .day, value: -1, to: today) }
-
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US")
-        formatter.dateFormat = "EEEE"
-        for offset in 2...7 {
-            guard let day = cal.date(byAdding: .day, value: -offset, to: today) else { continue }
-            if formatter.string(from: day).caseInsensitiveCompare(text) == .orderedSame { return day }
-        }
-        for template in ["MMMMd", "MMMd"] {
-            formatter.setLocalizedDateFormatFromTemplate(template)
-            guard let parsed = formatter.date(from: text) else { continue }
-            var parts = cal.dateComponents([.month, .day], from: parsed)
-            parts.year = cal.component(.year, from: now)
-            guard let day = cal.date(from: parts) else { continue }
-            // No year in the title means the last 12 months.
-            return day > today ? cal.date(byAdding: .year, value: -1, to: day) : day
-        }
-        for template in ["MMMMdy", "MMMdy"] {
-            formatter.setLocalizedDateFormatFromTemplate(template)
-            if let day = formatter.date(from: text) { return cal.startOfDay(for: day) }
-        }
-        return nil
-    }
-
     // MARK: - Remote history parse
 
     /// Also read by the Woof Recap, so it is not tied to the main actor.
@@ -174,31 +143,20 @@ final class HistoryViewModel {
             return []
         }
 
-        var sections: [(title: String, songs: [SongItem])] = []
+        return shelfList.compactMap(historySection)
+    }
 
-        for shelfDict in shelfList {
-            guard let shelf = shelfDict["musicShelfRenderer"] as? [String: Any] else {
-                Log.historyView.debug("Skipping non-musicShelfRenderer: \(shelfDict.keys.sorted())")
-                continue
-            }
-
-            let title = extractShelfTitle(shelf) ?? "Unknown"
-            guard let items = shelf["contents"] as? [[String: Any]] else { continue }
-
-            var songs: [SongItem] = []
-            for itemDict in items {
-                guard let renderer = itemDict["musicResponsiveListItemRenderer"] as? [String: Any] else { continue }
-                if let song = SongItem.from(renderer) {
-                    songs.append(song)
-                }
-            }
-
-            if !songs.isEmpty {
-                sections.append((title, songs))
-            }
+    /// One dated shelf ("Today", "Yesterday") with its songs; nil when it has none.
+    private nonisolated static func historySection(_ shelfDict: [String: Any]) -> (title: String, songs: [SongItem])? {
+        guard let shelf = shelfDict["musicShelfRenderer"] as? [String: Any] else {
+            Log.historyView.debug("Skipping non-musicShelfRenderer: \(shelfDict.keys.sorted())")
+            return nil
         }
-
-        return sections
+        let items = shelf["contents"] as? [[String: Any]] ?? []
+        let songs = items.compactMap { item in
+            (item["musicResponsiveListItemRenderer"] as? [String: Any]).flatMap { SongItem.from($0) }
+        }
+        return songs.isEmpty ? nil : (extractShelfTitle(shelf) ?? "Unknown", songs)
     }
 
     private nonisolated static func extractShelfTitle(_ shelf: [String: Any]) -> String? {
@@ -225,7 +183,7 @@ extension SongItem {
                 album: nil,
                 albumId: nil,
                 duration: 0,
-                thumbnailUrl: ArtworkURLs.fallback(for: entry.event.songId),
+                thumbnailUrl: LocalSong.isLocal(entry.event.songId) ? nil : ArtworkURLs.fallback(for: entry.event.songId),
                 isExplicit: false,
                 playlistId: nil
             )

@@ -61,7 +61,7 @@ struct SettingsView: View {
         .miniPlayerTracksScroll()
     }
 
-    /// Opens the profile: sign in or out, the picture, Woof Recap and badges.
+    /// Opens the profile: the picture, Woof Recap, badges, Settings Sync, the accounts and updates.
     private var accountRow: some View {
         NavigationLink {
             ProfileView()

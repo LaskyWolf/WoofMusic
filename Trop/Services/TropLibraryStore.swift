@@ -59,7 +59,7 @@ extension TropLibraryStore {
 
     func applyPlaylistSync(items: [ParsedPlaylist]) async throws -> Set<String> {
         // SwiftyTube hands over only the first 25; see `LibraryPages`.
-        // Dropping "Episodes for Later" here also clears a copy saved by an older sync.
+        // Dropping the hidden lists here also clears copies saved by an older sync.
         let all = await LibraryPages.allPlaylists(firstPage: items)
         // An incomplete list adds and updates, but removes nothing.
         let complete = all != nil
@@ -167,7 +167,7 @@ extension TropLibraryStore {
         try await db.read { db in
             try String.fetchAll(
                 db,
-                sql: "SELECT song_id FROM playlist_song_map WHERE playlist_id = ? ORDER BY position",
+                sql: "SELECT song_id FROM playlist_song_map WHERE playlist_id = ? ORDER BY position, id",
                 arguments: [playlistId]
             )
         }
@@ -189,7 +189,7 @@ extension TropLibraryStore {
         // A guest-shaped answer lists nothing too: it must not unlike the whole library.
         guard !ids.isEmpty else { return }
         try await db.write { db in
-            var sql = "SELECT id FROM song WHERE liked = 1"
+            var sql = "SELECT id FROM song WHERE liked = 1 AND id NOT LIKE '\(LocalSong.prefix)%'"
             sql += " AND id NOT IN (\(DatabaseService.placeholders(count: ids.count)))"
             sql += " AND modify_date < ?"
             let staleIds = try String.fetchAll(
@@ -265,6 +265,31 @@ extension TropLibraryStore {
 
     func insertMapIgnoringConflicts(_ entry: SyncPlaylistEntry) async throws {
         _ = try await db.insert(entry.toMap(), onConflict: .ignore)
+    }
+
+    /// Adds a song after the last one. A song already there keeps its place.
+    func appendToPlaylist(songId: String, playlistId: String) async throws {
+        try await db.write { db in
+            try db.execute(
+                sql: """
+                    INSERT OR IGNORE INTO playlist_song_map (playlist_id, song_id, position)
+                    SELECT ?, ?, COALESCE(MAX(position) + 1, 0) FROM playlist_song_map WHERE playlist_id = ?
+                    """,
+                arguments: [playlistId, songId, playlistId]
+            )
+        }
+    }
+
+    func savePlaylistOrder(_ songIds: [String], playlistId: String) async throws {
+        try await db.write { db in
+            // Each song is saved once per playlist. Backwards, so a song listed twice keeps its first place.
+            for (position, songId) in songIds.enumerated().reversed() {
+                try db.execute(
+                    sql: "UPDATE playlist_song_map SET position = ? WHERE playlist_id = ? AND song_id = ?",
+                    arguments: [position, playlistId, songId]
+                )
+            }
+        }
     }
 
     func fetchMapEntry(playlistId: String, songId: String) async throws -> SyncPlaylistEntry? {

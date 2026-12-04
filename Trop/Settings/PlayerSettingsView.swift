@@ -32,33 +32,7 @@ struct PlayerSettingsView: View {
                 Text("Audio")
             }
 
-            Section {
-                SettingsToggleRow("AutoMix", icon: "dial.medium", isOn: $settings.autoMixEnabled)
-                if settings.autoMixEnabled {
-                    LabeledContent {
-                        Slider(value: $settings.transitionEffects, in: 0...1, step: 0.05)
-                            .frame(maxWidth: 180)
-                    } label: {
-                        Text("Transition Effects \(Int((settings.transitionEffects * 100).rounded())) %")
-                            .monospacedDigit()
-                    }
-                }
-                SettingsToggleRow("Smart Crossfade", icon: "waveform.path", isOn: $settings.crossfadeEnabled)
-                if settings.crossfadeEnabled {
-                    LabeledContent {
-                        Slider(value: $settings.crossfadeSeconds, in: 1...12, step: 1)
-                            .frame(maxWidth: 180)
-                    } label: {
-                        Text("Fade \(Int(settings.crossfadeSeconds)) s")
-                            .monospacedDigit()
-                    }
-                }
-            } header: {
-                Text("Transitions")
-            } footer: {
-                // swiftlint:disable:next line_length
-                Text("AutoMix blends songs like a DJ: it matches their tempo, keeps the beats together and swaps the bass on the bar. Songs without a steady beat get a Smart Crossfade instead. Smart Crossfade fades into the next song where the current one winds down.")
-            }
+            transitionsSection
 
             Section {
                 SettingsToggleRow("Autoplay Similar", icon: "infinity", isOn: $settings.autoplaySimilar)
@@ -78,6 +52,14 @@ struct PlayerSettingsView: View {
             }
 
             Section {
+                SettingsToggleRow("Never Show Videos", icon: "photo", isOn: $settings.hideVideos)
+            } header: {
+                Text("Music Videos")
+            } footer: {
+                Text("Music videos play as songs and show their picture as a cover. Off: Show Video in the full player's ⋯ menu shows the video.")
+            }
+
+            Section {
                 SettingsToggleRow("Swipe Artwork to Skip", icon: "hand.draw", isOn: $settings.artworkSwipeNavigation)
             } header: {
                 Text("Gestures")
@@ -88,5 +70,36 @@ struct PlayerSettingsView: View {
         .navigationTitle("Player")
         .navigationBarTitleDisplayMode(.inline)
         .miniPlayerTracksScroll()
+    }
+
+    private var transitionsSection: some View {
+        @Bindable var settings = settings
+        return Section {
+            SettingsToggleRow("AutoMix", icon: "dial.medium", isOn: $settings.autoMixEnabled)
+            if settings.autoMixEnabled {
+                LabeledContent {
+                    Slider(value: $settings.transitionEffects, in: 0...1, step: 0.05)
+                        .frame(maxWidth: 180)
+                } label: {
+                    Text("Transition Effects \(Int((settings.transitionEffects * 100).rounded())) %")
+                        .monospacedDigit()
+                }
+            }
+            SettingsToggleRow("Smart Crossfade", icon: "waveform.path", isOn: $settings.crossfadeEnabled)
+            if settings.crossfadeEnabled {
+                LabeledContent {
+                    Slider(value: $settings.crossfadeSeconds, in: 1...12, step: 1)
+                        .frame(maxWidth: 180)
+                } label: {
+                    Text("Fade \(Int(settings.crossfadeSeconds)) s")
+                        .monospacedDigit()
+                }
+            }
+        } header: {
+            Text("Transitions")
+        } footer: {
+            // swiftlint:disable:next line_length
+            Text("AutoMix blends songs like a DJ: it matches their tempo, keeps the beats together and swaps the bass on the bar. Songs without a steady beat get a Smart Crossfade instead. Smart Crossfade fades into the next song where the current one winds down.")
+        }
     }
 }

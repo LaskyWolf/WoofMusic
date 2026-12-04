@@ -460,36 +460,8 @@ struct PlaylistEditSheet: View {
                 let turnsOn = wasSynced == false && syncs
                 let reattaches = turnsOn && !madeOnThisPhone
                 // Sync changes first, so the name and cover go where the playlist now lives.
-                if turnsOff {
-                    // The page saves the songs just after showing them; detaching
-                    // before that would leave the local copy without them.
-                    let saved = try await SyncBridge.store.likedPlaylistSongIdsOrdered(playlistId: id)
-                    guard Set(playlist.songs.map(\.videoId)).isSubset(of: Set(saved)) else { throw EditError.songsNotSaved }
-                    try await SyncBridge.store.detachPlaylist(id: id)
-                    // The songs now, so turning sync back on can tell which side changed what.
-                    PlaylistReattach.saveBase(saved, playlistId: id)
-                } else if reattaches {
-                    try await PlaylistReattach.reattach(playlistId: id)
-                }
-
-                if trimmedName != playlist.title {
-                    try await SyncBridge.mutations.renamePlaylist(playlistId: id, newName: trimmedName)
-                }
-                if let coverImage {
-                    try await PlaylistCoverUploader.apply(coverImage, to: id)
-                } else if removesCover {
-                    try await PlaylistCoverUploader.removeLocalCover(from: id)
-                } else if reattaches, let thumb = playlist.thumbnailUrl,
-                          let file = LocalPlaylistCover.fileURL(for: thumb),
-                          let image = (try? Data(contentsOf: file)).flatMap(UIImage.init(data:)) {
-                    // A cover set while it was local goes up with it; a failed upload isn't worth losing the sync for.
-                    do {
-                        try await PlaylistCoverUploader.setCover(image, playlistId: id)
-                        LocalPlaylistCover.delete(thumb)
-                    } catch {
-                        Log.playlistCover.error("Cover upload after reconnecting failed: \(error)")
-                    }
-                }
+                try await applySyncChange(id: id, turnsOff: turnsOff, reattaches: reattaches)
+                try await applyNameAndCover(id: id, reattaches: reattaches)
 
                 if turnsOn && madeOnThisPhone {
                     try await PlaylistUpload.upload(localId: id)
@@ -502,6 +474,45 @@ struct PlaylistEditSheet: View {
                 Log.playlistCover.error("Playlist edit failed: \(error)")
                 self.error = error.localizedDescription
             }
+        }
+    }
+
+    private func applySyncChange(id: String, turnsOff: Bool, reattaches: Bool) async throws {
+        if turnsOff {
+            // The page saves the songs just after showing them; detaching
+            // before that would leave the local copy without them.
+            let saved = try await SyncBridge.store.likedPlaylistSongIdsOrdered(playlistId: id)
+            guard Set(playlist.songs.map(\.videoId)).isSubset(of: Set(saved)) else { throw EditError.songsNotSaved }
+            try await SyncBridge.store.detachPlaylist(id: id)
+            // The songs now, so turning sync back on can tell which side changed what.
+            PlaylistReattach.saveBase(saved, playlistId: id)
+        } else if reattaches {
+            try await PlaylistReattach.reattach(playlistId: id)
+        }
+    }
+
+    private func applyNameAndCover(id: String, reattaches: Bool) async throws {
+        if trimmedName != playlist.title {
+            try await SyncBridge.mutations.renamePlaylist(playlistId: id, newName: trimmedName)
+        }
+        if let coverImage {
+            try await PlaylistCoverUploader.apply(coverImage, to: id)
+        } else if removesCover {
+            try await PlaylistCoverUploader.removeLocalCover(from: id)
+        } else if reattaches {
+            await uploadLocalCover(id: id)
+        }
+    }
+
+    /// A cover set while the playlist was local goes up with it; a failed upload isn't worth losing the sync for.
+    private func uploadLocalCover(id: String) async {
+        guard let thumb = playlist.thumbnailUrl, let file = LocalPlaylistCover.fileURL(for: thumb),
+              let image = (try? Data(contentsOf: file)).flatMap(UIImage.init(data:)) else { return }
+        do {
+            try await PlaylistCoverUploader.setCover(image, playlistId: id)
+            LocalPlaylistCover.delete(thumb)
+        } catch {
+            Log.playlistCover.error("Cover upload after reconnecting failed: \(error)")
         }
     }
 }

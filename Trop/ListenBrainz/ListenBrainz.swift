@@ -93,6 +93,7 @@ final class ListenBrainz {
         guard !SettingsStore.shared.isIncognito else { return }
         let np = NowPlaying.shared
         guard !np.title.isEmpty, !np.displayArtist.isEmpty, let videoId = np.videoId else { return }
+        let isLocal = LocalSong.isLocal(videoId)
         let listen = ListenBrainzListen(
             listenedAt: listenedAt.map { Int($0.timeIntervalSince1970) },
             trackMetadata: .init(
@@ -102,8 +103,8 @@ final class ListenBrainz {
                 additionalInfo: .init(
                     mediaPlayer: ListenBrainzDefaults.clientName,
                     submissionClient: ListenBrainzDefaults.clientName,
-                    musicService: "music.youtube.com",
-                    originUrl: "https://music.youtube.com/watch?v=\(videoId)",
+                    musicService: isLocal ? nil : "music.youtube.com",
+                    originUrl: isLocal ? nil : "https://music.youtube.com/watch?v=\(videoId)",
                     durationMs: Int(np.duration * 1000)
                 )
             )

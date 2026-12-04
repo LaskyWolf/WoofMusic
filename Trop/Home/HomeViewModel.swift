@@ -69,26 +69,16 @@ final class HomeViewModel {
             async let kl: HomeSection = await personalization.buildKeepListening()
             async let ff: HomeSection = await personalization.buildForgottenFavorites()
             let (qpResult, klResult, ffResult) = await (qp, kl, ff)
-            var local: [HomeSection] = []
-            if !qpResult.items.isEmpty { local.append(qpResult) }
-            if !klResult.items.isEmpty { local.append(klResult) }
-            if !ffResult.items.isEmpty { local.append(ffResult) }
+            let local = [qpResult, klResult, ffResult].filter { !$0.items.isEmpty }
             self.cachedLocalSections = local
             self.mergeSections()
             await self.personalization.drainEnrichments()
+            // Enrichment filled in titles: rebuild the two sections that show them.
             let refreshed = await (
                 self.personalization.buildForgottenFavorites(),
                 self.personalization.buildKeepListening()
             )
-            var merged = local
-            merged.removeAll { section in
-                switch section {
-                case .forgottenFavorites, .keepListening: return true
-                default: return false
-                }
-            }
-            if !refreshed.0.items.isEmpty { merged.append(refreshed.0) }
-            if !refreshed.1.items.isEmpty { merged.append(refreshed.1) }
+            let merged = local.filter { !$0.showsEnrichedSongs } + [refreshed.0, refreshed.1].filter { !$0.items.isEmpty }
             self.cachedLocalSections = merged
             self.mergeSections()
         }
@@ -220,7 +210,7 @@ final class HomeViewModel {
 
     private func hasQuickPicksServerSection() -> Bool {
         homePage?.sections.contains { section in
-            if case .quickPicks = mapServerSection(section, index: 0) { return true }
+            if case .quickPicks = HomeSections.fromServer(section, index: 0, showQuickPicks: true) { return true }
             return false
         } ?? false
     }
@@ -288,14 +278,19 @@ final class HomeViewModel {
         mergeSections()
     }
 
+    /// Back to the feed shown before a chip was picked.
+    private func restoreUnfilteredFeed() {
+        homePage = previousHomePage
+        previousHomePage = nil
+        selectedChip = nil
+        mergeSections()
+    }
+
     func toggleChip(_ chip: HomePage.Chip?) {
         cleanup.chipTask?.cancel()
         if chip == nil || chip?.title == selectedChip?.title {
-            homePage = previousHomePage
-            previousHomePage = nil
-            selectedChip = nil
             isChipLoading = false
-            mergeSections()
+            restoreUnfilteredFeed()
             return
         }
 
@@ -306,29 +301,29 @@ final class HomeViewModel {
         selectedChip = chip
         isChipLoading = true
         let generation = loadGeneration
-        cleanup.chipTask = Task {
-            defer { if !Task.isCancelled { isChipLoading = false } }
-            do {
-                let json = try await InnerTubeClient.tropShared.browse(
-                    browseId: "FEmusic_home",
-                    params: chip?.params
-                )
-                guard !Task.isCancelled, generation == loadGeneration else { return }
-                if let page = HomePageParser.parseHomePage(from: json) {
-                    homePage?.sections = page.sections
-                    // The filtered feed carries its own continuation; reusing
-                    // the unfiltered one would page wrong sections in below.
-                    homePage?.continuation = page.continuation
-                    mergeSections()
-                }
-            } catch {
-                guard !Task.isCancelled else { return }
-                guard generation == loadGeneration else { return }
-                homePage = previousHomePage
-                previousHomePage = nil
-                selectedChip = nil
+        cleanup.chipTask = Task { await loadChipFeed(params: chip?.params, generation: generation) }
+    }
+
+    /// Fetches the chip's filtered feed; a newer load or a cancel drops the result,
+    /// and a failure goes back to the unfiltered feed.
+    private func loadChipFeed(params: String?, generation: Int) async {
+        defer { if !Task.isCancelled { isChipLoading = false } }
+        do {
+            let json = try await InnerTubeClient.tropShared.browse(
+                browseId: "FEmusic_home",
+                params: params
+            )
+            guard !Task.isCancelled, generation == loadGeneration else { return }
+            if let page = HomePageParser.parseHomePage(from: json) {
+                homePage?.sections = page.sections
+                // The filtered feed carries its own continuation; reusing
+                // the unfiltered one would page wrong sections in below.
+                homePage?.continuation = page.continuation
                 mergeSections()
             }
+        } catch {
+            guard !Task.isCancelled, generation == loadGeneration else { return }
+            restoreUnfilteredFeed()
         }
     }
 
@@ -360,130 +355,18 @@ final class HomeViewModel {
     // MARK: - Section Management
 
     private func mergeSections() {
-        let serverSections = homePage?.sections.enumerated().map { mapServerSection($1, index: $0) } ?? []
+        let serverSections = homePage?.sections.enumerated().map {
+            HomeSections.fromServer($1, index: $0, showQuickPicks: SettingsStore.shared.showQuickPicks)
+        } ?? []
         // A mood chip shows only YouTube's filtered feed; mixing the local
         // sections back in pushed the filtered results below the fold.
         let all = selectedChip != nil
             ? serverSections
             : cachedLocalSections + serverSections + cachedPhase2Sections
-        let merged = orderSections(all)
+        let merged = HomeSections.ordered(all, hideExplicit: hideExplicit, showQuickPicks: SettingsStore.shared.showQuickPicks)
         homeSections = merged
     }
 
-    private func mapServerSection(_ section: HomePage.Section, index: Int) -> HomeSection {
-        let title = section.title.lowercased()
-        if title == "quick picks" || title.contains("quick pick") {
-            if !SettingsStore.shared.showQuickPicks {
-                return .quickPicks(items: [])
-            }
-            return .quickPicks(items: section.items)
-        }
-        if title.contains("listen again") || title.contains("keep listening") {
-            return .keepListening(items: section.items)
-        }
-        if title.contains("forgotten") || title.contains("favorite") {
-            return .forgottenFavorites(items: section.items)
-        }
-        return .homePageSection(section, index: index)
-    }
-
-    private func orderSections(_ sections: [HomeSection]) -> [HomeSection] {
-        let filtered = sections.compactMap { section -> HomeSection? in
-            // Videos aren't supported, so YouTube's video shelves are dropped,
-            // along with shelves that repeat Library, Explore or local sections.
-            if case .homePageSection(let data, _) = section, Self.isHiddenServerShelf(data.title) {
-                return nil
-            }
-            let f = applyFilters(section)
-            // Kept while empty: pinned songs fill it. Off hides pinned songs too.
-            if case .quickPicks = f { return SettingsStore.shared.showQuickPicks ? f : nil }
-            return f.items.isEmpty ? nil : f
-        }
-
-        var byId: [String: HomeSection] = [:]
-        var firstSeenIds: [String] = []
-        for section in filtered {
-            if let existing = byId[section.id] {
-                if section.items.count > existing.items.count {
-                    byId[section.id] = section
-                }
-            } else {
-                byId[section.id] = section
-                firstSeenIds.append(section.id)
-            }
-        }
-
-        // Equal weights keep first-seen order; dictionary order changes between runs.
-        return firstSeenIds.compactMap { byId[$0] }
-            .enumerated()
-            .sorted { a, b in
-                let (weightA, weightB) = (sectionWeight(a.element), sectionWeight(b.element))
-                return weightA != weightB ? weightA > weightB : a.offset < b.offset
-            }
-            .map(\.element)
-    }
-
-    /// Lowercased fragments of YouTube shelf titles Home doesn't show.
-    /// "daily discover" only matches YouTube's shelf: the app's own
-    /// Daily Discover is a `.dailyDiscover` section, not a server shelf.
-    private static let hiddenServerShelfFragments = [
-        "music video", "from your library", "your playlist",
-        "daily discover", "shorts", "new release"
-    ]
-
-    private static func isHiddenServerShelf(_ title: String) -> Bool {
-        let title = title.lowercased()
-        return hiddenServerShelfFragments.contains { title.contains($0) }
-    }
-
-    private func applyFilters(_ section: HomeSection) -> HomeSection {
-        let filteredItems = section.items.filter { item in
-            if hideExplicit {
-                switch item {
-                case .song(let s) where s.isExplicit: return false
-                case .album(let a) where a.isExplicit: return false
-                default: break
-                }
-            }
-            return true
-        }
-
-        switch section {
-        case .quickPicks: return .quickPicks(items: filteredItems)
-        case .keepListening: return .keepListening(items: filteredItems)
-        case .forgottenFavorites: return .forgottenFavorites(items: filteredItems)
-        case .homePageSection(let sectionData, let index):
-            let filteredSectionItems = sectionData.items.filter { item in
-                if hideExplicit {
-                    switch item {
-                    case .song(let s) where s.isExplicit: return false
-                    case .album(let a) where a.isExplicit: return false
-                    default: break
-                    }
-                }
-                return true
-            }
-            var newSection = sectionData
-            newSection.items = filteredSectionItems
-            return .homePageSection(newSection, index: index)
-        case .similarRecommendation(_, let t): return .similarRecommendation(items: filteredItems, title: t)
-        case .dailyDiscover: return .dailyDiscover(items: filteredItems)
-        case .fromTheCommunity: return .fromTheCommunity(items: filteredItems)
-        }
-    }
-
-    private func sectionWeight(_ section: HomeSection) -> Int {
-        switch section {
-        // Keep Listening is a small strip that sits directly above Quick Picks.
-        case .keepListening: return 110
-        case .quickPicks: return 100
-        case .forgottenFavorites: return 60
-        case .homePageSection(_, let index): return 40 - index
-        case .dailyDiscover: return 70
-        case .similarRecommendation: return 35
-        case .fromTheCommunity: return 25
-        }
-    }
 }
 
 /// The last Home page, shown at launch while the new one loads. Each profile has its own.

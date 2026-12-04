@@ -27,6 +27,10 @@ final class AccountState {
     private(set) var isLoggedIn = false
     private(set) var accountName = "Guest"
     private(set) var accountImageUrl: String?
+    /// What YouTube last said about this account. This copy is never saved.
+    private var accountInfo: AccountInfo?
+    var accountHandle: String? { accountInfo?.channelHandle }
+    var accountEmail: String? { accountInfo?.email }
     var isLoginSheetPresented = false
     let loginModel = LoginViewModel()
     private(set) var profiles: [SavedProfile] = []
@@ -55,7 +59,7 @@ final class AccountState {
     @ObservationIgnored private var isFetchingAccountInfo = false
     /// Changes as soon as the session starts changing, while `generation` changes
     /// last. Work started for the old session checks it before saving anything.
-    @ObservationIgnored private var sessionEpoch = 0
+    @ObservationIgnored private(set) var sessionEpoch = 0
 
     private init() {
         profiles = keychain.loadProfiles()
@@ -77,6 +81,7 @@ final class AccountState {
         } else {
             accountName = "Guest"
             accountImageUrl = nil
+            accountInfo = nil
         }
     }
 
@@ -87,11 +92,29 @@ final class AccountState {
         return loginModel.isLoggedIn
     }
 
+    /// Nothing changed since `sessionEpoch` was `epoch`, and nothing is changing now.
+    func isInSession(_ epoch: Int) -> Bool {
+        epoch == sessionEpoch && !isChangingSession
+    }
+
+    /// The account's id in `docs/play-sync.md`. Nil when signed out, or while nothing says which account this is.
+    func playSyncId() async -> String? {
+        // Signing out clears the profile before the session.
+        guard isLoggedIn, currentProfileId != nil else { return nil }
+        if let id = await cookieStore.dataSyncId() { return id }
+        guard let email = accountEmail?.trimmingCharacters(in: .whitespacesAndNewlines), !email.isEmpty else { return nil }
+        return email
+    }
+
     private func startAccountWork() {
         isLoginSheetPresented = false
         hasAttemptedTokenRefresh = false
         Task { await ActivityNotifier.checkNow() }
-        Task { await fetchAccountInfo() }
+        Task {
+            await fetchAccountInfo()
+            // After that, because the account's email may be its only id.
+            PlaySync.shared.start()
+        }
         // Here and not in a tab, so the library syncs whichever tab opens first.
         Task { await SyncBridge.checkAndSyncIfStale() }
     }
@@ -103,44 +126,62 @@ final class AccountState {
         isFetchingAccountInfo = true
         defer { isFetchingAccountInfo = false }
         let startedEpoch = sessionEpoch
-        for attempt in 1...3 {
-            let info: AccountInfo
-            do {
-                info = try await InnerTubeClient.tropShared.accountInfo()
-            } catch {
-                if error.isCancellation { return }
-                if error is URLError {
-                    Log.loginViewModel.notice("fetchAccountInfo: attempt \(attempt) failed: \(error)")
-                } else {
-                    Log.loginViewModel.error("fetchAccountInfo: attempt \(attempt) failed: \(error)")
-                }
-                return
-            }
-            // The answer belongs to the profile that asked.
-            guard startedEpoch == sessionEpoch else { return }
-            guard !info.name.isEmpty, info.name != "Guest" else {
-                if attempt < 3 {
-                    try? await Task.sleep(nanoseconds: 2_000_000_000)
-                    continue
-                }
-                Log.loginViewModel.notice("fetchAccountInfo: giving up — menu stayed guest-shaped")
-                if !hasAttemptedTokenRefresh {
-                    hasAttemptedTokenRefresh = true
-                    // Release the guard so the fetch after the renewal can run.
-                    isFetchingAccountInfo = false
-                    await refreshRotatedSession()
-                }
-                return
-            }
-            accountName = info.name
-            if let url = info.thumbnailUrl {
-                accountImageUrl = url
-            }
-            await rememberCurrentProfile(info, epoch: startedEpoch)
-            if info.thumbnailUrl != nil { return }
-            if accountImageUrl != nil || attempt == 3 { return }
+        for attempt in 1...Self.accountInfoAttempts {
+            guard await tryAccountInfo(attempt: attempt, epoch: startedEpoch) else { return }
             try? await Task.sleep(nanoseconds: 2_000_000_000)
         }
+    }
+
+    private static let accountInfoAttempts = 3
+
+    /// One request for the account menu. True when it is worth asking again:
+    /// the menu looked like a guest's, or came without a picture.
+    private func tryAccountInfo(attempt: Int, epoch: Int) async -> Bool {
+        guard let info = await requestAccountInfo(attempt: attempt) else { return false }
+        // The answer belongs to the profile that asked.
+        guard epoch == sessionEpoch else { return false }
+        let isLastAttempt = attempt == Self.accountInfoAttempts
+        guard !info.name.isEmpty, info.name != "Guest" else {
+            if !isLastAttempt { return true }
+            await giveUpOnGuestMenu()
+            return false
+        }
+        await apply(info, epoch: epoch)
+        return info.thumbnailUrl == nil && accountImageUrl == nil && !isLastAttempt
+    }
+
+    private func apply(_ info: AccountInfo, epoch: Int) async {
+        accountName = info.name
+        accountInfo = info
+        if let url = info.thumbnailUrl {
+            accountImageUrl = url
+        }
+        await rememberCurrentProfile(info, epoch: epoch)
+    }
+
+    /// Nil when the request failed; a network error is expected, anything else is logged as an error.
+    private func requestAccountInfo(attempt: Int) async -> AccountInfo? {
+        do {
+            return try await InnerTubeClient.tropShared.accountInfo()
+        } catch {
+            if error.isCancellation { return nil }
+            if error is URLError {
+                Log.loginViewModel.notice("fetchAccountInfo: attempt \(attempt) failed: \(error)")
+            } else {
+                Log.loginViewModel.error("fetchAccountInfo: attempt \(attempt) failed: \(error)")
+            }
+            return nil
+        }
+    }
+
+    /// The menu still looks signed out: renew the session once.
+    private func giveUpOnGuestMenu() async {
+        Log.loginViewModel.notice("fetchAccountInfo: giving up — menu stayed guest-shaped")
+        guard !hasAttemptedTokenRefresh else { return }
+        hasAttemptedTokenRefresh = true
+        // Release the guard so the fetch after the renewal can run.
+        isFetchingAccountInfo = false
+        await refreshRotatedSession()
     }
 
     /// Renews the rotating session tokens through a hidden webview (Google
@@ -215,6 +256,7 @@ final class AccountState {
         await AuthService.clearGoogleWebsiteData()
         accountName = profile.name
         accountImageUrl = profile.thumbnailUrl
+        accountInfo = nil
         await openStorage(of: profile.id)
         startAccountWork()
     }
@@ -253,19 +295,33 @@ final class AccountState {
         let wasAdding = isLoggedIn
         let dataSyncId = await cookieStore.dataSyncId()
         let info = try? await InnerTubeClient.tropShared.accountInfo()
-        let name = info?.name == "Guest" ? nil : info?.name
-        // Google doesn't always send the same identifiers: an account seen before keeps its library.
-        let seenBefore = [dataSyncId, info?.email].compactMap { $0 }.first(where: ProfileStorage.isClaimed)
-        // ponytail: without a sync id or a menu this login gets a new profile; it can't be matched to an old one.
-        let id = seenBefore ?? dataSyncId ?? info?.email ?? name ?? UUID().uuidString
+        let name = Self.shownName(info?.name)
+        let id = Self.newSessionProfileId(dataSyncId: dataSyncId, email: info?.email, name: name, isClaimed: ProfileStorage.isClaimed)
         if wasAdding {
             accountName = name ?? ""
             accountImageUrl = info?.thumbnailUrl
+            accountInfo = nil
         }
         await openStorage(of: id)
         isChangingSession = false
         // Signing in from signed out starts this when isLoggedIn flips.
         if wasAdding { startAccountWork() }
+    }
+
+    /// The menu's name, or nil when the menu is a guest's.
+    static func shownName(_ name: String?) -> String? {
+        name == "Guest" ? nil : name
+    }
+
+    /// The profile id of a new sign-in: an id seen before, then the sync id, the email, the name, or a new random id.
+    static func newSessionProfileId(dataSyncId: String?, email: String?, name: String?, isClaimed: (String) -> Bool) -> String {
+        // Google doesn't always send the same identifiers: an account seen before keeps its library.
+        // An empty value would become an empty profile id.
+        let filled = { (value: String?) in value?.isEmpty == false ? value : nil }
+        let (dataSyncId, email, name) = (filled(dataSyncId), filled(email), filled(name))
+        let seenBefore = [dataSyncId, email].compactMap { $0 }.first(where: isClaimed)
+        // ponytail: without a sync id or a menu this login gets a new profile; it can't be matched to an old one.
+        return seenBefore ?? dataSyncId ?? email ?? name ?? UUID().uuidString
     }
 
     /// Moves the app to the account's database and downloads.
@@ -309,12 +365,19 @@ final class AccountState {
             _ = ProfileStorage.claim(for: id)
         }
         let profile = SavedProfile(id: id, name: info.name, thumbnailUrl: info.thumbnailUrl ?? accountImageUrl, session: session)
-        if let index = profiles.firstIndex(where: { $0.id == id }) {
-            profiles[index] = profile
-        } else {
-            profiles.append(profile)
-        }
+        profiles = Self.upserting(profile, into: profiles)
         saveProfiles()
+    }
+
+    /// `profiles` with `profile` in place of the one with its id, or added at the end.
+    static func upserting(_ profile: SavedProfile, into profiles: [SavedProfile]) -> [SavedProfile] {
+        var result = profiles
+        if let index = result.firstIndex(where: { $0.id == profile.id }) {
+            result[index] = profile
+        } else {
+            result.append(profile)
+        }
+        return result
     }
 
     /// Google rotates its tokens, so the saved copy goes out of date.

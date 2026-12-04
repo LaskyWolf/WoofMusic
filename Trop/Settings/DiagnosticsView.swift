@@ -29,56 +29,8 @@ struct DiagnosticsView: View {
                 }
             }
 
-            Section("Actions") {
-                Button("Reload Widgets", systemImage: "arrow.clockwise") {
-                    WidgetSync.shared.syncAll()
-                    Task {
-                        // The widgets answer with their own ping once they have reloaded.
-                        try? await Task.sleep(for: .seconds(2))
-                        sections = DiagnosticsSection.all()
-                    }
-                }
-                Button {
-                    Task { await checkAccount() }
-                } label: {
-                    LabeledContent {
-                        if isCheckingAccount { ProgressView() } else if let accountCheck { Text(accountCheck) }
-                    } label: {
-                        Label("Check Account", systemImage: "person.badge.shield.checkmark")
-                    }
-                }
-                .disabled(isCheckingAccount)
-                if let log = FileLog.shared.fileURL, FileManager.default.fileExists(atPath: log.path) {
-                    ShareLink(item: log) {
-                        Label("Share Log File", systemImage: "doc.text")
-                    }
-                }
-                Button(copied ? "Copied" : "Copy Report", systemImage: copied ? "checkmark" : "doc.on.doc") {
-                    UIPasteboard.general.string = report
-                    copied = true
-                }
-            }
-
-            Section {
-                if problems.isEmpty {
-                    Text("No warnings or errors in the log.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(Array(problems.enumerated()), id: \.offset) { _, line in
-                        Text(line)
-                            .font(.caption.monospaced())
-                            .textSelection(.enabled)
-                    }
-                    Button("Clear Problems", systemImage: "trash", role: .destructive) {
-                        DiagnosticsSection.clearProblems()
-                        problems = []
-                    }
-                }
-            } header: {
-                Text("Recent Problems")
-            } footer: {
-                Text("The last warnings and errors from the log file, newest last. Clearing hides them here; the log file keeps them.")
-            }
+            actionsSection
+            problemsSection
         }
         .navigationTitle("Diagnostics")
         .navigationBarTitleDisplayMode(.inline)
@@ -88,7 +40,67 @@ struct DiagnosticsView: View {
         }
     }
 
+    private var actionsSection: some View {
+        Section("Actions") {
+            Button("Reload Widgets", systemImage: "arrow.clockwise") {
+                WidgetSync.shared.syncAll()
+                Task {
+                    // The widgets answer with their own ping once they have reloaded.
+                    try? await Task.sleep(for: .seconds(2))
+                    sections = DiagnosticsSection.all()
+                }
+            }
+            Button {
+                Task { await checkAccount() }
+            } label: {
+                LabeledContent {
+                    if isCheckingAccount { ProgressView() } else if let accountCheck { Text(accountCheck) }
+                } label: {
+                    Label("Check Account", systemImage: "person.badge.shield.checkmark")
+                }
+            }
+            .disabled(isCheckingAccount)
+            if let log = FileLog.shared.fileURL, FileManager.default.fileExists(atPath: log.path) {
+                ShareLink(item: log) {
+                    Label("Share Log File", systemImage: "doc.text")
+                }
+            }
+            Button(copied ? "Copied" : "Copy Report", systemImage: copied ? "checkmark" : "doc.on.doc") {
+                UIPasteboard.general.string = report
+                copied = true
+            }
+        }
+    }
+
+    private var problemsSection: some View {
+        Section {
+            if problems.isEmpty {
+                Text("No warnings or errors in the log.")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(Array(problems.enumerated()), id: \.offset) { _, line in
+                    Text(line)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                }
+                Button("Clear Problems", systemImage: "trash", role: .destructive) {
+                    DiagnosticsSection.clearProblems()
+                    problems = []
+                }
+            }
+        } header: {
+            Text("Recent Problems")
+        } footer: {
+            Text("The last warnings and errors from the log file, newest last. Clearing hides them here; the log file keeps them.")
+        }
+    }
+
     private var report: String {
+        Self.report(sections: sections, accountCheck: accountCheck, problems: problems)
+    }
+
+    /// The text that Copy Report puts on the pasteboard.
+    static func report(sections: [DiagnosticsSection], accountCheck: String?, problems: [String]) -> String {
         var lines = sections.flatMap { section in
             ["## \(section.title)"] + section.rows.map { "\($0.label): \($0.value)" }
         }
@@ -237,6 +249,11 @@ struct DiagnosticsSection: Identifiable {
     /// The last 30 warning, error and fault lines of the log file, after the last clear.
     static func recentProblems() -> [String] {
         guard let url = FileLog.shared.fileURL, let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        return problems(in: text)
+    }
+
+    /// The last 30 warning, error and fault lines of `text`, after the last clear.
+    static func problems(in text: String) -> [String] {
         let lines = text.split(separator: "\n")
         let start = lines.lastIndex { $0.hasSuffix(clearedMarker) }.map { $0 + 1 } ?? lines.startIndex
         let problems = lines[start...].filter {

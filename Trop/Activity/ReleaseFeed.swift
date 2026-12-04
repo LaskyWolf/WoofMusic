@@ -12,6 +12,8 @@ import GRDB
 /// supplies the exact day, matched by artist name and title; a release Deezer
 /// can't date stays out, since a year can't tell January from last week.
 enum ReleaseFeed {
+    /// An entry's id is this and its album's id.
+    nonisolated static let idPrefix = "release-"
     /// A guard against an endless list, far above what anyone follows; releases kept per artist.
     private static let artistLimit = 500
     private static let perArtist = 2
@@ -83,9 +85,9 @@ enum ReleaseFeed {
         // An album and a single often share a title: list it once.
         var titles: Set<String> = []
         for (album, title, row) in candidates {
-            guard let date = dates[DeezerDates.key(title)], date >= oldest,
-                  titles.insert(DeezerDates.key(title)).inserted else { continue }
-            let itemId = "release-\(album)"
+            guard let date = dates[SongTitle.key(title)], date >= oldest,
+                  titles.insert(SongTitle.key(title)).inserted else { continue }
+            let itemId = idPrefix + album
             found.append(Release(
                 item: ActivityItem(
                     id: itemId,
@@ -93,6 +95,7 @@ enum ReleaseFeed {
                     time: date.formatted(.relative(presentation: .named)),
                     thumbnail: ActivityJSON.lastThumbnail(ActivityJSON.first("thumbnails", in: row["thumbnailRenderer"]).map { ["thumbnails": $0] }),
                     route: .album(browseId: album),
+                    release: ReleaseMatch(artist: artist, title: title, albumId: album),
                     isRead: seen.contains(itemId)
                 ),
                 date: date
@@ -142,10 +145,10 @@ enum DeezerDates {
         search.queryItems = [URLQueryItem(name: "q", value: artist), URLQueryItem(name: "limit", value: "5")]
         guard let searchURL = search.url,
               let found: Search = await fetch(searchURL),
-              // Only the same name, compared by `key` because YouTube pads some names with
+              // Only the same name, compared by `SongTitle.key` because YouTube pads some names with
               // invisible characters. Several artists can share it: the most followed is
               // almost always the right one.
-              let match = found.data?.filter({ key($0.name) == key(artist) }).max(by: { ($0.fans ?? 0) < ($1.fans ?? 0) }),
+              let match = found.data?.filter({ SongTitle.key($0.name) == SongTitle.key(artist) }).max(by: { ($0.fans ?? 0) < ($1.fans ?? 0) }),
               let albumsURL = URL(string: "https://api.deezer.com/artist/\(match.id)/albums?limit=100"),
               let albums: Albums = await fetch(albumsURL) else { return [:] }
 
@@ -156,14 +159,10 @@ enum DeezerDates {
         var dates: [String: Date] = [:]
         for album in albums.data ?? [] {
             guard let text = album.releaseDate, let date = day.date(from: text) else { continue }
-            dates[key(album.title)] = dates[key(album.title)].map { min($0, date) } ?? date
+            let title = SongTitle.key(album.title)
+            dates[title] = dates[title].map { min($0, date) } ?? date
         }
         return dates
-    }
-
-    /// Lowercased letters and digits only: "From Zero (Deluxe)" and "from zero deluxe" match.
-    static func key(_ title: String) -> String {
-        String(title.lowercased().filter { $0.isLetter || $0.isNumber })
     }
 
     private static let gate = Gate()

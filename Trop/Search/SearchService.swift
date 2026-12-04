@@ -49,23 +49,7 @@ actor SearchService {
         request.httpBody = try JSONSerialization.data(withJSONObject: ["context": ["client": clientContext], "input": query])
         let (data, response) = try await URLSession.shared.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-        return Self.parseSuggestions(data)
-    }
-
-    /// Takes the text suggestions. The answer's other section lists songs and
-    /// artists, which have no `searchEndpoint`.
-    nonisolated static func parseSuggestions(_ data: Data) -> [String] {
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let sections = root["contents"] as? [[String: Any]] else { return [] }
-        return sections.flatMap { section -> [String] in
-            let shelf = section["searchSuggestionsSectionRenderer"] as? [String: Any]
-            let items = shelf?["contents"] as? [[String: Any]] ?? []
-            return items.compactMap { item in
-                let suggestion = (item["searchSuggestionRenderer"] ?? item["historySuggestionRenderer"]) as? [String: Any]
-                let endpoint = suggestion?["navigationEndpoint"] as? [String: Any]
-                return (endpoint?["searchEndpoint"] as? [String: Any])?["query"] as? String
-            }
-        }
+        return SearchParser.parseSuggestions(data)
     }
 
     struct LocalSearchResults {

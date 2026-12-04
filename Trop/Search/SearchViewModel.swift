@@ -154,9 +154,6 @@ final class SearchViewModel {
     init() {
         let raw = UserDefaults.standard.string(forKey: Self.sortKey)
         sort = SearchSort(rawValue: raw ?? "") ?? .relevant
-        #if DEBUG
-        Self.selfCheck()
-        #endif
         loadSearchHistory()
         if sort == .recent {
             preloadRecencyMap()
@@ -165,8 +162,8 @@ final class SearchViewModel {
 
     // MARK: - Derived content
 
-    /// Canonical display order: songs first, then albums, artists, playlists, podcasts.
-    static let displayOrder = ["Songs", "Albums", "Artists", "Playlists", "Podcasts"]
+    /// Canonical display order: songs first, then videos, albums, artists, playlists, podcasts.
+    static let displayOrder = ["Songs", SearchParser.videosTitle, "Albums", "Artists", "Playlists", "Podcasts"]
 
     var availableFilters: [String] {
         var filters = ["Library"]
@@ -176,7 +173,7 @@ final class SearchViewModel {
     }
 
     /// Results ordered for display, with the active sort applied to
-    /// Songs (and Albums for Date Released).
+    /// Songs and Videos (and Albums for Date Released).
     var displaySections: [SearchSection] {
         let ordered = Self.displayOrder.compactMap { title in
             results.first { $0.title == title }
@@ -215,7 +212,7 @@ final class SearchViewModel {
 
     private func sortedItems(_ section: SearchSection) -> [YTItem] {
         switch section.title {
-        case "Songs":
+        case "Songs", SearchParser.videosTitle:
             return sortSongs(section.items)
         case "Albums":
             // Only Date Released applies to albums (parsed release year).
@@ -342,27 +339,63 @@ final class SearchViewModel {
             let searchRaw = try await SearchService.shared.search(query: query)
             guard query == submittedQuery else { return }
 
-            if let local = await localResults {
-                localSongs = local.songs
-                localArtists = local.artists
-                localAlbums = local.albums
-                localPlaylists = local.playlists
-            }
-
-            results = SearchParser.parseSearchResults(from: searchRaw)
-            selectedSectionFilter = nil
-            isShowingLibrary = false
-            extractHero()
-            let summary = results.map { "\($0.title):\($0.items.count)" }.joined(separator: ", ")
-            Log.search.debug("Results for '\(query)': [\(summary)] hero=\(heroArtist?.name ?? "none")")
-            phase = results.isEmpty && heroArtist == nil ? .noResults : .results
+            let local = await localResults
+            show(searchRaw, local: local, for: query)
+            let hasResults = !results.isEmpty || heroArtist != nil
+            if hasResults { phase = .results }
+            await addVideos(for: query)
+            guard !hasResults, !Task.isCancelled, query == submittedQuery else { return }
+            phase = results.isEmpty ? .noResults : .results
         } catch {
-            guard query == submittedQuery else { return }
-            if !error.isCancellation {
-                Log.search.error("Submit failed: \(error)")
-                self.error = error
-                phase = .failed
-            }
+            searchFailed(error, for: query)
+        }
+    }
+
+    /// Shows the error of the latest search; a cancelled or outdated one is dropped.
+    private func searchFailed(_ error: Error, for query: String) {
+        guard query == submittedQuery, !error.isCancellation else { return }
+        Log.search.error("Submit failed: \(error)")
+        self.error = error
+        phase = .failed
+    }
+
+    private func show(_ searchRaw: [String: Any], local: SearchService.LocalSearchResults?, for query: String) {
+        if let local {
+            localSongs = local.songs
+            localArtists = local.artists
+            localAlbums = local.albums
+            localPlaylists = local.playlists
+        }
+        results = SearchParser.parseSearchResults(from: searchRaw)
+        selectedSectionFilter = nil
+        isShowingLibrary = false
+        extractHero()
+        let summary = results.map { "\($0.title):\($0.items.count)" }.joined(separator: ", ")
+        Log.search.debug("Results for '\(query)': [\(summary)] hero=\(heroArtist?.name ?? "none")")
+    }
+
+    /// The main results have only a few videos. YouTube's Videos filter finds more.
+    private func addVideos(for query: String) async {
+        do {
+            let raw = try await SearchService.shared.search(query: query, params: MusicVideos.videoFilter)
+            guard !Task.isCancelled, query == submittedQuery else { return }
+            let videos = SearchParser.parseSearchResults(from: raw).flatMap(\.items).filter(\.isMusicVideo)
+            let listed = results.first { $0.title == SearchParser.videosTitle }?.items ?? []
+            setItems(listed + videos, of: SearchParser.videosTitle)
+        } catch {
+            if !error.isCancellation { Log.search.notice("Video search failed: \(error)") }
+        }
+    }
+
+    /// Replaces a section's items, or adds the section. A repeated item is listed once.
+    private func setItems(_ items: [YTItem], of title: String) {
+        guard !items.isEmpty else { return }
+        var seen = Set<String>()
+        let items = items.filter { seen.insert($0.id).inserted }
+        if let index = results.firstIndex(where: { $0.title == title }) {
+            results[index].items = items
+        } else {
+            results.append(SearchSection(title: title, items: items))
         }
     }
 
@@ -378,7 +411,7 @@ final class SearchViewModel {
             return false
         }) else { return }
         guard case .artist(let artist) = results[index].items.first else { return }
-        let isArtistSearch = Self.isSearch(submittedQuery, forArtist: artist.name)
+        let isArtistSearch = SearchParser.isSearch(submittedQuery, forArtist: artist.name)
         if isArtistSearch {
             heroArtist = artist
             heroDetail = results[index].subtitle
@@ -392,51 +425,10 @@ final class SearchViewModel {
             return item.id == YTItem.artist(artist).id
         }
         if !isArtistSearch {
-            if let artistsIndex = results.firstIndex(where: { $0.title == "Artists" }) {
-                var seen = Set<String>()
-                results[artistsIndex].items = ([.artist(artist)] + results[artistsIndex].items).filter { seen.insert($0.id).inserted }
-            } else {
-                results.append(SearchSection(title: "Artists", items: [.artist(artist)]))
-            }
+            setItems([.artist(artist)] + (results.first { $0.title == "Artists" }?.items ?? []), of: "Artists")
         }
-        if !cardSongs.isEmpty {
-            if let songsIndex = results.firstIndex(where: { $0.title == "Songs" }) {
-                var seen = Set<String>()
-                results[songsIndex].items = (cardSongs + results[songsIndex].items).filter { seen.insert($0.id).inserted }
-            } else {
-                results.append(SearchSection(title: "Songs", items: cardSongs))
-            }
-        }
+        setItems(cardSongs + (results.first { $0.title == "Songs" }?.items ?? []), of: "Songs")
         results.removeAll { $0.items.isEmpty }
-    }
-
-    /// True when the query is the artist's name or a part of it, ignoring case,
-    /// accents and punctuation: "weeknd" and "the weeknd", not "blinding lights".
-    private static func isSearch(_ query: String, forArtist name: String) -> Bool {
-        let query = comparable(query)
-        return !query.isEmpty && comparable(name).contains(query)
-    }
-
-    private static func comparable(_ text: String) -> String {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-            .filter { $0.isLetter || $0.isNumber }
-    }
-
-    private static func selfCheck() {
-        assert(isSearch("adele", forArtist: "Adele"))
-        assert(isSearch("weeknd", forArtist: "The Weeknd"))
-        assert(isSearch("ac dc", forArtist: "AC/DC"))
-        assert(isSearch("beyonce", forArtist: "Beyoncé"))
-        assert(!isSearch("blinding lights", forArtist: "The Weeknd"))
-        assert(!isSearch("blinding lights the weeknd", forArtist: "The Weeknd"))
-        assert(!isSearch("!!!", forArtist: "Adele"))
-        let answer = #"{"contents":[{"searchSuggestionsSectionRenderer":{"contents":["#
-            + #"{"searchSuggestionRenderer":{"navigationEndpoint":{"searchEndpoint":{"query":"cats"}}}},"#
-            + #"{"historySuggestionRenderer":{"navigationEndpoint":{"searchEndpoint":{"query":"cat videos"}}}},"#
-            + #"{"musicResponsiveListItemRenderer":{}}]}}]}"#
-        assert(SearchService.parseSuggestions(Data(answer.utf8)) == ["cats", "cat videos"])
-        assert(SearchService.parseSuggestions(Data("<html>".utf8)).isEmpty)
-        ShazamLink.selfCheck()
     }
 
     // MARK: - Field changes

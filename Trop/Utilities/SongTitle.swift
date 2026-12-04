@@ -33,4 +33,9 @@ enum SongTitle {
         s = s.trimmingCharacters(in: .whitespaces)
         return s.isEmpty ? raw : s
     }
+
+    /// Lowercased letters and digits only: "From Zero (Deluxe)" and "from zero deluxe" match.
+    static func key(_ title: String) -> String {
+        String(title.lowercased().filter { $0.isLetter || $0.isNumber })
+    }
 }

@@ -10,17 +10,90 @@ extension View {
     /// Full-screen Woof Recap for `interval` while `isPresented` is true.
     func recapStory(isPresented: Binding<Bool>, interval: DateInterval) -> some View {
         fullScreenCover(isPresented: isPresented) {
-            RecapStoryView(interval: interval)
+            RecapStory(period: interval)
                 .presentationBackground(.clear)
         }
     }
 }
 
-/// Woof Recap: story-style slides that advance every few seconds. Tap the
-/// right two thirds for the next slide, the left third for the previous one,
-/// hold to pause, swipe down or ✕ to close.
-struct RecapStoryView: View {
-    let interval: DateInterval
+// MARK: - Look
+
+/// A slide's colours: its ground, the text on it, softer text, and bars.
+private struct RecapLook {
+    let ground, ink, soft, bar: Color
+
+    static let mint = RecapLook(
+        ground: adaptive(0x52d3a2, 0x0b3a2a), ink: adaptive(0x04261a, 0xf3fff9),
+        soft: adaptive(0x0b4130, 0xb9e3d1), bar: adaptive(0x0f7a56, 0x52d3a2)
+    )
+    static let sun = RecapLook(
+        ground: adaptive(0xffe23a, 0x403600), ink: adaptive(0x1a1b20, 0xfffbe0),
+        soft: adaptive(0x4a4110, 0xe9dc96), bar: adaptive(0xf09a1a, 0xf0a92b)
+    )
+    static let rose = RecapLook(
+        ground: adaptive(0xffc4d8, 0x521535), ink: adaptive(0x4a0f2a, 0xfff0f6),
+        soft: adaptive(0x742347, 0xf5bfd5), bar: adaptive(0xe0457f, 0xff7fae)
+    )
+    static let sky = RecapLook(
+        ground: adaptive(0xbfe4ff, 0x12365f), ink: adaptive(0x0d2a52, 0xeff8ff),
+        soft: adaptive(0x24497a, 0xb5d6f2), bar: adaptive(0x1f4fd8, 0x62a6ff)
+    )
+    static let night = RecapLook(
+        ground: adaptive(0x23305f, 0x1b2449), ink: adaptive(0xeaf5ff, 0xeaf5ff),
+        soft: adaptive(0xbccbee, 0xbccbee), bar: adaptive(0x8fa1d0, 0x8fa1d0)
+    )
+
+    /// The month's label and the biggest week, the same in light and dark.
+    static let label = Color(hex: 0xffe23a)
+    static let best = Color(hex: 0x1f4fd8)
+    static let paper = Color(hex: 0xfdfdfb)
+    static let paperInk = Color(hex: 0x1a1b20)
+    static let paperSoft = Color(hex: 0x4a4c55)
+
+    private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
+        Color(uiColor: UIColor { UIColor(Color(hex: $0.userInterfaceStyle == .dark ? dark : light)) })
+    }
+}
+
+private extension Text {
+    /// The story's headings. They shrink before they're cut off.
+    func recapTitle(_ size: CGFloat = 34, lines: Int = 2) -> some View {
+        font(.bricolage(size, relativeTo: .title))
+            .tracking(-0.02 * size)
+            .lineLimit(lines)
+            .minimumScaleFactor(0.6)
+    }
+}
+
+private extension View {
+    /// Cuts a picture out with a white edge.
+    func cutOut(_ shape: some InsettableShape, edge: CGFloat) -> some View {
+        clipShape(shape)
+            .overlay { shape.strokeBorder(.white, lineWidth: edge) }
+            .stickerShadow()
+    }
+}
+
+// MARK: - Story
+
+/// Slides that move on by themselves. A tap on the left third goes back, and anywhere else goes on.
+/// Holding pauses, and a swipe down or ✕ closes it.
+private struct RecapStory: View {
+    private enum Slide {
+        case intro, time, artist, song, badges, summary
+
+        var look: RecapLook {
+            switch self {
+            case .intro, .summary: .mint
+            case .time: .sun
+            case .artist: .rose
+            case .song: .sky
+            case .badges: .night
+            }
+        }
+    }
+
+    let period: DateInterval
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -28,142 +101,144 @@ struct RecapStoryView: View {
     @State private var stats: RecapStats?
     @State private var isLoading = true
     @State private var songCover: UIImage?
-    @State private var artistImage: UIImage?
-    @State private var colors = RecapStoryView.fallbackColors
+    @State private var artistPicture: UIImage?
     @State private var shareImage: UIImage?
 
     @State private var index = 0
-    /// Bumped whenever a slide starts, so the timer restarts even on the same index.
+    /// Goes up as each slide starts, so the timer also starts over when Back stays on the first one.
     @State private var slideRun = 0
     @State private var isPaused = false
     @State private var pressStart: Date?
     @State private var dragY: CGFloat = 0
 
-    static let slideSeconds: Double = 4
-    static let fallbackColors = [Color(red: 0.24, green: 0.16, blue: 0.48), Color(red: 0.08, green: 0.32, blue: 0.3)]
-
-    enum Slide: Hashable {
-        case intro, minutes, artist, song, badges, summary
-    }
+    /// The least height the slides are laid out for. A shorter screen shrinks them.
+    private static let slideHeight: CGFloat = 740
+    /// In landscape the slides keep this width.
+    private static let slideWidth: CGFloat = 402
+    private static let sidePadding: CGFloat = 24
+    private static let closeDistance: CGFloat = 120
+    private static let tapDistance: CGFloat = 12
+    private static let tapSeconds = 0.3
 
     private var slides: [Slide] {
         guard let stats, !stats.isEmpty else { return [] }
-        var list: [Slide] = [.intro, .minutes]
+        var list: [Slide] = [.intro, .time]
         if !stats.topArtists.isEmpty { list.append(.artist) }
         if stats.topSong != nil { list.append(.song) }
-        // The shelf only gets a slide when the month unlocked something.
         if !stats.newBadges.isEmpty { list.append(.badges) }
         list.append(.summary)
         return list
     }
 
+    private var slide: Slide? { slides.indices.contains(index) ? slides[index] : nil }
+    private var look: RecapLook { slide?.look ?? .mint }
+
     var body: some View {
-        GeometryReader { geo in
+        GeometryReader { geometry in
             ZStack {
-                background
-                if let stats, !stats.isEmpty, slides.indices.contains(index) {
-                    gestureLayer(width: geo.size.width)
-                    let scale = Self.slideScale(in: geo.size)
-                    slideView(slides[index], stats: stats)
-                        .id(index)
-                        .transition(.opacity)
-                        .padding(.top, 96)
-                        .padding(.horizontal, 22)
-                        .padding(.bottom, 30)
-                        // In landscape the slide keeps its portrait layout, shrunk to the screen's height.
-                        .frame(width: scale < 1 ? Self.portraitSlide.width : nil,
-                               height: scale < 1 ? Self.portraitSlide.height : nil)
-                        .scaleEffect(scale, anchor: .top)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                        .allowsHitTesting(false)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityAction(named: "Next Slide") { next() }
-                        .accessibilityAction(named: "Previous Slide") { previous() }
-                    if slides[index] == .summary {
-                        summaryButtons
-                            .padding(.horizontal, 22)
-                            .padding(.bottom, 30)
-                            .frame(maxHeight: .infinity, alignment: .bottom)
-                    }
-                } else if isLoading {
-                    ProgressView()
-                        .tint(.white)
-                } else {
-                    emptyState
-                        .padding(.horizontal, 32)
-                }
-                chrome
+                look.ground.ignoresSafeArea()
+                content(in: geometry.size)
+                controls
                     .frame(maxHeight: .infinity, alignment: .top)
             }
             .animation(.easeInOut(duration: 0.35), value: index)
         }
+        .foregroundStyle(look.ink)
+        // The slides already use large text, and a slide can't scroll.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .offset(y: dragY)
-        .foregroundStyle(.white)
-        .environment(\.colorScheme, .dark)
         .statusBarHidden()
         .accessibilityAction(.escape) { dismiss() }
         .sensoryFeedback(.selection, trigger: index)
-        .task { await load() }
+        .onAppear { PlaySync.shared.start() }
+        .task(id: PlaySync.shared.changes) { await load() }
     }
 
-    /// The size slides are laid out for; a shorter screen shows them scaled down.
-    private static let portraitSlide = CGSize(width: 402, height: 780)
-
-    private static func slideScale(in size: CGSize) -> CGFloat {
-        guard size.width > size.height else { return 1 }
-        return min(1, size.height / portraitSlide.height)
-    }
-
-    // MARK: - Chrome
-
-    private var background: some View {
-        let color = colors[index % colors.count]
-        let centers: [UnitPoint] = [.init(x: 0.5, y: 0.3), .init(x: 0.3, y: 0.8), .init(x: 0.5, y: 0.35),
-                                    .init(x: 0.5, y: 0.3), .init(x: 0.5, y: 0), .init(x: 0.5, y: 1)]
-        return ZStack {
-            Color(red: 0.05, green: 0.06, blue: 0.09)
-            RadialGradient(colors: [color.opacity(0.9), .clear],
-                           center: centers[index % centers.count], startRadius: 0, endRadius: 520)
-            // Keeps white text readable on light covers.
-            Color.black.opacity(0.25)
+    @ViewBuilder
+    private func content(in size: CGSize) -> some View {
+        if let stats, let slide {
+            gestures(width: size.width)
+            fitted(page(slide, stats), in: size)
+                .id(index)
+                .transition(.opacity)
+            if slide == .summary {
+                summaryButtons
+                    .frame(maxWidth: Self.slideWidth)
+                    .padding(.horizontal, Self.sidePadding)
+                    .padding(.bottom, DesignTokens.screenHPadding)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+        } else if isLoading {
+            ProgressView()
+                .tint(look.ink)
+        } else {
+            emptyState
+                .padding(.horizontal, Self.sidePadding)
         }
-        .ignoresSafeArea()
-        .animation(.easeInOut(duration: 0.6), value: index)
-        .animation(.easeInOut(duration: 0.6), value: colors)
     }
 
-    private var chrome: some View {
-        VStack(spacing: 10) {
+    private func fitted(_ page: some View, in size: CGSize) -> some View {
+        let scale = min(1, size.height / Self.slideHeight)
+        let width = size.width > size.height ? Self.slideWidth : size.width / scale
+        return page
+            .padding(.horizontal, Self.sidePadding)
+            .padding(.top, 96)
+            .padding(.bottom, DesignTokens.screenHPadding)
+            .frame(width: width, height: size.height / scale)
+            .scaleEffect(scale)
+            .frame(width: size.width, height: size.height)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .combine)
+            .accessibilityAction(named: "Next Slide") { next() }
+            .accessibilityAction(named: "Previous Slide") { previous() }
+    }
+
+    @ViewBuilder
+    private func page(_ slide: Slide, _ stats: RecapStats) -> some View {
+        let month = RecapService.monthName(period)
+        switch slide {
+        case .intro: IntroSlide(month: month, look: look)
+        case .time: TimeSlide(stats: stats, look: look)
+        case .artist: ArtistSlide(artists: stats.topArtists, picture: artistPicture, look: look)
+        case .song: SongSlide(song: stats.topSong, cover: songCover, newBadge: stats.newBadges.first, look: look)
+        case .badges: BadgesSlide(stats: stats, month: month, look: look)
+        case .summary: SummarySlide(stats: stats, month: month)
+        }
+    }
+
+    private var controls: some View {
+        VStack(spacing: 0) {
             if !slides.isEmpty {
-                // VoiceOver users move with the slide actions.
-                RecapProgressBar(count: slides.count, index: index, slideRun: slideRun,
-                                 isTimed: !voiceOver, isPaused: $isPaused) { next() }
+                RecapProgress(
+                    count: slides.count, index: index, slideRun: slideRun,
+                    // With VoiceOver, the slides wait for its actions.
+                    isTimed: !voiceOver, color: look.ink, isPaused: $isPaused, onFinish: next
+                )
                 .accessibilityElement()
                 .accessibilityLabel("Slide \(index + 1) of \(slides.count)")
             }
             HStack {
-                Text("🐾 Woof Recap")
-                    .font(.subheadline.weight(.semibold))
+                Text("Woof Recap").font(.subheadline.weight(.semibold))
                 Spacer()
                 Button { dismiss() } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .bold))
-                        .frame(width: 36, height: 36)
-                        .glassEffect(.regular.interactive(), in: .circle)
-                        .contentShape(Circle())
+                        .font(.system(size: 17, weight: .bold))
+                        .frame(width: 44, height: 44)
+                        .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ZoomPressStyle())
                 .accessibilityLabel("Close")
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.leading, DesignTokens.screenHPadding)
+        .padding(.trailing, 8)
         .padding(.top, 8)
     }
 
-    /// One gesture for tap, hold and swipe, so they never fight each other.
-    private func gestureLayer(width: CGFloat) -> some View {
+    /// One gesture for tapping, holding and swiping, so they can't get in each other's way.
+    private func gestures(width: CGFloat) -> some View {
         Color.clear
-            .contentShape(Rectangle())
+            .contentShape(.rect)
             .gesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .global)
                     .onChanged { value in
@@ -171,24 +246,24 @@ struct RecapStoryView: View {
                         isPaused = true
                         dragY = max(0, value.translation.height)
                     }
-                    .onEnded { value in
-                        let held = value.time.timeIntervalSince(pressStart ?? value.time)
-                        pressStart = nil
-                        isPaused = false
-                        if value.translation.height > 120 {
-                            dismiss()
-                            return
-                        }
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { dragY = 0 }
-                        let moved = hypot(value.translation.width, value.translation.height)
-                        guard moved < 12, held < 0.3 else { return }
-                        if value.startLocation.x < width / 3 { previous() } else { next() }
-                    }
+                    .onEnded { pressEnded($0, width: width) }
             )
             .accessibilityHidden(true)
     }
 
-    // MARK: - Navigation
+    private func pressEnded(_ value: DragGesture.Value, width: CGFloat) {
+        let held = value.time.timeIntervalSince(pressStart ?? value.time)
+        pressStart = nil
+        isPaused = false
+        if value.translation.height > Self.closeDistance {
+            dismiss()
+            return
+        }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { dragY = 0 }
+        let distance = hypot(value.translation.width, value.translation.height)
+        guard distance < Self.tapDistance, held < Self.tapSeconds else { return }
+        if value.startLocation.x < width / 3 { previous() } else { next() }
+    }
 
     private func next() {
         guard index < slides.count - 1 else { return }
@@ -201,334 +276,360 @@ struct RecapStoryView: View {
         if index > 0 { index -= 1 }
     }
 
-    // MARK: - Slides
-
-    @ViewBuilder
-    private func slideView(_ slide: Slide, stats: RecapStats) -> some View {
-        switch slide {
-        case .intro: IntroSlide(month: RecapService.monthName(interval))
-        case .minutes: MinutesSlide(stats: stats)
-        case .artist: ArtistSlide(artists: stats.topArtists, image: artistImage)
-        case .song: SongSlide(song: stats.topSong, cover: songCover, newBadge: stats.newBadges.first)
-        case .badges: BadgesSlide(stats: stats, month: RecapService.monthName(interval))
-        case .summary: SummarySlide(stats: stats)
-        }
-    }
-
     private var summaryButtons: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             Button {
                 slideRun += 1
                 index = 0
             } label: {
-                Label("Replay", systemImage: "arrow.counterclockwise")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .glassEffect(.regular.interactive(), in: .capsule)
+                buttonFace("Replay", icon: "arrow.counterclockwise")
+                    .background(look.ink.opacity(0.13), in: .capsule)
             }
-            .buttonStyle(.plain)
             if let shareImage {
                 let image = Image(uiImage: shareImage)
                 ShareLink(item: image, preview: SharePreview("Woof Recap", image: image)) {
-                    Label("Share", systemImage: "square.and.arrow.up")
-                        .font(.headline)
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(.white, in: Capsule())
+                    buttonFace("Share", icon: "square.and.arrow.up")
+                        .foregroundStyle(look.ground)
+                        .background(look.ink, in: .capsule)
                 }
-                .buttonStyle(.plain)
             }
         }
+        .buttonStyle(ZoomPressStyle())
+    }
+
+    private func buttonFace(_ title: String, icon: String) -> some View {
+        Label(title, systemImage: icon)
+            .font(.headline)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .contentShape(.capsule)
     }
 
     private var emptyState: some View {
-        VStack(spacing: 12) {
-            Text("🐾")
-                .font(.system(size: 56))
-                .accessibilityHidden(true)
-            Text("Nothing to sniff yet")
-                .font(.title2.weight(.bold))
-            Text("Play some music and come back.")
+        VStack(spacing: DesignTokens.rowSpacing) {
+            StandingPup().frame(height: 220)
+            Text(stats == nil ? "The recap didn’t open" : "Nothing to sniff yet")
+                .recapTitle(27)
+            Text(stats == nil ? "Close it and try again." : "Play some music and come back.")
                 .font(.body)
-                .foregroundStyle(.white.opacity(0.75))
-                .multilineTextAlignment(.center)
+                .foregroundStyle(look.soft)
         }
+        .multilineTextAlignment(.center)
     }
-
-    // MARK: - Data
 
     private func load() async {
-        let computed = await RecapService.compute(for: interval)
-        stats = computed
+        let loaded = await RecapService.compute(for: period)
+        guard !Task.isCancelled else { return }
+        stats = loaded
         isLoading = false
-        guard let computed, !computed.isEmpty else { return }
-        songCover = await Self.image(computed.topSong?.thumbnailUrl)
-        artistImage = await Self.image(computed.topArtists.first?.thumbnailUrl)
-        if let source = songCover ?? artistImage {
-            let extracted = await Task.detached(priority: .utility) { source.extractDominantColors() }.value
-            if !extracted.isEmpty { colors = extracted }
+        guard let loaded, !loaded.isEmpty else { return }
+        // ImageRenderer can't wait for pictures, so the cover comes first.
+        if let song = loaded.topSong {
+            songCover = await Self.picture(DownloadCovers.shared.address(for: song.id, url: song.thumbnailUrl))
         }
-        shareImage = renderShareCard(computed)
-    }
-
-    private static func image(_ url: String?) async -> UIImage? {
-        guard let url = (ArtworkURLs.highRes(url) ?? url).flatMap({ URL(string: $0) }) else { return nil }
-        return try? await ArtworkLoader.image(for: url)
-    }
-
-    /// ImageRenderer can't wait for async images, so the covers are already loaded UIImages.
-    private func renderShareCard(_ stats: RecapStats) -> UIImage? {
-        let renderer = ImageRenderer(content: RecapShareCard(
-            stats: stats, month: RecapService.monthName(interval), cover: songCover, colors: colors
-        ))
-        // 360×640 pt at 3× is 1080×1920 px.
+        artistPicture = await Self.picture(loaded.topArtists.first?.thumbnailUrl)
+        guard !Task.isCancelled else { return }
+        let card = RecapShareCard(stats: loaded, month: RecapService.monthName(period), cover: songCover)
+        let renderer = ImageRenderer(content: card)
         renderer.scale = 1080 / RecapShareCard.size.width
-        return renderer.uiImage
+        shareImage = renderer.uiImage
+    }
+
+    private static func picture(_ address: String?) async -> UIImage? {
+        guard let url = (ArtworkURLs.highRes(address) ?? address).flatMap(URL.init(string:)) else { return nil }
+        return try? await ArtworkLoader.image(for: url)
     }
 }
 
-// MARK: - Progress bar
-
-/// The slide bars and the timer that fills them. A separate view, so the
-/// 20 ticks a second redraw only the bars, not the whole story.
-private struct RecapProgressBar: View {
+/// The bars on top, and the timer that fills them. They're on their own, so 20 steps a second don't redraw the slide.
+private struct RecapProgress: View {
     let count: Int
     let index: Int
     let slideRun: Int
     let isTimed: Bool
-    /// A binding, so the running timer reads the live value while the screen is held.
+    let color: Color
+    /// A binding, so the running timer sees it change.
     @Binding var isPaused: Bool
     let onFinish: () -> Void
 
-    /// 0...1 through the current slide.
-    @State private var progress: Double = 0
+    @State private var progress = 0.0
+
+    private static let slideSeconds = 4.0
+    private static let step = 0.05
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(0..<count, id: \.self) { i in
-                let fill = i < index ? 1 : (i == index ? progress : 0)
+            ForEach(0..<count, id: \.self) { bar in
                 Capsule()
-                    .fill(.white.opacity(0.3))
-                    .overlay(alignment: .leading) {
-                        Capsule()
-                            .fill(.white)
-                            .scaleEffect(x: fill, anchor: .leading)
+                    .fill(color.opacity(0.24))
+                    .overlay {
+                        Rectangle()
+                            .fill(color)
+                            .scaleEffect(x: CGFloat(fill(bar)), anchor: .leading)
                     }
-                    .frame(height: 3)
+                    .clipShape(.capsule)
+                    .frame(height: 4)
             }
         }
-        .animation(.linear(duration: 0.05), value: progress)
-        .task(id: "\(slideRun)-\(isTimed)") { await runTimer() }
+        .padding(.trailing, 8)
+        .animation(.linear(duration: Self.step), value: progress)
+        .task(id: "\(slideRun)-\(isTimed)") { await run() }
     }
 
-    /// Advances after `slideSeconds`, paused while held.
-    private func runTimer() async {
+    private func fill(_ bar: Int) -> Double {
+        if bar == index { return isTimed ? progress : 1 }
+        return bar < index ? 1 : 0
+    }
+
+    private func run() async {
         progress = 0
         guard isTimed else { return }
-        let tick = 0.05
         while progress < 1 {
-            try? await Task.sleep(for: .seconds(tick))
+            try? await Task.sleep(for: .seconds(Self.step))
             if Task.isCancelled { return }
-            if !isPaused { progress = min(1, progress + tick / RecapStoryView.slideSeconds) }
+            if !isPaused { progress = min(1, progress + Self.step / Self.slideSeconds) }
         }
         onFinish()
     }
 }
 
-// MARK: - Entrance animations
+// MARK: - Entrances
 
 private enum Entrance {
-    /// Fades in while sliding up.
+    /// Fades in on its way up.
     case rise
-    /// Grows from small with a twist and an overshoot (covers).
+    /// Grows with a twist and goes a little too far, for covers.
     case zoom
-    /// Springs out from nothing (badges, bars).
+    /// Springs out of nothing, for stickers and bars.
     case pop
 }
 
-/// Plain fades with Reduce Motion.
+/// With Reduce Motion, everything only fades in.
 private struct EntranceModifier: ViewModifier {
     let style: Entrance
-    let shown: Bool
+    let isShown: Bool
     let delay: Double
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        let still = shown || reduceMotion
         content
-            .opacity(shown ? 1 : 0)
-            .offset(y: style == .rise && !still ? 14 : 0)
-            .scaleEffect(still ? 1 : (style == .zoom ? 0.3 : (style == .pop ? 0.01 : 1)))
-            .rotationEffect(.degrees(style == .zoom && !still ? -10 : 0))
-            .animation(animation, value: shown)
+            .opacity(isShown ? 1 : 0)
+            .offset(y: isMoved && style == .rise ? 14 : 0)
+            .scaleEffect(isMoved ? startScale : 1)
+            .rotationEffect(.degrees(isMoved && style == .zoom ? -10 : 0))
+            .animation(animation, value: isShown)
+    }
+
+    private var isMoved: Bool { !isShown && !reduceMotion }
+
+    private var startScale: CGFloat {
+        switch style {
+        case .rise: 1
+        case .zoom: 0.3
+        case .pop: 0.01
+        }
     }
 
     private var animation: Animation {
         if reduceMotion { return .easeInOut(duration: 0.3).delay(delay) }
-        switch style {
-        case .rise: return .easeOut(duration: 0.6).delay(delay)
-        case .zoom: return .spring(response: 0.8, dampingFraction: 0.6).delay(delay)
-        case .pop: return .spring(response: 0.5, dampingFraction: 0.5).delay(delay)
+        return switch style {
+        case .rise: .easeOut(duration: 0.6).delay(delay)
+        case .zoom: .spring(response: 0.8, dampingFraction: 0.6).delay(delay)
+        case .pop: .spring(response: 0.5, dampingFraction: 0.5).delay(delay)
         }
     }
 }
 
 private extension View {
-    func entrance(_ style: Entrance, _ shown: Bool, delay: Double = 0) -> some View {
-        modifier(EntranceModifier(style: style, shown: shown, delay: delay))
+    func entrance(_ style: Entrance, _ isShown: Bool, delay: Double) -> some View {
+        modifier(EntranceModifier(style: style, isShown: isShown, delay: delay))
     }
 }
 
-/// Flips `shown` once the slide is on screen, so its parts animate in.
+/// Tells a slide when it's on screen, so its parts can come in.
 private struct Appearing<Content: View>: View {
+    var alignment = Alignment.topLeading
     @ViewBuilder let content: (Bool) -> Content
-    @State private var shown = false
+    @State private var isShown = false
 
     var body: some View {
-        content(shown)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .onAppear { shown = true }
+        content(isShown)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+            .onAppear { isShown = true }
     }
 }
 
-private struct Kicker: View {
-    let text: String
-    var body: some View {
-        Text(text)
-            .font(.caption.weight(.bold))
-            .tracking(1.6)
-            .textCase(.uppercase)
-            .foregroundStyle(RecapPalette.gold)
+// MARK: - Slides
+
+private enum RecapText {
+    /// Such as "1 day, 23 hours".
+    static func time(_ seconds: Int, units: Int = 2) -> String {
+        Duration.seconds(seconds).formatted(.units(allowed: [.days, .hours, .minutes], width: .wide, maximumUnitCount: units))
+    }
+
+    /// Such as "7h".
+    static func shortTime(_ seconds: Int) -> String {
+        Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes], width: .narrow, maximumUnitCount: 1))
+    }
+
+    static func count(_ number: Int, _ word: String) -> String {
+        "\(number.formatted()) \(word)\(number == 1 ? "" : "s")"
     }
 }
-
-private extension Text {
-    func headline(size: CGFloat = 34) -> some View {
-        font(.system(size: size, weight: .heavy))
-            .tracking(-0.8)
-    }
-}
-
-enum RecapPalette {
-    static let gold = Color(red: 1, green: 0.81, blue: 0.29)
-    static let teal = Color(red: 0.37, green: 0.7, blue: 0.66)
-}
-
-// MARK: - Slide views
 
 private struct IntroSlide: View {
     let month: String
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let look: RecapLook
 
     var body: some View {
-        Appearing { shown in
-            VStack(alignment: .leading, spacing: 8) {
-                ZStack {
-                    if !reduceMotion { twinkles }
-                    Circle()
-                        .fill(RadialGradient(colors: [Color(red: 1, green: 0.96, blue: 0.85), Color(red: 1, green: 0.83, blue: 0.43),
-                                                      Color(red: 0.88, green: 0.64, blue: 0.23)],
-                                             center: UnitPoint(x: 0.35, y: 0.35), startRadius: 0, endRadius: 70))
-                        .frame(width: 120, height: 120)
-                        .shadow(color: Color(red: 1, green: 0.83, blue: 0.43).opacity(0.5), radius: 30)
-                        .overlay { Text("🐾").font(.system(size: 44)) }
-                        .entrance(.zoom, shown, delay: 0.1)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 30)
-                .accessibilityHidden(true)
-
-                Kicker(text: "Woof Recap · \(month)")
-                    .entrance(.rise, shown, delay: 0.5)
-                Text("Your \(month)\nin Woof")
-                    .headline()
-                    .entrance(.rise, shown, delay: 0.8)
-                Text("The pack has been busy. Let's sniff out what you played.")
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.75))
-                    .entrance(.rise, shown, delay: 1.2)
+        Appearing { isShown in
+            VStack(alignment: .leading, spacing: 22) {
+                Text("Your month in music")
+                    .recapTitle()
+                    .entrance(.rise, isShown, delay: 0.1)
+                StickerLabel(text: month, fill: RecapLook.label, size: 54, style: .largeTitle)
+                    .rotationEffect(.degrees(-5))
+                    .entrance(.pop, isShown, delay: 0.4)
+                Text("The pup kept track. Let’s hear what you played.")
+                    .font(.body)
+                    .foregroundStyle(look.soft)
+                    .entrance(.rise, isShown, delay: 0.8)
+                pup(isShown)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .accessibilityHidden(true)
             }
         }
     }
 
-    private var twinkles: some View {
-        let spots: [(CGFloat, CGFloat, Double)] = [(-120, -40, 0), (110, -60, 0.6), (80, 90, 1.1), (-100, 110, 0.3)]
-        return ZStack {
-            ForEach(spots.indices, id: \.self) { i in
-                Circle()
-                    .fill(.white)
-                    .frame(width: 4, height: 4)
-                    .phaseAnimator([0.2, 1]) { content, phase in
-                        content.opacity(phase).scaleEffect(0.6 + phase * 0.7)
-                    } animation: { _ in
-                        .easeInOut(duration: 0.9).delay(spots[i].2)
-                    }
-                    .offset(x: spots[i].0, y: spots[i].1)
+    private func pup(_ isShown: Bool) -> some View {
+        StandingPup()
+            .frame(maxWidth: 300)
+            .entrance(.rise, isShown, delay: 0.2)
+            .overlay(alignment: .topLeading) {
+                sticker(RecapBadge.Kind.bingeListener.art, size: 112, degrees: -12)
+                    .entrance(.pop, isShown, delay: 1)
+                    .offset(x: -33, y: 67)
             }
-        }
+            .overlay(alignment: .topTrailing) {
+                sticker(.heart, size: 92, degrees: 11)
+                    .entrance(.pop, isShown, delay: 1.2)
+                    .offset(x: 23, y: 31)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                sticker(RecapBadge.Kind.podcastSage.art, size: 100, degrees: 8)
+                    .entrance(.pop, isShown, delay: 1.4)
+                    .offset(x: 33, y: -84)
+            }
+    }
+
+    private func sticker(_ art: StickerArt, size: CGFloat, degrees: Double) -> some View {
+        Sticker(art: art)
+            .frame(width: size, height: size)
+            .rotationEffect(.degrees(degrees))
     }
 }
 
-private struct MinutesSlide: View {
+private struct TimeSlide: View {
     let stats: RecapStats
+    let look: RecapLook
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var counted = 0
 
+    private static let barHeight: CGFloat = 200
+    private static let shortestBar: CGFloat = 26
+    private static let barEdge: CGFloat = 5
+    private static let barRadius: CGFloat = 13
+
     var body: some View {
-        Appearing { shown in
-            VStack(alignment: .leading, spacing: 8) {
-                Kicker(text: "Minutes listened")
-                    .entrance(.rise, shown, delay: 0.2)
+        Appearing { isShown in
+            VStack(alignment: .leading, spacing: 0) {
+                Text("You listened for")
+                    .recapTitle(lines: 1)
+                    // Room for the clock.
+                    .padding(.trailing, 84)
+                    .entrance(.rise, isShown, delay: 0.1)
                 Text(counted, format: .number)
-                    .font(.system(size: 64, weight: .heavy).monospacedDigit())
-                    .tracking(-2)
+                    .font(.bricolage(fixedSize: 104))
+                    .tracking(-4)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                     .contentTransition(.numericText(value: Double(counted)))
-                    .padding(.top, 40)
-                    .accessibilityLabel("\(stats.totalMinutes) minutes")
-                Text("That's \(Self.wagging(stats.totalMinutes)) of tail-wagging.")
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.75))
-                    .entrance(.rise, shown, delay: 1.4)
-                if stats.weeklyMinutes.count > 1 {
-                    weeks(shown)
-                        .padding(.top, 24)
-                    if let loudest = loudestWeek {
-                        Text("Week \(loudest + 1) was your loudest: \(Self.duration(stats.weeklyMinutes[loudest])).")
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.75))
-                            .entrance(.rise, shown, delay: 2.8)
-                    }
+                    .accessibilityLabel(stats.totalMinutes.formatted())
+                Text(stats.totalMinutes == 1 ? "minute" : "minutes")
+                    .recapTitle()
+                    .entrance(.rise, isShown, delay: 0.4)
+                Text(summary)
+                    .font(.body)
+                    .foregroundStyle(look.soft)
+                    .padding(.top, DesignTokens.rowSpacing)
+                    .entrance(.rise, isShown, delay: 1.4)
+                Spacer(minLength: DesignTokens.rowSpacing)
+                if bestWeek == nil {
+                    // Too early in the month to compare weeks.
+                    StandingPup()
+                        .frame(maxWidth: .infinity, maxHeight: 320)
+                        .entrance(.rise, isShown, delay: 1.8)
+                } else {
+                    weeks(isShown)
                 }
             }
+        }
+        .overlay(alignment: .topTrailing) {
+            Sticker(art: .clock)
+                .frame(width: 92, height: 92)
+                .rotationEffect(.degrees(9))
+                .offset(x: 10, y: -20)
+                .accessibilityHidden(true)
         }
         .task { await countUp() }
     }
 
-    private var loudestWeek: Int? {
-        stats.weeklyMinutes.indices.max { stats.weeklyMinutes[$0] < stats.weeklyMinutes[$1] }
+    private var bestWeek: Int? {
+        let weeks = stats.weeklyMinutes
+        guard weeks.count > 1 else { return nil }
+        return weeks.indices.max { weeks[$0] < weeks[$1] }
     }
 
-    private func weeks(_ shown: Bool) -> some View {
-        let top = max(1, stats.weeklyMinutes.max() ?? 1)
-        return HStack(alignment: .bottom, spacing: 8) {
-            ForEach(stats.weeklyMinutes.indices, id: \.self) { i in
-                UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 2, bottomTrailingRadius: 2, topTrailingRadius: 6)
-                    .fill(i == loudestWeek ? RecapPalette.gold : RecapPalette.teal)
-                    .frame(height: max(4, 90 * CGFloat(stats.weeklyMinutes[i]) / CGFloat(top)))
-                    .entrance(.pop, shown, delay: 1.8 + Double(i) * 0.15)
+    private var summary: String {
+        let total = "That’s \(RecapText.time(stats.totalMinutes * 60)) of tail-wagging."
+        guard let bestWeek else { return total }
+        let time = RecapText.time(stats.weeklyMinutes[bestWeek] * 60, units: 1)
+        return "\(total) Week \(bestWeek + 1) was your loudest, with \(time)."
+    }
+
+    private func weeks(_ isShown: Bool) -> some View {
+        HStack(alignment: .bottom, spacing: DesignTokens.rowSpacing) {
+            ForEach(stats.weeklyMinutes.indices, id: \.self) { week in
+                VStack(spacing: 8) {
+                    RoundedRectangle(cornerRadius: Self.barRadius + Self.barEdge, style: .continuous)
+                        .fill(.white)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: Self.barRadius, style: .continuous)
+                                .fill(week == bestWeek ? RecapLook.best : look.bar)
+                                .padding(Self.barEdge)
+                        }
+                        .stickerShadow()
+                        .frame(height: height(of: week))
+                        .entrance(.pop, isShown, delay: 1.8 + Double(week) * 0.15)
+                    Text("Week \(week + 1)")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                }
             }
         }
-        .frame(height: 90, alignment: .bottom)
         .accessibilityHidden(true)
     }
 
-    /// Counts up over about 1.2 s, easing out. Shows the total at once with Reduce Motion.
+    private func height(of week: Int) -> CGFloat {
+        let most = CGFloat(max(1, stats.weeklyMinutes.max() ?? 1))
+        return max(Self.shortestBar, Self.barHeight * CGFloat(stats.weeklyMinutes[week]) / most)
+    }
+
+    /// Counts up for about 1.2 seconds, slower towards the end.
     private func countUp() async {
-        let target = stats.totalMinutes
+        let total = stats.totalMinutes
         guard !reduceMotion else {
-            counted = target
+            counted = total
             return
         }
         try? await Task.sleep(for: .seconds(0.4))
@@ -536,65 +637,68 @@ private struct MinutesSlide: View {
         for step in 1...steps {
             try? await Task.sleep(for: .seconds(0.05))
             if Task.isCancelled { return }
-            let t = Double(step) / Double(steps)
-            let eased = 1 - (1 - t) * (1 - t) * (1 - t)
-            withAnimation(.snappy(duration: 0.1)) { counted = Int(Double(target) * eased) }
+            let left = 1 - Double(step) / Double(steps)
+            let share = 1 - left * left * left
+            withAnimation(.snappy(duration: 0.1)) { counted = Int((Double(total) * share).rounded()) }
         }
-    }
-
-    /// "3 days and 8 hours", "12 hours", "45 minutes".
-    static func wagging(_ minutes: Int) -> String {
-        let days = minutes / 1440
-        let hours = (minutes % 1440) / 60
-        if days > 0 { return hours > 0 ? "\(days) days and \(hours) hours" : "\(days) days" }
-        if hours > 0 { return hours == 1 ? "1 hour" : "\(hours) hours" }
-        return minutes == 1 ? "1 minute" : "\(minutes) minutes"
-    }
-
-    static func duration(_ minutes: Int) -> String {
-        minutes >= 60 ? "\(minutes / 60) h" : "\(minutes) min"
     }
 }
 
 private struct ArtistSlide: View {
     let artists: [RecapStats.Artist]
-    let image: UIImage?
+    let picture: UIImage?
+    let look: RecapLook
+
+    private static let pictureSize: CGFloat = 204
 
     var body: some View {
-        Appearing { shown in
-            VStack(spacing: 8) {
-                Kicker(text: "Top artist")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .entrance(.rise, shown, delay: 0.1)
+        Appearing(alignment: .top) { isShown in
+            VStack(spacing: 0) {
+                Text("Your top artist")
+                    .recapTitle()
+                    .entrance(.rise, isShown, delay: 0.1)
                 if let top = artists.first {
-                    RecapCover(image: image, side: 180)
+                    RecapCover(picture: picture, icon: "person.fill")
+                        .frame(width: Self.pictureSize, height: Self.pictureSize)
+                        .cutOut(Circle(), edge: 10)
+                        .rotationEffect(.degrees(-4))
+                        .entrance(.zoom, isShown, delay: 0.3)
+                        .padding(.top, 30)
+                    StickerLabel(text: top.name, size: 34, style: .title)
+                        .rotationEffect(.degrees(3))
+                        .entrance(.pop, isShown, delay: 1)
+                        .padding(.top, -26)
+                    Text("\(RecapText.time(top.minutes * 60, units: 1)) over \(RecapText.count(top.plays, "play"))")
+                        .font(.body)
+                        .foregroundStyle(look.soft)
+                        .padding(.top, 14)
+                        .entrance(.rise, isShown, delay: 1.3)
+                }
+                Spacer(minLength: DesignTokens.rowSpacing)
+                others
+                    .entrance(.rise, isShown, delay: 2)
+            }
+        }
+    }
+
+    private var others: some View {
+        VStack(spacing: 14) {
+            ForEach(Array(artists.enumerated()).dropFirst(), id: \.offset) { place, artist in
+                HStack(spacing: DesignTokens.rowSpacing) {
+                    Text("\(place + 1)")
+                        .font(.bricolage(20, relativeTo: .title3))
+                        .frame(minWidth: 18)
+                    AsyncImageView(url: artist.thumbnailUrl)
+                        .frame(width: 40, height: 40)
                         .clipShape(Circle())
-                        .overlay { Circle().strokeBorder(.white.opacity(0.1), lineWidth: 6) }
-                        .shadow(color: RecapPalette.gold.opacity(0.4), radius: 25)
-                        .padding(.vertical, 10)
-                        .entrance(.zoom, shown, delay: 0.3)
                         .accessibilityHidden(true)
-                    Text(top.name)
-                        .headline()
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.6)
-                        .entrance(.rise, shown, delay: 1.2)
-                    Text("\(top.minutes.formatted()) min · \(top.plays.formatted()) plays")
-                        .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.75))
-                        .entrance(.rise, shown, delay: 1.5)
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(Array(artists.dropFirst().enumerated()), id: \.offset) { i, artist in
-                            Text("\(i + 2)   \(artist.name)")
-                                .lineLimit(1)
-                        }
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.75))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 10)
-                    .entrance(.rise, shown, delay: 2.2)
+                    Text(artist.name)
+                        .font(.headline)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text(RecapText.shortTime(artist.minutes * 60))
+                        .font(.body)
+                        .foregroundStyle(look.soft)
                 }
             }
         }
@@ -605,283 +709,295 @@ private struct SongSlide: View {
     let song: RecapStats.Song?
     let cover: UIImage?
     let newBadge: RecapBadge?
-    @State private var unlocked = false
+    let look: RecapLook
+    @State private var isBadgeShown = false
+
+    private static let coverSize: CGFloat = 204
+    private static let badgeDelay = 1.8
 
     var body: some View {
-        Appearing { shown in
-            VStack(spacing: 8) {
-                Kicker(text: "Top song")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .entrance(.rise, shown, delay: 0.1)
+        Appearing(alignment: .top) { isShown in
+            VStack(spacing: 0) {
+                Text("Your top song")
+                    .recapTitle()
+                    .entrance(.rise, isShown, delay: 0.1)
                 if let song {
-                    RecapCover(image: cover, side: 150)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .shadow(color: .black.opacity(0.4), radius: 15, y: 12)
-                        .padding(.vertical, 4)
-                        .entrance(.zoom, shown, delay: 0.2)
-                        .accessibilityHidden(true)
+                    RecapCover(picture: cover)
+                        .frame(width: Self.coverSize, height: Self.coverSize)
+                        .cutOut(RoundedRectangle(cornerRadius: 24, style: .continuous), edge: 8)
+                        .rotationEffect(.degrees(-3))
+                        .entrance(.zoom, isShown, delay: 0.3)
+                        .padding(.top, 32)
+                        .padding(.bottom, 26)
                     Text(song.title)
-                        .headline(size: 28)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.6)
-                        .entrance(.rise, shown, delay: 0.8)
-                    Text([song.artist, "played \(song.plays) \(song.plays == 1 ? "time" : "times")"]
-                        .compactMap { $0 }.joined(separator: " · "))
-                        .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.75))
-                        .multilineTextAlignment(.center)
-                        .entrance(.rise, shown, delay: 1)
+                        .recapTitle(27, lines: 3)
+                        .entrance(.rise, isShown, delay: 0.9)
+                    Text(detail(of: song))
+                        .font(.body)
+                        .foregroundStyle(look.soft)
+                        .padding(.top, 10)
+                        .entrance(.rise, isShown, delay: 1.1)
                 }
-                Spacer(minLength: 0)
-                if let newBadge {
-                    UnlockedCard(badge: newBadge)
-                        .entrance(.pop, shown, delay: 1.8)
-                        .sensoryFeedback(.success, trigger: unlocked)
-                        .task {
-                            try? await Task.sleep(for: .seconds(1.8))
-                            unlocked = true
-                        }
-                }
+                Spacer(minLength: DesignTokens.rowSpacing)
+                if let newBadge { earned(newBadge, isShown) }
             }
+            .multilineTextAlignment(.center)
         }
+    }
+
+    private func earned(_ badge: RecapBadge, _ isShown: Bool) -> some View {
+        HStack(spacing: 14) {
+            Sticker(art: badge.kind.art)
+                .frame(width: 116, height: 116)
+                .rotationEffect(.degrees(-7))
+                .entrance(.pop, isShown, delay: Self.badgeDelay)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: DesignTokens.cardInnerSpacing) {
+                Text(badge.kind.name).recapTitle(27)
+                Text("New badge: \(badge.kind.summary)")
+                    .font(.body)
+                    .foregroundStyle(look.soft)
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .entrance(.rise, isShown, delay: Self.badgeDelay)
+        }
+        .sensoryFeedback(.success, trigger: isBadgeShown)
+        .task {
+            try? await Task.sleep(for: .seconds(Self.badgeDelay))
+            if !Task.isCancelled { isBadgeShown = true }
+        }
+    }
+
+    private func detail(of song: RecapStats.Song) -> String {
+        [song.artist, "Played \(RecapText.count(song.plays, "time"))"].compactMap { $0 }.joined(separator: "\n")
     }
 }
 
-/// "Badge unlocked" card; the gem bounces once after it pops in.
-private struct UnlockedCard: View {
-    let badge: RecapBadge
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var bounce = 0
-
-    private struct Bounce {
-        var scale: Double = 1
-    }
+/// A picture, or an icon while it loads or when there is none.
+private struct RecapCover: View {
+    let picture: UIImage?
+    var icon = "music.note"
 
     var body: some View {
-        HStack(spacing: 12) {
-            BadgeGem(kind: badge.kind)
-                .keyframeAnimator(initialValue: Bounce(), trigger: bounce) { content, motion in
-                    content.scaleEffect(reduceMotion ? 1 : motion.scale)
-                } keyframes: { _ in
-                    KeyframeTrack(\.scale) {
-                        SpringKeyframe(1.3, duration: 0.25)
-                        SpringKeyframe(1, duration: 0.4)
-                    }
+        Color(.secondarySystemFill)
+            .overlay {
+                if let picture {
+                    Image(uiImage: picture).resizable().scaledToFill()
+                } else {
+                    Image(systemName: icon).font(.largeTitle)
                 }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Badge unlocked: \(badge.kind.name)")
-                    .font(.headline)
-                Text(badge.kind.summary)
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.75))
             }
-            Spacer(minLength: 0)
-        }
-        .padding(14)
-        .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(SettingsStore.shared.accentColor.opacity(0.5)) }
-        .shadow(color: SettingsStore.shared.accentColor.opacity(0.25), radius: 20)
-        .task {
-            try? await Task.sleep(for: .seconds(2.2))
-            bounce += 1
-        }
+            .clipped()
+            .accessibilityHidden(true)
     }
 }
 
 private struct BadgesSlide: View {
     let stats: RecapStats
     let month: String
+    let look: RecapLook
+
+    /// How far each place leans, in degrees.
+    private static let leans = [-7.0, 5, 4, -5, 6, -3]
+    /// As many as fit on a small iPhone.
+    private static let limit = 12
+
+    private var summary: String {
+        let earned = "You’ve earned \(stats.unlocked.count) of \(stats.badges.count)"
+        let more = stats.newBadges.count - Self.limit
+        if more <= 0 { return earned }
+        return more == 1
+            ? "\(earned). The other new one is on your profile."
+            : "\(earned). The other \(more) new ones are on your profile."
+    }
 
     var body: some View {
-        Appearing { shown in
+        let count = stats.newBadges.count
+        let badges = stats.newBadges.prefix(Self.limit)
+        let columns = badges.count <= 4 ? 2 : (badges.count <= 9 ? 3 : 4)
+        let size: CGFloat = columns == 2 ? 142 : (columns == 3 ? 100 : 62)
+        Appearing { isShown in
             VStack(alignment: .leading, spacing: 8) {
-                Kicker(text: "New on your shelf")
-                    .entrance(.rise, shown, delay: 0.1)
-                Text(stats.newBadges.count == 1 ? "1 badge unlocked in \(month)" : "\(stats.newBadges.count) badges unlocked in \(month)")
-                    .headline(size: 26)
-                    .entrance(.rise, shown, delay: 0.3)
-                Text("\(stats.unlockedCount) of \(stats.badges.count) collected")
-                    .font(.subheadline)
-                    .foregroundStyle(SettingsStore.shared.accentColor)
-                    .entrance(.rise, shown, delay: 0.4)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 14) {
-                    ForEach(Array(stats.newBadges.enumerated()), id: \.element.id) { i, badge in
-                        BadgeTile(badge: badge, isNew: true)
-                            .entrance(.pop, shown, delay: 0.6 + Double(i) * 0.15)
+                Text("\(RecapText.count(count, "new badge")) in \(month)")
+                    .recapTitle()
+                    .entrance(.rise, isShown, delay: 0.1)
+                Text(summary)
+                    .font(.body)
+                    .foregroundStyle(look.soft)
+                    .entrance(.rise, isShown, delay: 0.3)
+                Spacer(minLength: 0)
+                let grid = Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: columns)
+                LazyVGrid(columns: grid, spacing: columns == 4 ? 12 : 24) {
+                    ForEach(Array(badges.enumerated()), id: \.element.id) { place, badge in
+                        VStack(spacing: DesignTokens.cardInnerSpacing) {
+                            Sticker(art: badge.kind.art)
+                                .frame(width: size, height: size)
+                                .rotationEffect(.degrees(Self.leans[place % Self.leans.count]))
+                                .accessibilityHidden(true)
+                            Text(badge.kind.name)
+                                .recapTitle(columns == 4 ? 13 : 19, lines: columns == 4 ? 2 : 1)
+                                .multilineTextAlignment(.center)
+                        }
+                        .entrance(.pop, isShown, delay: 0.6 + Double(place) * 0.15)
                     }
                 }
-                .padding(.top, 12)
+                Spacer(minLength: 0)
             }
         }
     }
 }
 
+/// The story's buttons go under this.
 private struct SummarySlide: View {
     let stats: RecapStats
+    let month: String
+
+    /// Only the pup's head shows above the paper.
+    private static let pupWidth: CGFloat = 200
+    private static let headHeight: CGFloat = 146
 
     var body: some View {
-        Appearing { shown in
-            VStack(alignment: .leading, spacing: 8) {
-                Kicker(text: "That's a wrap")
-                    .entrance(.rise, shown, delay: 0.1)
-                Text("Show off\nyour pack")
-                    .headline()
-                    .entrance(.rise, shown, delay: 0.3)
-                VStack(spacing: 0) {
-                    row("Minutes", stats.totalMinutes.formatted())
-                    if let artist = stats.topArtists.first { row("Top artist", artist.name) }
-                    if let song = stats.topSong { row("Top song", song.title) }
-                    HStack {
-                        Text("Badges")
-                        Spacer()
-                        HStack(spacing: 4) {
-                            ForEach(stats.badges.filter(\.isUnlocked).prefix(4)) { badge in
-                                BadgeGem(kind: badge.kind, size: 26)
-                            }
-                            if stats.unlockedCount == 0 {
-                                Text("None yet").font(.subheadline.weight(.semibold))
-                            } else if stats.unlockedCount > 4 {
-                                Text("+\(stats.unlockedCount - 4)").font(.subheadline.weight(.semibold))
-                            }
-                        }
-                    }
-                    .font(.subheadline)
-                    .padding(.vertical, 6)
+        Appearing(alignment: .top) { isShown in
+            VStack(alignment: .leading, spacing: 18) {
+                Text("That was your \(month)")
+                    .recapTitle()
+                    .entrance(.rise, isShown, delay: 0.1)
+                VStack(spacing: -10) {
+                    StandingPup()
+                        .frame(width: Self.pupWidth, height: Self.pupWidth / StandingPup.aspect)
+                        .frame(height: Self.headHeight, alignment: .top)
+                        .clipped()
+                        .entrance(.rise, isShown, delay: 0.6)
+                    paper
+                        .entrance(.rise, isShown, delay: 0.3)
                 }
-                .padding(16)
-                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.16)) }
-                .padding(.top, 16)
-                .entrance(.rise, shown, delay: 0.6)
+                .frame(maxWidth: .infinity)
             }
         }
     }
 
-    private func row(_ label: String, _ value: String) -> some View {
-        HStack {
-            Text(label)
-            Spacer()
+    private var paper: some View {
+        VStack(spacing: 30) {
+            row("Time", RecapText.count(stats.totalMinutes, "minute"))
+            if let artist = stats.topArtists.first { row("Top artist", artist.name) }
+            if let song = stats.topSong { row("Top song", song.title) }
+            HStack(spacing: 0) {
+                Text("Badges").foregroundStyle(RecapLook.paperSoft)
+                Spacer(minLength: DesignTokens.rowSpacing)
+                RecapBadgeRow(badges: stats.unlocked, size: 40, limit: 3)
+            }
+        }
+        .font(.body)
+        .foregroundStyle(RecapLook.paperInk)
+        .padding(.vertical, 32)
+        .padding(.horizontal, 22)
+        .background(RecapLook.paper, in: .rect(cornerRadius: 26, style: .continuous))
+        .stickerShadow()
+        .rotationEffect(.degrees(-1.5))
+    }
+
+    private func row(_ title: String, _ value: String) -> some View {
+        HStack(spacing: DesignTokens.rowSpacing) {
+            Text(title)
+                .foregroundStyle(RecapLook.paperSoft)
+                .layoutPriority(1)
+            Spacer(minLength: 0)
             Text(value)
-                .font(.subheadline.weight(.semibold))
+                .font(.bricolage(20, relativeTo: .title3))
                 .lineLimit(1)
         }
-        .font(.subheadline)
-        .padding(.vertical, 6)
     }
 }
 
-/// A loaded cover, or a gradient with a note while it loads or when there is none.
-private struct RecapCover: View {
-    let image: UIImage?
-    let side: CGFloat
+/// The first badges as small stickers, then how many more there are.
+private struct RecapBadgeRow: View {
+    let badges: [RecapBadge]
+    let size: CGFloat
+    let limit: Int
 
     var body: some View {
-        Group {
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                LinearGradient(colors: RecapStoryView.fallbackColors, startPoint: .topLeading, endPoint: .bottomTrailing)
-                    .overlay {
-                        Image(systemName: "music.note")
-                            .font(.system(size: side * 0.3, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.8))
-                    }
+        HStack(spacing: 2) {
+            ForEach(badges.prefix(limit)) { badge in
+                Sticker(art: badge.kind.art)
+                    .frame(width: size, height: size)
+                    .accessibilityLabel(badge.kind.name)
+            }
+            if badges.count > limit {
+                Text("+\(badges.count - limit)")
+            } else if badges.isEmpty {
+                Text("None yet")
             }
         }
-        .frame(width: side, height: side)
-        .clipped()
+        .font(.bricolage(20, relativeTo: .title3))
     }
 }
 
-// MARK: - Share card
+// MARK: - Share
 
-/// The 9:16 recap image: minutes, top song and artist, unlocked badges.
-struct RecapShareCard: View {
+/// The picture to share. It's always light, so it looks the same on every phone.
+private struct RecapShareCard: View {
     let stats: RecapStats
     let month: String
     let cover: UIImage?
-    let colors: [Color]
 
     static let size = CGSize(width: 360, height: 640)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("🐾 Woof Recap · \(month)")
-                .font(.system(size: 13, weight: .heavy, design: .rounded))
-                .tracking(1.4)
-                .textCase(.uppercase)
-                .foregroundStyle(RecapPalette.gold)
-            Text(stats.totalMinutes.formatted())
-                .font(.system(size: 72, weight: .heavy))
-                .tracking(-2)
-                .padding(.top, 28)
-            Text("minutes listened")
-                .font(.system(size: 17, weight: .semibold))
-                .opacity(0.75)
-
-            Spacer(minLength: 24)
-
-            if let song = stats.topSong {
-                HStack(spacing: 14) {
-                    RecapCover(image: cover, side: 96)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("TOP SONG")
-                            .font(.system(size: 11, weight: .heavy))
-                            .tracking(1.2)
-                            .foregroundStyle(RecapPalette.gold)
-                        Text(song.title)
-                            .font(.system(size: 20, weight: .bold))
-                            .lineLimit(2)
-                        Text("\(song.plays) plays")
-                            .font(.system(size: 14, weight: .semibold))
-                            .opacity(0.75)
-                    }
-                }
-            }
+            title("My month in music", 24)
+            StickerLabel(text: month, fill: RecapLook.label, size: 42, style: .largeTitle)
+                .rotationEffect(.degrees(-4))
+                .padding(.top, 10)
+            title(stats.totalMinutes.formatted(), 84)
+                .padding(.top, 12)
+            title(stats.totalMinutes == 1 ? "minute listened" : "minutes listened", 22)
+            if let song = stats.topSong { top(song) }
             if let artist = stats.topArtists.first {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("TOP ARTIST")
-                        .font(.system(size: 11, weight: .heavy))
-                        .tracking(1.2)
-                        .foregroundStyle(RecapPalette.gold)
-                    Text(artist.name)
-                        .font(.system(size: 24, weight: .bold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                }
-                .padding(.top, 22)
+                title(artist.name, 22)
+                    .padding(.top, 18)
+                    // The pup's ears come up this far.
+                    .padding(.trailing, 110)
+                Text("My top artist").font(.system(size: 16))
             }
-
-            Spacer(minLength: 24)
-
-            if stats.unlockedCount > 0 {
-                HStack(spacing: 6) {
-                    ForEach(stats.badges.filter(\.isUnlocked)) { badge in
-                        BadgeGem(kind: badge.kind, size: 38)
-                    }
-                }
-            }
-            Text("Woof Music")
-                .font(.system(size: 12, weight: .heavy, design: .rounded))
-                .tracking(1.2)
-                .textCase(.uppercase)
-                .opacity(0.7)
-                .padding(.top, 18)
+            Spacer(minLength: 0)
         }
-        .foregroundStyle(.white)
-        .padding(32)
+        .padding(30)
         .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
-        .background {
-            ZStack {
-                Color(red: 0.05, green: 0.06, blue: 0.09)
-                LinearGradient(colors: colors.map { $0.opacity(0.85) }, startPoint: .topLeading, endPoint: .bottomTrailing)
-                LinearGradient(colors: [.black.opacity(0.1), .black.opacity(0.45)], startPoint: .top, endPoint: .bottom)
+        .overlay(alignment: .bottomTrailing) {
+            StandingPup()
+                .frame(width: 124)
+                .padding(8)
+        }
+        .overlay(alignment: .bottomLeading) {
+            if !stats.unlocked.isEmpty {
+                RecapBadgeRow(badges: stats.newBadges.isEmpty ? stats.unlocked : stats.newBadges, size: 56, limit: 3)
+                    .padding(20)
             }
         }
-        .environment(\.colorScheme, .dark)
+        .foregroundStyle(WoofLook.light.ink)
+        .background(WoofLook.light.ground)
+        .clipped()
+        .environment(\.colorScheme, .light)
+        .environment(\.dynamicTypeSize, .large)
+    }
+
+    private func top(_ song: RecapStats.Song) -> some View {
+        HStack(spacing: 14) {
+            RecapCover(picture: cover)
+                .frame(width: 104, height: 104)
+                .cutOut(RoundedRectangle(cornerRadius: 14, style: .continuous), edge: 5)
+                .rotationEffect(.degrees(-3))
+            title(song.title, 18, lines: 3)
+        }
+        .padding(.top, 20)
+    }
+
+    private func title(_ text: String, _ size: CGFloat, lines: Int = 1) -> some View {
+        Text(text)
+            .font(.bricolage(fixedSize: size))
+            .tracking(-0.02 * size)
+            .lineLimit(lines)
+            .minimumScaleFactor(0.6)
     }
 }

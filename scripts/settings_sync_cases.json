@@ -1,0 +1,30 @@
+{
+  "capture": [
+    {"name": "first run: everything is time 0", "local": {"a": true, "b": 6}, "entries": null, "now": 100,
+     "result": {"a": {"v": true, "t": 0}, "b": {"v": 6, "t": 0}}},
+    {"name": "first run with nothing changed", "local": {}, "entries": null, "now": 100, "result": {}},
+    {"name": "a key changed later gets the time", "local": {"a": true}, "entries": {}, "now": 100,
+     "result": {"a": {"v": true, "t": 100}}},
+    {"name": "no change keeps the time", "local": {"a": 6.0}, "entries": {"a": {"v": 6, "t": 5}}, "now": 100,
+     "result": {"a": {"v": 6, "t": 5}}},
+    {"name": "true is not 1", "local": {"a": true}, "entries": {"a": {"v": 1, "t": 5}}, "now": 100,
+     "result": {"a": {"v": true, "t": 100}}},
+    {"name": "a slow clock still moves forward", "local": {"a": "x"}, "entries": {"a": {"v": "y", "t": 500}}, "now": 100,
+     "result": {"a": {"v": "x", "t": 501}}},
+    {"name": "lists compare in order", "local": {"a": ["x", "y"]}, "entries": {"a": {"v": ["y", "x"], "t": 5}}, "now": 100,
+     "result": {"a": {"v": ["x", "y"], "t": 100}}},
+    {"name": "keys this app doesn't know stay", "local": {}, "entries": {"z": {"v": {"n": [1]}, "t": 5}}, "now": 100,
+     "result": {"z": {"v": {"n": [1]}, "t": 5}}}
+  ],
+  "merge": [
+    {"name": "newer wins, per key",
+     "entries": {"a": {"v": 1, "t": 10}, "b": {"v": 1, "t": 30}},
+     "remote": {"a": {"v": 2, "t": 20}, "b": {"v": 2, "t": 20}},
+     "result": {"a": {"v": 2, "t": 20}, "b": {"v": 1, "t": 30}}},
+    {"name": "equal times: remote wins", "entries": {"a": {"v": 1, "t": 0}}, "remote": {"a": {"v": 2, "t": 0}},
+     "result": {"a": {"v": 2, "t": 0}}},
+    {"name": "keys from both sides stay", "entries": {"a": {"v": 1, "t": 1}}, "remote": {"z": {"v": null, "t": 2}},
+     "result": {"a": {"v": 1, "t": 1}, "z": {"v": null, "t": 2}}},
+    {"name": "no remote data", "entries": {"a": {"v": 1, "t": 1}}, "remote": {}, "result": {"a": {"v": 1, "t": 1}}}
+  ]
+}

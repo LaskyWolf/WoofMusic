@@ -12,8 +12,8 @@ import SwiftUI
 final class SongSelection {
     var isActive = false
     var selected: Set<String> = []
-    /// Row frames in the "songList" space, read only while dragging down the checkbox column.
-    @ObservationIgnored var rowFrames: [Int: CGRect] = [:]
+    /// Each visible row's song and place on screen, read only while dragging down the checkboxes.
+    @ObservationIgnored fileprivate var rowFrames: [String: (videoId: String, frame: CGRect)] = [:]
     /// While dragging: true selects the rows passed, false deselects them.
     @ObservationIgnored private var dragSelects: Bool?
 
@@ -47,10 +47,8 @@ final class SongSelection {
         selected = allSelected(in: songs) ? [] : Set(songs.map(\.videoId))
     }
 
-    func drag(atY y: CGFloat, in songs: [SongItem]) {
-        guard let index = rowFrames.first(where: { $0.value.minY <= y && y < $0.value.maxY })?.key,
-              songs.indices.contains(index) else { return }
-        let id = songs[index].videoId
+    func drag(atY y: CGFloat) {
+        guard let id = rowFrames.values.first(where: { $0.frame.minY <= y && y < $0.frame.maxY })?.videoId else { return }
         let selects = dragSelects ?? !selected.contains(id)
         dragSelects = selects
         if selects { selected.insert(id) } else { selected.remove(id) }
@@ -60,28 +58,25 @@ final class SongSelection {
 }
 
 extension View {
-    /// Song list container: names the coordinate space and, while selecting,
-    /// lets a drag down the right edge select or deselect every row it crosses.
-    func songSelectionColumn(_ selection: SongSelection, songs: [SongItem]) -> some View {
-        coordinateSpace(name: "songList")
-            .overlay(alignment: .trailing) {
-                if selection.isActive {
-                    Color.clear
-                        .frame(width: 56)
-                        .contentShape(Rectangle())
-                        .gesture(
-                            DragGesture(minimumDistance: 0, coordinateSpace: .named("songList"))
-                                .onChanged { selection.drag(atY: $0.location.y, in: songs) }
-                                .onEnded { _ in selection.endDrag() }
-                        )
-                }
+    /// Goes on each song row. While selecting, a drag down the right edge
+    /// selects or deselects every row it crosses.
+    func songSelectionEdge(_ selection: SongSelection, row: SongListRow) -> some View {
+        overlay(alignment: .trailing) {
+            if selection.isActive {
+                Color.clear
+                    .frame(width: 56)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                            .onChanged { selection.drag(atY: $0.location.y) }
+                            .onEnded { _ in selection.endDrag() }
+                    )
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                        selection.rowFrames[row.id] = (row.song.videoId, $0)
+                    }
+                    // A row scrolled away would keep its old place.
+                    .onDisappear { selection.rowFrames[row.id] = nil }
             }
-    }
-
-    /// Records a row's frame for the drag selection.
-    func trackRowFrame(_ selection: SongSelection, index: Int) -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .named("songList")) } action: {
-            selection.rowFrames[index] = $0
         }
     }
 }
@@ -149,68 +144,10 @@ struct BulkSongActionsMenu: View {
 
     var body: some View {
         Menu {
-            Section {
-                Button("Play", systemImage: "play.fill") {
-                    PlaybackQueue.play(songs, log: Log.playlistDetail, context: "bulk play")
-                    finish()
-                }
-                Button("Shuffle", systemImage: "shuffle") {
-                    PlaybackQueue.playShuffled(songs, log: Log.playlistDetail, context: "bulk shuffle")
-                    finish()
-                }
-            }
-
-            Section {
-                Button("Play Next", systemImage: "text.insert") {
-                    Haptics.success()
-                    songs.forEach(NowPlaying.shared.enqueueNext)
-                    finish()
-                }
-                Button("Add to Queue", systemImage: "text.append") {
-                    Haptics.success()
-                    NowPlaying.shared.appendToQueue(songs)
-                    finish()
-                }
-            }
-
-            Section {
-                Button(allLiked ? "Unlike" : "Like", systemImage: allLiked ? "heart.slash" : "heart") {
-                    let target = !allLiked
-                    let changing = songs.filter { likeStore.isLiked(videoId: $0.videoId) != target }
-                    Task { for song in changing { await likeStore.toggle(song: song) } }
-                    finish()
-                }
-                Button("Add to Playlist…", systemImage: "text.badge.plus") { showPlaylistSheet = true }
-            }
-
-            if !toDownload.isEmpty {
-                Section {
-                    Button("Download", systemImage: "arrow.down.to.line") {
-                        downloadManager.download(songs: toDownload)
-                        finish()
-                    }
-                }
-            }
-
-            if onRemove != nil || !downloaded.isEmpty {
-                Section {
-                    Menu("Remove from…", systemImage: "minus.circle") {
-                        if onRemove != nil {
-                            Button("from Playlist", systemImage: "music.note.list", role: .destructive) {
-                                confirmRemove = true
-                            }
-                            .tint(.red)
-                        }
-                        if !downloaded.isEmpty {
-                            Button("from Downloads", systemImage: "arrow.down.to.line", role: .destructive) {
-                                confirmRemoveDownloads = true
-                            }
-                            .tint(.red)
-                        }
-                    }
-                    .tint(.red)
-                }
-            }
+            playSection
+            queueSection
+            likeSection
+            downloadAndRemoveSections
         } label: {
             Image(systemName: "ellipsis.circle")
                 .accessibilityLabel("Actions for \(songs.count) selected")
@@ -232,6 +169,78 @@ struct BulkSongActionsMenu: View {
             Button("Remove from Playlist", role: .destructive) {
                 onRemove?()
                 finish()
+            }
+        }
+    }
+
+    private var playSection: some View {
+        Section {
+            Button("Play", systemImage: "play.fill") {
+                PlaybackQueue.play(songs, log: Log.playlistDetail, context: "bulk play")
+                finish()
+            }
+            Button("Shuffle", systemImage: "shuffle") {
+                PlaybackQueue.playShuffled(songs, log: Log.playlistDetail, context: "bulk shuffle")
+                finish()
+            }
+        }
+    }
+
+    private var queueSection: some View {
+        Section {
+            Button("Play Next", systemImage: "text.insert") {
+                Haptics.success()
+                songs.forEach(NowPlaying.shared.enqueueNext)
+                finish()
+            }
+            Button("Add to Queue", systemImage: "text.append") {
+                Haptics.success()
+                NowPlaying.shared.appendToQueue(songs)
+                finish()
+            }
+        }
+    }
+
+    private var likeSection: some View {
+        Section {
+            Button(allLiked ? "Unlike" : "Like", systemImage: allLiked ? "heart.slash" : "heart") {
+                let target = !allLiked
+                let changing = songs.filter { likeStore.isLiked(videoId: $0.videoId) != target }
+                Task { for song in changing { await likeStore.toggle(song: song) } }
+                finish()
+            }
+            Button("Add to Playlist…", systemImage: "text.badge.plus") { showPlaylistSheet = true }
+        }
+    }
+
+    @ViewBuilder
+    private var downloadAndRemoveSections: some View {
+        if !toDownload.isEmpty {
+            Section {
+                Button("Download", systemImage: "arrow.down.to.line") {
+                    downloadManager.download(songs: toDownload)
+                    finish()
+                }
+            }
+        }
+
+        if onRemove != nil || !downloaded.isEmpty {
+            Section {
+                Menu("Remove from…", systemImage: "minus.circle") {
+                    if onRemove != nil {
+                        Button("from Playlist", systemImage: "music.note.list", role: .destructive) {
+                            confirmRemove = true
+                        }
+                        .tint(.red)
+                    }
+                    if !downloaded.isEmpty {
+                        Button("from Downloads", systemImage: "arrow.down.to.line", role: .destructive) {
+                            confirmRemoveDownloads = true
+                        }
+                        .tint(.red)
+                    }
+                }
+                .tint(.red)
             }
         }
     }

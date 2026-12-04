@@ -45,7 +45,7 @@ struct PlaylistHeaderView: View {
 
     var body: some View {
         DetailHeaderCard(
-            meta: songCount > 0 ? metadataLine : "",
+            meta: Self.metadataLine(songCount: songCount, duration: duration),
             title: title
         ) {
             artwork
@@ -70,11 +70,7 @@ struct PlaylistHeaderView: View {
                     .accessibilityLabel("Play all")
             }
         }
-        .padding(.vertical, 20)
-        // Same backdrop as the playlist, album and artist headers.
-        .background(alignment: .top) {
-            BlurredArtworkBackdrop(url: thumbnailUrl ?? thumbnails.first)
-        }
+        .detailHeaderBackdrop(url: thumbnailUrl ?? thumbnails.first)
     }
 
     @ViewBuilder
@@ -110,7 +106,9 @@ struct PlaylistHeaderView: View {
             }
     }
 
-    private var metadataLine: String {
+    /// "12 songs · 45:30", or empty with no songs.
+    static func metadataLine(songCount: Int, duration: Int) -> String {
+        guard songCount > 0 else { return "" }
         var parts: [String] = []
         parts.append("\(songCount) \(songCount == 1 ? "song" : "songs")")
         if duration > 0 {
@@ -220,8 +218,8 @@ extension View {
     }
 }
 
-/// Round icon face for the header card buttons (same shape as the New
-/// Releases card buttons). `primary` fills it with that colour and a white glyph.
+/// Round glass icon face for the header card buttons. `primary` tints the glass
+/// with that colour and makes the glyph white.
 struct HeaderRoundIcon: View {
     let systemImage: String
     var primary: Color?
@@ -233,7 +231,7 @@ struct HeaderRoundIcon: View {
     @Environment(\.controlSize) private var controlSize
 
     private var scale: CGFloat { controlSize == .large ? 1.3 : 1 }
-    /// The filled play button is larger than the other buttons beside it.
+    /// The tinted play button is larger than the other buttons beside it.
     private var size: CGFloat { (primary == nil ? 38 : 50) * scale }
 
     var body: some View {
@@ -243,7 +241,7 @@ struct HeaderRoundIcon: View {
             .glyphMotion(motion, trigger: trigger)
             .foregroundStyle(primary == nil ? tint : .white)
             .frame(width: size, height: size)
-            .background(Circle().fill(primary ?? Color.primary.opacity(0.1)))
+            .glassEffect((primary.map { Glass.regular.tint($0) } ?? Glass.regular).interactive(), in: .circle)
             .contentShape(Circle())
     }
 }

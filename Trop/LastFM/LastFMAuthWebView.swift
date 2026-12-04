@@ -22,59 +22,15 @@ struct LastFMAuthWebView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                if let urlString = authUrl, !isLoadingToken {
-                    WebViewContainer(
-                        urlString: urlString,
-                        isExchanging: $isExchanging,
-                        errorText: $errorText,
-                        onPageFinished: { Task { await tryAutoComplete() } },
-                        onComplete: { success in
-                            onComplete(success)
-                            dismiss()
-                        }
-                    )
-                    .ignoresSafeArea()
-                } else if isLoadingToken {
-                    ProgressView("Requesting Last.fm token…")
-                } else if let err = errorText {
-                    VStack(spacing: 12) {
-                        Image(systemName: "exclamationmark.triangle").font(.largeTitle).foregroundStyle(.orange)
-                        Text(err).multilineTextAlignment(.center).padding(.horizontal)
-                        Button("Retry") { Task { await fetchToken() } }
-                            .buttonStyle(.borderedProminent)
-                    }
-                    .padding()
-                }
-
-                if isExchanging {
-                    Color.black.opacity(0.4).ignoresSafeArea()
-                    ProgressView("Completing login…")
-                        .padding(16)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                }
+                content
+                if isExchanging { exchangingOverlay }
             }
             .navigationTitle("Last.fm Login")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        pollingTask?.cancel()
-                        pollingTask = nil
-                        onComplete(false)
-                        dismiss()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "xmark")
-                            Text("Close")
-                        }
-                    }
-                }
+                ToolbarItem(placement: .topBarLeading) { closeButton }
                 ToolbarItem(placement: .principal) {
-                    if let urlStr = authUrl, let host = URL(string: urlStr)?.host {
-                        Text(host).font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        Text("last.fm").font(.caption).foregroundStyle(.secondary)
-                    }
+                    Text(authHost ?? "last.fm").font(.caption).foregroundStyle(.secondary)
                 }
             }
             .alert(
@@ -90,7 +46,7 @@ struct LastFMAuthWebView: View {
             }
             .task { await fetchToken() }
             .onAppear {
-                Log.lastfm.info("OAuth WebView loading host=\(authUrl.flatMap { URL(string: $0)?.host } ?? "last.fm")")
+                Log.lastfm.info("OAuth WebView loading host=\(authHost ?? "last.fm")")
             }
             .onDisappear {
                 pollingTask?.cancel()
@@ -103,6 +59,57 @@ struct LastFMAuthWebView: View {
             }
         }
     }
+
+    @ViewBuilder
+    private var content: some View {
+        if let urlString = authUrl, !isLoadingToken {
+            WebViewContainer(
+                urlString: urlString,
+                isExchanging: $isExchanging,
+                errorText: $errorText,
+                onPageFinished: { Task { await tryAutoComplete() } },
+                onComplete: { success in
+                    onComplete(success)
+                    dismiss()
+                }
+            )
+            .ignoresSafeArea()
+        } else if isLoadingToken {
+            ProgressView("Requesting Last.fm token…")
+        } else if let err = errorText {
+            VStack(spacing: 12) {
+                Image(systemName: "exclamationmark.triangle").font(.largeTitle).foregroundStyle(.orange)
+                Text(err).multilineTextAlignment(.center).padding(.horizontal)
+                Button("Retry") { Task { await fetchToken() } }
+                    .buttonStyle(.borderedProminent)
+            }
+            .padding()
+        }
+    }
+
+    @ViewBuilder
+    private var exchangingOverlay: some View {
+        Color.black.opacity(0.4).ignoresSafeArea()
+        ProgressView("Completing login…")
+            .padding(16)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var closeButton: some View {
+        Button {
+            pollingTask?.cancel()
+            pollingTask = nil
+            onComplete(false)
+            dismiss()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "xmark")
+                Text("Close")
+            }
+        }
+    }
+
+    private var authHost: String? { authUrl.flatMap { URL(string: $0)?.host } }
 
     private func fetchToken() async {
         await MainActor.run {

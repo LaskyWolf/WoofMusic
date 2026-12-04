@@ -25,7 +25,6 @@ enum ProfileStorage {
     /// The account's storage. It stays reserved after a sign-out, so signing
     /// back in finds the same library and downloads.
     static func claim(for accountId: String) -> String {
-        selfCheck()
         var owners = UserDefaults.standard.dictionary(forKey: ownersKey) as? [String: String] ?? [:]
         let storage = storage(for: accountId, owners: owners, active: active, newStorage: UUID().uuidString)
         owners[accountId] = storage
@@ -35,7 +34,7 @@ enum ProfileStorage {
 
     /// A new account takes the active storage if no account owns it: that is
     /// the data of the app before its first sign-in.
-    private static func storage(for accountId: String, owners: [String: String], active: String, newStorage: String) -> String {
+    static func storage(for accountId: String, owners: [String: String], active: String, newStorage: String) -> String {
         if let owned = owners[accountId] { return owned }
         return owners.values.contains(active) ? newStorage : active
     }
@@ -89,11 +88,5 @@ enum ProfileStorage {
             try? FileManager.default.removeItem(at: base.appendingPathComponent("Profiles/\(storage)", isDirectory: true))
         }
         UserDefaults.standard.removePersistentDomain(forName: "profile.\(storage)")
-    }
-
-    private static func selfCheck() {
-        assert(storage(for: "a", owners: [:], active: original, newStorage: "new") == original)
-        assert(storage(for: "b", owners: ["a": original], active: original, newStorage: "new") == "new")
-        assert(storage(for: "a", owners: ["a": original, "b": "new"], active: "new", newStorage: "other") == original)
     }
 }

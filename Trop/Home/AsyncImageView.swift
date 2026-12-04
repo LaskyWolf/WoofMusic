@@ -10,18 +10,25 @@ import SwiftUI
 
 struct AsyncImageView: View {
     let url: String?
+    /// The song this cover belongs to. A downloaded song shows its saved cover.
+    var videoId: String?
     var contentMode: ContentMode = .fill
+    /// Off for a wide card, which shows a video's whole picture.
+    var cropsVideoPictures = true
     @Environment(\.displayScale) private var displayScale
     @State private var loadedImage: UIImage?
 
+    private var source: String? { DownloadCovers.shared.address(for: videoId, url: url) }
+
     var body: some View {
+        let source = source
         GeometryReader { geometry in
             let request = imageRequest(targetSize: geometry.size, scale: displayScale)
             Group {
                 // A memory-cache hit shows at once, so scrolling back doesn't flash the placeholder.
                 // The same artwork already shown at another size (a library row, a
                 // grid tile) stands in until this size loads, so headers open with art.
-                if let image = request.flatMap({ Self.cachedImage(for: $0) }) ?? loadedImage ?? Self.anySizeImage(for: url) {
+                if let image = request.flatMap({ Self.cachedImage(for: $0) }) ?? loadedImage ?? Self.anySizeImage(for: source) {
                     Image(uiImage: image)
                         .resizable()
                         .aspectRatio(contentMode: contentMode)
@@ -31,7 +38,7 @@ struct AsyncImageView: View {
                     placeholderView
                 }
             }
-            .task(id: url) {
+            .task(id: source) {
                 await loadImage(request)
             }
         }
@@ -65,49 +72,42 @@ struct AsyncImageView: View {
         anySizeCache.setObject(image, forKey: anySizeKey(for: url))
     }
 
-    /// Loads a cover ahead of time, so a square view of this side shows it at once.
-    /// Returns when the cover is in the cache or its load failed.
-    static func preload(_ url: String, side: CGFloat, scale: CGFloat) async {
-        let targetSize = CGSize(width: side, height: side)
-        guard let request = AsyncImageView(url: url).imageRequest(targetSize: targetSize, scale: scale) else { return }
-        if let image = try? await ImagePipeline.shared.image(for: request) {
-            rememberAnySize(image, for: url)
-        }
+    /// A saved cover or local file as it is; a remote picture at the ladder rung covering this surface
+    /// (BitChord-style), so rows, cards and headers each share one cache entry.
+    private static func imageURL(for urlString: String, displaySize: CGSize) -> URL? {
+        // Each saved cover gets a new file name, so caching by URL never goes stale.
+        if let file = LocalPlaylistCover.fileURL(for: urlString) { return file }
+        if let file = URL(string: urlString), file.isFileURL { return file }
+        let rung = ArtworkURLs.rung(for: max(displaySize.width, displaySize.height))
+        return URL(string: normalizeThumbnailURL(urlString, pixels: rung))
     }
 
     private func imageRequest(targetSize: CGSize, scale: CGFloat) -> ImageRequest? {
-        guard let urlString = url else { return nil }
+        guard let urlString = source else { return nil }
         // Zero-size layout passes would otherwise make degenerate cache requests.
         let fallbackPixels: CGFloat = 120 * scale
         let displaySize = targetSize.width > 0 && targetSize.height > 0
             ? CGSize(width: targetSize.width * scale, height: targetSize.height * scale)
             : CGSize(width: fallbackPixels, height: fallbackPixels)
-        let imageURL: URL
-        if let file = LocalPlaylistCover.fileURL(for: urlString) {
-            // Each saved cover gets a new file name, so caching by URL never goes stale.
-            imageURL = file
-        } else {
-            // Request the ladder rung covering this surface (BitChord-style),
-            // so rows, cards and headers each share one cache entry.
-            let rung = ArtworkURLs.rung(for: max(displaySize.width, displaySize.height))
-            guard let remote = URL(string: normalizeThumbnailURL(urlString, pixels: rung)) else { return nil }
-            imageURL = remote
-        }
+        guard let imageURL = Self.imageURL(for: urlString, displaySize: displaySize) else { return nil }
         guard contentMode == .fill else { return ImageRequest(url: imageURL) }
-        return ImageRequest(
-            url: imageURL,
-            processors: [.resize(size: displaySize, unit: .pixels, contentMode: .aspectFill)]
-        )
+        var processors: [any ImageProcessing] = [.resize(size: displaySize, unit: .pixels, contentMode: .aspectFill)]
+        // A video's picture becomes a square cover, without its black bars.
+        if cropsVideoPictures, imageURL.host() == "i.ytimg.com" {
+            processors.insert(ImageProcessors.Anonymous(id: "video-cover") { $0.centerCroppedSquare() }, at: 0)
+        }
+        return ImageRequest(url: imageURL, processors: processors)
     }
 
     private func loadImage(_ request: ImageRequest?) async {
+        let source = source
         guard let request else {
             loadedImage = nil
             return
         }
         if let cached = Self.cachedImage(for: request) {
             loadedImage = cached
-            Self.rememberAnySize(cached, for: url)
+            Self.rememberAnySize(cached, for: source)
             return
         }
         // This task only runs again when the view reappears, so a failure
@@ -117,7 +117,7 @@ struct AsyncImageView: View {
             do {
                 let image = try await ImagePipeline.shared.image(for: request)
                 guard !Task.isCancelled else { return }
-                Self.rememberAnySize(image, for: url)
+                Self.rememberAnySize(image, for: source)
                 withAnimation(.easeInOut(duration: 0.2)) {
                     loadedImage = image
                 }
@@ -148,7 +148,7 @@ struct AsyncImageView: View {
 private let thumbnailCropSuffixRegex = try? NSRegularExpression(pattern: "(?<=[sh]\\d+)-c")
 private let thumbnailSizeRegex = try? NSRegularExpression(pattern: "w(\\d+)-h(\\d+)")
 
-private func normalizeThumbnailURL(_ urlString: String, pixels: Int) -> String {
+func normalizeThumbnailURL(_ urlString: String, pixels: Int) -> String {
     var url = urlString
 
     if let regex = thumbnailCropSuffixRegex {

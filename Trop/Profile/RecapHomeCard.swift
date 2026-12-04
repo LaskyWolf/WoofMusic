@@ -9,17 +9,28 @@ import SwiftUI
 /// opening last month's Woof Recap. `fallback` (Keep Listening) shows instead
 /// when last month has no history, play history is off, or ✕ hid the card for that month.
 struct RecapHomeCard<Fallback: View>: View {
+    /// Both belong to Home: turning the phone moves this card to another column,
+    /// which makes a new one.
+    @Binding var hasHistory: Bool
+    @Binding var showsRecap: Bool
     @ViewBuilder let fallback: Fallback
 
     @Environment(SettingsStore.self) private var settings
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage("recap.dismissedMonth") private var dismissedMonth = ""
-    @State private var hasHistory = false
-    @State private var showsRecap = false
-    @State private var rimTurned = false
 
     /// Days at the start of a month that the card shows.
     static var visibleDays: Int { 7 }
+    private static var height: CGFloat { 132 }
+    private static var radius: CGFloat { 22 }
+
+    /// Landscape has little height, and the largest text needs the whole width.
+    private var pupWidth: CGFloat {
+        if dynamicTypeSize.isAccessibilitySize { return 0 }
+        return verticalSizeClass == .compact ? 72 : 126
+    }
 
     private let interval = RecapService.lastMonth()
 
@@ -49,97 +60,55 @@ struct RecapHomeCard<Fallback: View>: View {
                     .transition(.opacity)
             }
         }
-        .task {
+        .task(id: PlaySync.shared.changes) {
             guard isInWindow, dismissedMonth != monthKey else { return }
             let found = await RecapService.hasHistory(in: interval)
             withAnimation(.smooth(duration: 0.35)) { hasHistory = found }
         }
-        .recapStory(isPresented: $showsRecap, interval: interval)
     }
 
     private var card: some View {
+        let look = colorScheme == .dark ? WoofLook.dark : WoofLook.light
         let month = RecapService.monthName(interval)
+        let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
         return Button { showsRecap = true } label: {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("New · Woof Recap")
-                        .font(.caption2.weight(.bold))
-                        .tracking(1.3)
-                        .textCase(.uppercase)
-                        .foregroundStyle(RecapPalette.gold)
-                    Text("Your \(month) in Woof is ready ✨")
-                        .font(.title3.weight(.bold))
-                        .lineLimit(2)
-                    Text("Minutes, top song and badges")
-                        .font(.footnote)
-                        .foregroundStyle(.white.opacity(0.7))
-                }
-                Spacer(minLength: 8)
-                Image(systemName: "play.fill")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(.black)
-                    .frame(width: 40, height: 40)
-                    .background(.white, in: Circle())
-                    .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: DesignTokens.cardInnerSpacing) {
+                Text("Your \(month) recap is ready")
+                    .font(.bricolage(21, relativeTo: .title3))
+                Text("Your time, top song and new badges")
+                    .font(.subheadline)
             }
-            .foregroundStyle(.white)
-            .padding(16)
-            .padding(.trailing, 20)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(cardBackground)
-            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .foregroundStyle(look.ink)
+            .multilineTextAlignment(.leading)
+            .padding(.vertical, 16)
+            .padding(.leading, pupWidth == 0 ? 16 : pupWidth + 12)
+            .padding(.trailing, 48)
+            .frame(maxWidth: .infinity, minHeight: Self.height, alignment: .leading)
+            // Only its top part fits, so it looks out over the card's edge.
+            .background(alignment: .topLeading) {
+                if pupWidth > 0 {
+                    StandingPup()
+                        .frame(width: pupWidth, height: pupWidth / StandingPup.aspect)
+                        .padding(6)
+                }
+            }
+            .background(look.ground)
+            .clipShape(shape)
+            .contentShape(shape)
         }
-        .buttonStyle(ZoomPressStyle())
-        .accessibilityHint("Watch")
+        .buttonStyle(ZoomPressStyle(scale: 0.98))
         .overlay(alignment: .topTrailing) {
             Button {
                 withAnimation(.smooth(duration: 0.3)) { dismissedMonth = monthKey }
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.8))
-                    .frame(width: 28, height: 28)
-                    .tapArea(outset: 8)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(look.ink)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
             }
-            .buttonStyle(IconPressStyle(disc: .white, motion: .deflate))
-            .padding(4)
-            .accessibilityLabel("Hide \(month) Recap")
-        }
-    }
-
-    /// Dark card with a turning rainbow rim and a soft glow; the rim stands still with Reduce Motion.
-    private var cardBackground: some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        return ZStack {
-            rimGradient
-                .mask { shape.strokeBorder(lineWidth: 6).blur(radius: 12) }
-                .opacity(0.55)
-            shape.fill(
-                RadialGradient(colors: [RecapPalette.gold.opacity(0.25), .clear],
-                               center: UnitPoint(x: 0.85, y: 0.2), startRadius: 0, endRadius: 140)
-            )
-            .background(shape.fill(Color(red: 0.08, green: 0.06, blue: 0.15)))
-            rimGradient
-                .mask { shape.strokeBorder(lineWidth: 2) }
-        }
-        .onAppear {
-            guard !reduceMotion else { return }
-            // One turn every 5 s, run by the animation system instead of redrawing each frame.
-            withAnimation(.linear(duration: 5).repeatForever(autoreverses: false)) { rimTurned = true }
-        }
-    }
-
-    /// A still gradient that turns under the rim mask. It is a square wider than the
-    /// card's diagonal, so turning never shows its corners; the margin covers the glow.
-    private var rimGradient: some View {
-        let rim = [RecapPalette.teal, RecapPalette.gold, Color(red: 0.73, green: 0.55, blue: 1),
-                   Color(red: 1, green: 0.48, blue: 0.66), RecapPalette.teal]
-        return GeometryReader { geo in
-            let side = hypot(geo.size.width, geo.size.height) + 60
-            AngularGradient(colors: rim, center: .center)
-                .frame(width: side, height: side)
-                .rotationEffect(.degrees(rimTurned && !reduceMotion ? 360 : 0))
-                .position(x: geo.size.width / 2, y: geo.size.height / 2)
+            .buttonStyle(ZoomPressStyle())
+            .accessibilityLabel("Hide the \(month) recap")
         }
     }
 }

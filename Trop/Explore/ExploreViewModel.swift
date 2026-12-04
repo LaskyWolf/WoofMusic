@@ -74,35 +74,48 @@ final class ExploreViewModel {
             sections = HomePageParser.parseExploreSections(from: json)
             newReleases = Self.applyNewReleaseDetails(from: json, to: &sections)
             await applyRegionalTrending(region: region)
-            if let chosen = selectedMood {
-                selectedMood = moods.first { $0.title == chosen.title }
-                if selectedMood == nil { moodSections = nil }
-            }
-            if let family = selectedFamily, !moods.contains(where: { MoodFamily.family(of: $0.title) == family }) {
-                selectedFamily = nil
-            }
-            let moodCount = sections.reduce(0) { $0 + $1.moods.count }
-            Log.explore.debug(
-                "Explore loaded: " +
-                sections.map { "\($0.title)(\($0.kind)):\($0.items.count)" }.joined(separator: ", ") +
-                " moods=\(moodCount)"
-            )
+            keepSelectionsInFeed()
+            logLoaded()
             phase = sections.isEmpty ? .empty : .loaded
             hasLoaded = phase == .loaded
         } catch {
-            if error.isCancellation {
-                // Back to idle so the next appear can start the load again.
-                if phase == .loading { phase = .idle }
-                return
-            }
-            if error is URLError {
-                Log.explore.notice("Explore fetch failed: \(error)")
-            } else {
-                Log.explore.error("Explore fetch failed: \(error)")
-            }
-            self.error = error
-            phase = .failed
+            fetchFailed(error)
         }
+    }
+
+    /// Drops the chosen mood or family when the new feed no longer has it.
+    private func keepSelectionsInFeed() {
+        if let chosen = selectedMood {
+            selectedMood = moods.first { $0.title == chosen.title }
+            if selectedMood == nil { moodSections = nil }
+        }
+        if let family = selectedFamily, !moods.contains(where: { MoodFamily.family(of: $0.title) == family }) {
+            selectedFamily = nil
+        }
+    }
+
+    private func logLoaded() {
+        let moodCount = sections.reduce(0) { $0 + $1.moods.count }
+        Log.explore.debug(
+            "Explore loaded: " +
+            sections.map { "\($0.title)(\($0.kind)):\($0.items.count)" }.joined(separator: ", ") +
+            " moods=\(moodCount)"
+        )
+    }
+
+    private func fetchFailed(_ error: Error) {
+        if error.isCancellation {
+            // Back to idle so the next appear can start the load again.
+            if phase == .loading { phase = .idle }
+            return
+        }
+        if error is URLError {
+            Log.explore.notice("Explore fetch failed: \(error)")
+        } else {
+            Log.explore.error("Explore fetch failed: \(error)")
+        }
+        self.error = error
+        phase = .failed
     }
 
     /// Swaps the Trending shelf for the region's chart tracks. The explore
@@ -147,31 +160,47 @@ final class ExploreViewModel {
         var kinds: [String: String] = [:]
         var details: [String: (artists: [YTArtist], year: Int?)] = [:]
         for content in raw["contents"] as? [[String: Any]] ?? [] {
-            guard let twoRow = content["musicTwoRowItemRenderer"] as? [String: Any],
-                  let browseId = ((twoRow["navigationEndpoint"] as? [String: Any])?["browseEndpoint"]
-                      as? [String: Any])?["browseId"] as? String,
-                  var runs = (twoRow["subtitle"] as? [String: Any])?["runs"] as? [[String: Any]],
-                  !runs.isEmpty else { continue }
-            // A first run without a link is the kind, not an artist.
-            if runs[0]["navigationEndpoint"] == nil, let kind = runs[0]["text"] as? String {
-                kinds[browseId] = kind.trimmingCharacters(in: .whitespaces)
-                runs.removeFirst()
-            }
-            let year = (runs.last?["text"] as? String).flatMap { text -> Int? in
-                let trimmed = text.trimmingCharacters(in: .whitespaces)
-                return trimmed.count == 4 ? Int(trimmed) : nil
-            }
-            let artists = ArtistCredits.parse(runs: runs).map { YTArtist(name: $0.name, id: $0.browseId) }
-            details[browseId] = (artists, year)
+            guard let card = newReleaseCard(content) else { continue }
+            if let kind = card.kind { kinds[card.browseId] = kind }
+            details[card.browseId] = (card.artists, card.year)
         }
 
-        sections[index].items = sections[index].items.map { item in
-            guard case .album(var album) = item, let detail = details[album.browseId] else { return item }
-            if album.artists.isEmpty { album.artists = detail.artists }
-            if album.year == nil { album.year = detail.year }
-            return .album(album)
-        }
+        sections[index].items = sections[index].items.map { fillAlbum($0, from: details) }
         return NewReleases(sectionId: sections[index].id, kinds: kinds)
+    }
+
+    /// One new release card's browseId, and the kind, artists and year read
+    /// from its subtitle runs. Nil when the card has no link or no subtitle.
+    private static func newReleaseCard(
+        _ content: [String: Any]
+    ) -> (browseId: String, kind: String?, artists: [YTArtist], year: Int?)? {
+        guard let twoRow = content["musicTwoRowItemRenderer"] as? [String: Any],
+              let browseId = ((twoRow["navigationEndpoint"] as? [String: Any])?["browseEndpoint"]
+                  as? [String: Any])?["browseId"] as? String,
+              var runs = (twoRow["subtitle"] as? [String: Any])?["runs"] as? [[String: Any]],
+              !runs.isEmpty else { return nil }
+        var kind: String?
+        // A first run without a link is the kind, not an artist.
+        if runs[0]["navigationEndpoint"] == nil, let text = runs[0]["text"] as? String {
+            kind = text.trimmingCharacters(in: .whitespaces)
+            runs.removeFirst()
+        }
+        let year = (runs.last?["text"] as? String).flatMap { text -> Int? in
+            let trimmed = text.trimmingCharacters(in: .whitespaces)
+            return trimmed.count == 4 ? Int(trimmed) : nil
+        }
+        let artists = ArtistCredits.parse(runs: runs).map { YTArtist(name: $0.name, id: $0.browseId) }
+        return (browseId, kind, artists, year)
+    }
+
+    /// Fills an album's missing artists and year from its card details; other items pass through.
+    private static func fillAlbum(
+        _ item: YTItem, from details: [String: (artists: [YTArtist], year: Int?)]
+    ) -> YTItem {
+        guard case .album(var album) = item, let detail = details[album.browseId] else { return item }
+        if album.artists.isEmpty { album.artists = detail.artists }
+        if album.year == nil { album.year = detail.year }
+        return .album(album)
     }
 
     /// The shelf header's browseId: the title link, else the "More" button.

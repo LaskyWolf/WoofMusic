@@ -8,10 +8,14 @@ import SwiftUI
 struct DownloadsView: View {
     @Environment(SettingsStore.self) private var settings
     @ObservedObject private var downloadManager = DownloadManager.shared
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var showMoreSheet = false
 
     private var tracks: [DownloadedTrackEntity] { downloadManager.tracks }
     private var songs: [SongItem] { tracks.map { SongItem(entity: $0) } }
+    private var covers: [String] {
+        tracks.prefix(4).compactMap { DownloadCovers.shared.address(for: $0.id, url: $0.thumbnailUrl) }
+    }
     private var activeDownloads: [(videoId: String, progress: Double)] {
         downloadManager.activeDownloads
     }
@@ -32,6 +36,20 @@ struct DownloadsView: View {
         }
         .background(Color(.systemGroupedBackground))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                if SongFiles.shared.isAdding {
+                    ProgressView()
+                        .accessibilityLabel("Adding songs")
+                } else {
+                    AddSongFilesButton()
+                }
+            }
+        }
+        // Not on the header: turning the iPhone replaces it, which would close the sheet.
+        .sheet(isPresented: $showMoreSheet) {
+            DownloadsMoreSheet(songs: songs)
+        }
         .refreshable { await downloadManager.reload() }
         .task {
             if !downloadManager.isLoaded {
@@ -42,10 +60,12 @@ struct DownloadsView: View {
 
     private var emptyView: some View {
         ContentUnavailableView {
-            Label("No Downloads Yet", systemImage: "arrow.down.to.line")
+            PupLabel(title: "No Downloads Yet", page: .downloads)
         } description: {
-            Text("Save songs for offline listening from the player menu, or enable auto-download when you like a track.")
+            Text("Save songs for offline listening from the player menu, or enable auto-download when you like a track. You can also add songs from Files.")
         } actions: {
+            AddSongFilesButton()
+                .buttonStyle(.bordered)
             NavigationLink {
                 DownloadSettingsView()
             } label: {
@@ -63,8 +83,10 @@ struct DownloadsView: View {
         let songs = songs
         return ScrollView {
             LazyVStack(spacing: 0) {
-                header(songs: songs)
-                    .padding(.bottom, 8)
+                if verticalSizeClass != .compact {
+                    header
+                        .padding(.bottom, 8)
+                }
 
                 if !activeDownloads.isEmpty {
                     activeDownloadsSection
@@ -77,12 +99,13 @@ struct DownloadsView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .miniPlayerTracksScroll()
+        .detailSideHeader(url: covers.first) { header }
     }
 
-    private func header(songs: [SongItem]) -> some View {
+    private var header: some View {
         PlaylistHeaderView(
             title: "Downloads",
-            thumbnails: Array(tracks.prefix(4).compactMap(\.thumbnailUrl)),
+            thumbnails: covers,
             songCount: tracks.count,
             duration: tracks.reduce(0) { $0 + $1.duration },
             accentColor: settings.accentColor,
@@ -90,9 +113,6 @@ struct DownloadsView: View {
             onShuffle: shufflePlay,
             onMore: { showMoreSheet = true }
         )
-        .sheet(isPresented: $showMoreSheet) {
-            DownloadsMoreSheet(songs: songs)
-        }
     }
 
     private var activeDownloadsSection: some View {
@@ -126,43 +146,14 @@ struct DownloadsView: View {
     }
 
     private func playAll() {
-        let songs = songs
-        guard !songs.isEmpty else { return }
-        NowPlaying.shared.setQueue(songs, startIndex: 0)
-        NowPlaying.shared.update(with: songs[0])
-        Task { await playLocal(songs[0]) }
+        PlaybackQueue.play(songs, log: Log.player, context: "downloads")
     }
 
     private func shufflePlay() {
-        let songs = songs.shuffled()
-        guard !songs.isEmpty else { return }
-        NowPlaying.shared.setQueue(songs, startIndex: 0)
-        NowPlaying.shared.update(with: songs[0])
-        Task { await playLocal(songs[0]) }
+        PlaybackQueue.playShuffled(songs, log: Log.player, context: "downloads shuffle")
     }
 
     private func playSong(_ song: SongItem) {
-        let songs = songs
-        if let index = songs.firstIndex(where: { $0.videoId == song.videoId }) {
-            NowPlaying.shared.setQueue(songs, startIndex: index)
-        } else {
-            NowPlaying.shared.setQueue([song], startIndex: 0)
-        }
-        NowPlaying.shared.update(with: song)
-        Task { await playLocal(song) }
-    }
-
-    private func playLocal(_ song: SongItem) async {
-        guard let localURL = await downloadManager.localURL(for: song.videoId) else { return }
-        let artists = song.artists
-        let displayArtist = artists.map(\.name).joined(separator: ", ")
-        await PlayerController.shared.play(
-            url: localURL.absoluteString,
-            title: song.title,
-            artist: displayArtist,
-            videoId: song.videoId,
-            duration: TimeInterval(song.duration),
-            artists: artists
-        )
+        PlaybackQueue.play(song, in: songs, log: Log.player, context: "downloads song")
     }
 }

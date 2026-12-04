@@ -21,6 +21,51 @@ static NSString *DiscordString(const std::string &value) {
     return [NSString stringWithUTF8String:value.c_str()] ?: @"";
 }
 
+/// The SDK's activity type for the number Swift sends. Unknown numbers mean Playing.
+static discordpp::ActivityTypes DiscordActivityType(NSInteger activityType) {
+    switch (activityType) {
+        case 1: return discordpp::ActivityTypes::Streaming;
+        case 2: return discordpp::ActivityTypes::Listening;
+        case 3: return discordpp::ActivityTypes::Watching;
+        case 4: return discordpp::ActivityTypes::CustomStatus;
+        case 5: return discordpp::ActivityTypes::Competing;
+        default: return discordpp::ActivityTypes::Playing;
+    }
+}
+
+/// Adds the images and their texts. Without any image the activity gets no assets.
+static void SetDiscordAssets(discordpp::Activity &activity, DiscordSocialActivity *info) {
+    if (!info.largeImage.length && !info.smallImage.length) return;
+    discordpp::ActivityAssets assets;
+    if (info.largeImage.length) assets.SetLargeImage(info.largeImage.UTF8String);
+    if (info.largeText.length) assets.SetLargeText(info.largeText.UTF8String);
+    if (info.smallImage.length) assets.SetSmallImage(info.smallImage.UTF8String);
+    if (info.smallText.length) assets.SetSmallText(info.smallText.UTF8String);
+    activity.SetAssets(assets);
+}
+
+/// Adds every button that has both a label and a URL.
+static void AddDiscordButtons(discordpp::Activity &activity, NSArray<NSDictionary<NSString *, NSString *> *> *buttons) {
+    for (NSDictionary<NSString *, NSString *> *buttonData in buttons) {
+        NSString *label = buttonData[@"label"];
+        NSString *url = buttonData[@"url"];
+        if (!label.length || !url.length) continue;
+        discordpp::ActivityButton button;
+        button.SetLabel(label.UTF8String);
+        button.SetUrl(url.UTF8String);
+        activity.AddButton(std::move(button));
+    }
+}
+
+/// Adds the start and end times. Zero or less means that time is unknown.
+static void SetDiscordTimestamps(discordpp::Activity &activity, long long startTimeMs, long long endTimeMs) {
+    if (startTimeMs <= 0 && endTimeMs <= 0) return;
+    discordpp::ActivityTimestamps timestamps;
+    if (startTimeMs > 0) timestamps.SetStart(static_cast<uint64_t>(startTimeMs));
+    if (endTimeMs > 0) timestamps.SetEnd(static_cast<uint64_t>(endTimeMs));
+    activity.SetTimestamps(timestamps);
+}
+
 @interface DiscordSocialBridge () {
     std::unique_ptr<Client> _client;
     std::optional<discordpp::AuthorizationCodeVerifier> _verifier;
@@ -32,6 +77,12 @@ static NSString *DiscordString(const std::string &value) {
 - (void)stopCallbackPump;
 - (void)pumpCallbacks;
 - (void)authorizationTimedOut;
+- (void)exchangeCode:(const std::string &)code redirectUri:(const std::string &)redirectUri;
+- (void)useAccessToken:(const std::string &)accessToken
+          refreshToken:(const std::string &)refreshToken
+             expiresIn:(int32_t)expiresIn
+                scopes:(const std::string &)scopes;
+- (void)startAuthorizationTimeout;
 @end
 
 @implementation DiscordSocialBridge
@@ -113,46 +164,63 @@ static NSString *DiscordString(const std::string &value) {
             [strongSelf fail:result.ToString()];
             return;
         }
-
-        NSLog(@"[DiscordSocialSDK] authorize returned code redirect=%s", redirectUri.c_str());
-        strongSelf->_client->GetToken(1563918327238107187ULL,
-                                      code,
-                                      strongSelf->_verifier->Verifier(),
-                                      redirectUri,
-                                      [weakSelf](discordpp::ClientResult tokenResult,
-                                                 std::string accessToken,
-                                                 std::string refreshToken,
-                                                 discordpp::AuthorizationTokenType,
-                                                 int32_t expiresIn,
-                                                 std::string scopes) {
-            DiscordSocialBridge *self = weakSelf;
-            if (!self) return;
-            if (!tokenResult.Successful() || accessToken.empty()) {
-                [self fail:tokenResult.ToString()];
-                return;
-            }
-            NSLog(@"[DiscordSocialSDK] token exchange succeeded expiresIn=%d", expiresIn);
-            self->_client->UpdateToken(discordpp::AuthorizationTokenType::Bearer,
-                                       accessToken,
-                                       [self, accessToken, refreshToken, expiresIn, scopes](discordpp::ClientResult updateResult) {
-                if (!updateResult.Successful()) {
-                    [self fail:updateResult.ToString()];
-                    return;
-                }
-                [self->_authorizationTimeoutTimer invalidate];
-                self->_authorizationTimeoutTimer = nil;
-                self->_authorizing = NO;
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    [self.delegate discordSocialAuthorizationSucceededWithAccessToken:DiscordString(accessToken)
-                                                                           refreshToken:DiscordString(refreshToken)
-                                                                             expiresIn:expiresIn
-                                                                                  scope:DiscordString(scopes)];
-                });
-                self->_client->Connect();
-            });
-        });
+        [strongSelf exchangeCode:code redirectUri:redirectUri];
     });
     NSLog(@"[DiscordSocialSDK] authorize request submitted");
+    [self startAuthorizationTimeout];
+}
+
+/// Trades the code from Discord for a token.
+- (void)exchangeCode:(const std::string &)code redirectUri:(const std::string &)redirectUri {
+    NSLog(@"[DiscordSocialSDK] authorize returned code redirect=%s", redirectUri.c_str());
+    _client->GetToken(1563918327238107187ULL,
+                      code,
+                      _verifier->Verifier(),
+                      redirectUri,
+                      [weakSelf = self](discordpp::ClientResult tokenResult,
+                                        std::string accessToken,
+                                        std::string refreshToken,
+                                        discordpp::AuthorizationTokenType,
+                                        int32_t expiresIn,
+                                        std::string scopes) {
+        DiscordSocialBridge *self = weakSelf;
+        if (!self) return;
+        if (!tokenResult.Successful() || accessToken.empty()) {
+            [self fail:tokenResult.ToString()];
+            return;
+        }
+        NSLog(@"[DiscordSocialSDK] token exchange succeeded expiresIn=%d", expiresIn);
+        [self useAccessToken:accessToken refreshToken:refreshToken expiresIn:expiresIn scopes:scopes];
+    });
+}
+
+/// Gives the new token to the client, then tells the delegate and connects.
+- (void)useAccessToken:(const std::string &)accessToken
+          refreshToken:(const std::string &)refreshToken
+             expiresIn:(int32_t)expiresIn
+                scopes:(const std::string &)scopes {
+    _client->UpdateToken(discordpp::AuthorizationTokenType::Bearer,
+                         accessToken,
+                         [self, accessToken, refreshToken, expiresIn, scopes](discordpp::ClientResult updateResult) {
+        if (!updateResult.Successful()) {
+            [self fail:updateResult.ToString()];
+            return;
+        }
+        [self->_authorizationTimeoutTimer invalidate];
+        self->_authorizationTimeoutTimer = nil;
+        self->_authorizing = NO;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self.delegate discordSocialAuthorizationSucceededWithAccessToken:DiscordString(accessToken)
+                                                                   refreshToken:DiscordString(refreshToken)
+                                                                     expiresIn:expiresIn
+                                                                          scope:DiscordString(scopes)];
+        });
+        self->_client->Connect();
+    });
+}
+
+/// Fails the login if Discord does not call back within 60 seconds.
+- (void)startAuthorizationTimeout {
     dispatch_async(dispatch_get_main_queue(), ^{
         [self->_authorizationTimeoutTimer invalidate];
         self->_authorizationTimeoutTimer = [NSTimer scheduledTimerWithTimeInterval:60.0
@@ -189,56 +257,17 @@ static NSString *DiscordString(const std::string &value) {
     });
 }
 
-- (void)updateActivityWithName:(NSString *)name
-                 activityType:(NSInteger)activityType
-                       details:(NSString *)details
-                          state:(NSString *)state
-                    startTimeMs:(long long)startTimeMs
-                      endTimeMs:(long long)endTimeMs
-                    largeImage:(NSString *)largeImage
-                     largeText:(NSString *)largeText
-                    smallImage:(NSString *)smallImage
-                     smallText:(NSString *)smallText
-                       buttons:(NSArray<NSDictionary<NSString *, NSString *> *> *)buttons {
+- (void)sendActivity:(DiscordSocialActivity *)info {
     if (!_client) return;
     discordpp::Activity activity;
-    discordpp::ActivityTypes sdkType = discordpp::ActivityTypes::Playing;
-    switch (activityType) {
-        case 1: sdkType = discordpp::ActivityTypes::Streaming; break;
-        case 2: sdkType = discordpp::ActivityTypes::Listening; break;
-        case 3: sdkType = discordpp::ActivityTypes::Watching; break;
-        case 4: sdkType = discordpp::ActivityTypes::CustomStatus; break;
-        case 5: sdkType = discordpp::ActivityTypes::Competing; break;
-        default: break;
-    }
-    activity.SetType(sdkType);
-    NSLog(@"[DiscordSocialSDK] sending activity type=%ld", (long)activityType);
-    activity.SetName(name.UTF8String ?: "Trop");
-    if (details.length) activity.SetDetails(details.UTF8String);
-    if (state.length) activity.SetState(state.UTF8String);
-    if (largeImage.length || smallImage.length) {
-        discordpp::ActivityAssets assets;
-        if (largeImage.length) assets.SetLargeImage(largeImage.UTF8String);
-        if (largeText.length) assets.SetLargeText(largeText.UTF8String);
-        if (smallImage.length) assets.SetSmallImage(smallImage.UTF8String);
-        if (smallText.length) assets.SetSmallText(smallText.UTF8String);
-        activity.SetAssets(assets);
-    }
-    for (NSDictionary<NSString *, NSString *> *buttonData in buttons) {
-        NSString *label = buttonData[@"label"];
-        NSString *url = buttonData[@"url"];
-        if (!label.length || !url.length) continue;
-        discordpp::ActivityButton button;
-        button.SetLabel(label.UTF8String);
-        button.SetUrl(url.UTF8String);
-        activity.AddButton(std::move(button));
-    }
-    if (startTimeMs > 0 || endTimeMs > 0) {
-        discordpp::ActivityTimestamps timestamps;
-        if (startTimeMs > 0) timestamps.SetStart(static_cast<uint64_t>(startTimeMs));
-        if (endTimeMs > 0) timestamps.SetEnd(static_cast<uint64_t>(endTimeMs));
-        activity.SetTimestamps(timestamps);
-    }
+    activity.SetType(DiscordActivityType(info.activityType));
+    NSLog(@"[DiscordSocialSDK] sending activity type=%ld", (long)info.activityType);
+    activity.SetName(info.name.UTF8String ?: "Trop");
+    if (info.details.length) activity.SetDetails(info.details.UTF8String);
+    if (info.state.length) activity.SetState(info.state.UTF8String);
+    SetDiscordAssets(activity, info);
+    AddDiscordButtons(activity, info.buttons);
+    SetDiscordTimestamps(activity, info.startTimeMs, info.endTimeMs);
     _client->UpdateRichPresence(std::move(activity), [](discordpp::ClientResult result) {
         if (!result.Successful()) NSLog(@"[DiscordSocialSDK] presence failed: %@", DiscordString(result.ToString()));
     });
@@ -290,17 +319,7 @@ static NSString *DiscordString(const std::string &value) {
 
 - (void)connectWithAccessToken:(NSString *)accessToken {}
 
-- (void)updateActivityWithName:(NSString *)name
-                 activityType:(NSInteger)activityType
-                       details:(NSString *)details
-                          state:(NSString *)state
-                    startTimeMs:(long long)startTimeMs
-                      endTimeMs:(long long)endTimeMs
-                    largeImage:(NSString *)largeImage
-                     largeText:(NSString *)largeText
-                    smallImage:(NSString *)smallImage
-                     smallText:(NSString *)smallText
-                       buttons:(NSArray<NSDictionary<NSString *, NSString *> *> *)buttons {}
+- (void)sendActivity:(DiscordSocialActivity *)activity {}
 
 - (void)clearActivity {}
 
@@ -309,3 +328,17 @@ static NSString *DiscordString(const std::string &value) {
 @end
 
 #endif
+
+#import "DiscordSocialBridge.h"
+
+@implementation DiscordSocialActivity
+
+- (instancetype)init {
+    if ((self = [super init])) {
+        _name = @"";
+        _buttons = @[];
+    }
+    return self;
+}
+
+@end

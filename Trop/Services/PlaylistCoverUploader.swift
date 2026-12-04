@@ -64,13 +64,26 @@ enum PlaylistCoverUploader {
     @discardableResult
     static func setCover(_ image: UIImage, playlistId: String) async throws -> String? {
         guard let jpeg = squareJPEG(image) else { throw UploadError.unreadableImage }
-
         let store = CookieStore()
         let cookies = await store.cookies()
         guard !cookies.isEmpty, let sapisid = await store.sapisid() else { throw UploadError.notSignedIn }
-        let cookieHeader = cookies.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
+        let signer = Signer(cookieHeader: cookies.map { "\($0.key)=\($0.value)" }.joined(separator: "; "), sapisid: sapisid)
 
-        func signedRequest(_ url: URL) -> URLRequest {
+        let blobId = try await upload(jpeg, signer: signer)
+        let newURL = try await attach(blobId, to: playlistId)
+        if let newURL, var entity = try? await DatabaseService.shared.fetchOne(PlaylistEntity.self, key: playlistId) {
+            entity.thumbnailUrl = newURL
+            try? await DatabaseService.shared.save(entity)
+        }
+        return newURL
+    }
+
+    /// Signs upload requests with the account's cookies, as YouTube Music's web client does.
+    private struct Signer {
+        let cookieHeader: String
+        let sapisid: String
+
+        func request(_ url: URL) -> URLRequest {
             var request = URLRequest(url: url)
             request.httpMethod = "POST"
             request.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
@@ -83,9 +96,11 @@ enum PlaylistCoverUploader {
             request.setValue("application/x-www-form-urlencoded;charset=utf-8", forHTTPHeaderField: "Content-Type")
             return request
         }
+    }
 
-        // 1. Open an upload session.
-        var start = signedRequest(uploadURL)
+    /// Opens an upload session and sends the image. Returns the uploaded image's blob id.
+    private static func upload(_ jpeg: Data, signer: Signer) async throws -> String {
+        var start = signer.request(uploadURL)
         start.setValue("resumable", forHTTPHeaderField: "X-Goog-Upload-Protocol")
         start.setValue("start", forHTTPHeaderField: "X-Goog-Upload-Command")
         start.setValue(String(jpeg.count), forHTTPHeaderField: "X-Goog-Upload-Header-Content-Length")
@@ -94,8 +109,7 @@ enum PlaylistCoverUploader {
               let sessionURL = http.value(forHTTPHeaderField: "x-goog-upload-url").flatMap(URL.init(string:))
         else { throw UploadError.rejected(step: "upload start") }
 
-        // 2. Send the image; the reply carries the blob id.
-        var send = signedRequest(sessionURL)
+        var send = signer.request(sessionURL)
         send.setValue("upload, finalize", forHTTPHeaderField: "X-Goog-Upload-Command")
         send.setValue("0", forHTTPHeaderField: "X-Goog-Upload-Offset")
         let (sendData, sendResponse) = try await URLSession.shared.upload(for: send, from: jpeg)
@@ -103,8 +117,11 @@ enum PlaylistCoverUploader {
               let json = try? JSONSerialization.jsonObject(with: sendData) as? [String: Any],
               let blobId = json["encryptedBlobId"] as? String
         else { throw UploadError.rejected(step: "image upload") }
+        return blobId
+    }
 
-        // 3. Attach the uploaded image to the playlist.
+    /// Sets the uploaded image as the playlist's cover. Returns the new cover's URL, when the reply has it.
+    private static func attach(_ blobId: String, to playlistId: String) async throws -> String? {
         let response = try await InnerTubeClient.tropShared.editPlaylist(
             playlistId: playlistId.hasPrefix("VL") ? String(playlistId.dropFirst(2)) : playlistId,
             actions: [[
@@ -121,16 +138,9 @@ enum PlaylistCoverUploader {
         guard response["status"] as? String == "STATUS_SUCCEEDED" else {
             throw UploadError.rejected(step: "playlist update")
         }
-
         let header = ((response["newHeader"] as? [String: Any])?["musicEditablePlaylistDetailHeaderRenderer"]
             as? [String: Any])?["header"] as? [String: Any]
-        let newURL = (header?["musicResponsiveHeaderRenderer"] as? [String: Any])
-            .flatMap(InnerTubeJSON.musicThumbnailURL)
-        if let newURL, var entity = try? await DatabaseService.shared.fetchOne(PlaylistEntity.self, key: playlistId) {
-            entity.thumbnailUrl = newURL
-            try? await DatabaseService.shared.save(entity)
-        }
-        return newURL
+        return (header?["musicResponsiveHeaderRenderer"] as? [String: Any]).flatMap(InnerTubeJSON.musicThumbnailURL)
     }
 
     /// Center-cropped square JPEG, at most `coverSide` pixels wide.

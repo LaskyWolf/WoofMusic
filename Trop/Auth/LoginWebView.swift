@@ -79,6 +79,24 @@ private final class LoginNavigationDelegate: NSObject, WKNavigationDelegate {
         self.model = model
     }
 
+    /// Reads dataSyncId, then hands the whole session to the model in one step.
+    private func finishLogin(in webView: WKWebView, cookies: [String: String], sapisid: String?) {
+        webView.evaluateJavaScript("window.yt?.config_?.DATASYNC_ID ?? ''") { result, error in
+            let dataSyncId = (result as? String).flatMap { $0.isEmpty ? nil : $0 }
+            if let error {
+                Log.login.error("  ⚠️ JS eval for dataSyncId failed: \(error.localizedDescription)")
+            } else if dataSyncId == nil {
+                Log.login.notice("  ⚠️ dataSyncId not found in page context")
+            }
+            self.model.handleLogin(
+                cookies: cookies,
+                sapisid: sapisid,
+                visitorData: cookies["visitor_data"],
+                dataSyncId: dataSyncId
+            )
+        }
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard let url = webView.url, url.host?.contains("music.youtube.com") == true else {
             return
@@ -104,20 +122,7 @@ private final class LoginNavigationDelegate: NSObject, WKNavigationDelegate {
             // Read dataSyncId first, then save the whole session in one step so
             // the login survives a relaunch and InnerTube is signed in before
             // any view sees isLoggedIn.
-            webView.evaluateJavaScript("window.yt?.config_?.DATASYNC_ID ?? ''") { result, error in
-                let dataSyncId = (result as? String).flatMap { $0.isEmpty ? nil : $0 }
-                if let error {
-                    Log.login.error("  ⚠️ JS eval for dataSyncId failed: \(error.localizedDescription)")
-                } else if dataSyncId == nil {
-                    Log.login.notice("  ⚠️ dataSyncId not found in page context")
-                }
-                self.model.handleLogin(
-                    cookies: cookies,
-                    sapisid: sapisid,
-                    visitorData: cookies["visitor_data"],
-                    dataSyncId: dataSyncId
-                )
-            }
+            self.finishLogin(in: webView, cookies: cookies, sapisid: sapisid)
         }
     }
 }

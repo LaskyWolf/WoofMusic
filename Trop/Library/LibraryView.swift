@@ -15,9 +15,6 @@ struct LibraryView: View {
     @State private var playlists: [PlaylistEntity] = []
     @State private var albums: [AlbumEntity] = []
     @State private var podcasts: [PodcastEntity] = []
-    @State private var likedSongCount = 0
-    /// First artworks of Liked Songs and My Top 100, keyed by shortcut id.
-    @State private var shortcutCovers: [String: [String]] = [:]
     @State private var isLoading = true
     @State private var selectedFilter: LibraryFilter?
     @State private var showCreateDialog = false
@@ -31,50 +28,44 @@ struct LibraryView: View {
     @Namespace private var coverZoom
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    private var isLandscape: Bool { verticalSizeClass == .compact }
 
     private let accountState = AccountState.shared
 
     /// Equal columns, two on a phone and three on iPad; covers fill the column.
+    /// Beside landscape's left column, four.
     /// Cells align to the top, so one- and two-line titles keep the covers in line.
     private var gridColumns: [GridItem] {
-        let count = horizontalSizeClass == .regular ? 3 : 2
+        // Checked first: in landscape a large iPhone has the same width class as an iPad.
+        let count = isLandscape ? 4 : (horizontalSizeClass == .regular ? 3 : 2)
         return Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: count)
     }
+    private static let wideStickerSize: CGFloat = 80
     private var isList: Bool { settings.libraryLayout == .list }
     /// Full-width rows shrink less on press than grid cards.
     private var pressScale: CGFloat { isList ? 0.98 : 0.94 }
-
-    private var autoPlaylists: [AutoPlaylistInfo] {
-        [
-            AutoPlaylistInfo(id: "liked", title: "Liked Songs", icon: "heart.fill", tint: .pink,
-                             covers: shortcutCovers["liked"] ?? [],
-                             subtitle: "\(likedSongCount) songs", route: .likedSongs),
-            AutoPlaylistInfo(id: "top100", title: "My Top 100", icon: "trophy.fill", tint: .orange,
-                             covers: shortcutCovers["top100"] ?? [],
-                             subtitle: "Most played", route: .topSongs(limit: 100)),
-            // Covers and subtitle come from DownloadManager views, so only they redraw on download changes.
-            AutoPlaylistInfo(id: "downloads", title: "Downloads", icon: "arrow.down.to.line", tint: .blue,
-                             subtitle: nil, route: nil, detailRoute: .downloads)
-        ]
-    }
 
     enum LibraryFilter: String, CaseIterable {
         case playlists = "Playlists"
         case albums = "Albums"
         case artists = "Artists"
         case podcasts = "Podcasts"
+
+        var icon: String {
+            switch self {
+            case .playlists: "music.note.list"
+            case .albums: "square.stack"
+            case .artists: "music.mic"
+            case .podcasts: "antenna.radiowaves.left.and.right"
+            }
+        }
     }
 
     var body: some View {
         NavigationStack(path: $router.libraryPath) {
             VStack(spacing: 0) {
-                Group {
-                    if isLoading {
-                        librarySkeleton
-                    } else {
-                        feedContent
-                    }
-                }
+                if isLoading { librarySkeleton } else { feedContent }
             }
             .frame(maxHeight: .infinity, alignment: .top)
             .tabHeader {
@@ -82,8 +73,9 @@ struct LibraryView: View {
                     title: "Library",
                     path: $router.libraryPath,
                     onAdd: { showCreateDialog = true }
-                )
-                filterBar
+                ) {
+                    filterBar
+                }
             }
             .toolbar(.hidden, for: .navigationBar)
             .detailRouteDestinations()
@@ -104,15 +96,12 @@ struct LibraryView: View {
                 await loadContent()
             }
             .destructiveConfirm(
-                playlistToDelete?.isEditable == false ? "Remove from Library" : "Delete Playlist",
-                isPresented: .init(
-                    get: { playlistToDelete != nil },
-                    set: { if !$0 { playlistToDelete = nil } }
-                ),
-                message: Text(playlistToDelete?.isEditable == false
+                removesFromLibrary ? "Remove from Library" : "Delete Playlist",
+                isPresented: isPresent($playlistToDelete),
+                message: Text(removesFromLibrary
                     ? "Remove \"\(playlistToDelete?.name ?? "")\" from your library?"
                     : "Are you sure you want to delete \"\(playlistToDelete?.name ?? "")\"?"),
-                confirmTitle: playlistToDelete?.isEditable == false ? "Remove" : "Delete"
+                confirmTitle: removesFromLibrary ? "Remove" : "Delete"
             ) {
                 if let p = playlistToDelete {
                     Task { await deletePlaylist(p) }
@@ -120,10 +109,7 @@ struct LibraryView: View {
             }
             .destructiveConfirm(
                 "Remove Downloads?",
-                isPresented: .init(
-                    get: { playlistToRemoveDownloads != nil },
-                    set: { if !$0 { playlistToRemoveDownloads = nil } }
-                ),
+                isPresented: isPresent($playlistToRemoveDownloads),
                 message: Text("Remove offline copies of \"\(playlistToRemoveDownloads?.name ?? "")\" from your device? The playlist stays in your library."),
                 confirmTitle: "Remove Downloads"
             ) {
@@ -133,6 +119,14 @@ struct LibraryView: View {
             }
         }
         .coverZoomNamespace(coverZoom)
+    }
+
+    /// A playlist the account can't edit is only removed from the library, not deleted.
+    private var removesFromLibrary: Bool { playlistToDelete?.isEditable == false }
+
+    /// True while `item` is set; turning it off clears it.
+    private func isPresent<T>(_ item: Binding<T?>) -> Binding<Bool> {
+        Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
     }
 
     // MARK: - Filter Bar
@@ -151,33 +145,51 @@ struct LibraryView: View {
 
     // MARK: - Feed Content
 
-    @ViewBuilder
     private var feedContent: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                shortcutRow
+                if !isLandscape { LibraryShortcuts() }
                 LibraryDownloadCard()
 
                 switch selectedFilter {
-                case .playlists:
-                    playlistsSection
-                case .albums:
-                    if !albums.isEmpty { albumsSection }
-                case .artists:
-                    if !artists.isEmpty { artistsSection }
-                case .podcasts:
-                    if !podcasts.isEmpty { podcastsSection }
+                case .some(let filter):
+                    if isEmpty(filter) {
+                        ContentUnavailableView("No \(filter.rawValue) Yet", systemImage: filter.icon)
+                    } else {
+                        section(filter)
+                    }
                 case nil:
-                    playlistsSection
-                    if !albums.isEmpty { albumsSection }
-                    if !artists.isEmpty { artistsSection }
-                    if !podcasts.isEmpty { podcastsSection }
+                    ForEach(LibraryFilter.allCases, id: \.self) { section($0) }
                 }
             }
+            .animation(.smooth(duration: 0.4), value: selectedFilter)
             .scrollsToTopOnTabReselect(1) { selectedFilter = nil }
         }
         .scrollIndicators(.automatic)
         .miniPlayerTracksScroll()
+        .sideColumn(isShown: isLandscape) {
+            LibraryShortcuts(wideStickerSize: Self.wideStickerSize)
+                .scrollsToTopOnTabReselect(1)
+        }
+    }
+
+    @ViewBuilder
+    private func section(_ filter: LibraryFilter) -> some View {
+        switch filter {
+        case .playlists: playlistsSection
+        case .albums: if !albums.isEmpty { albumsSection }
+        case .artists: if !artists.isEmpty { artistsSection }
+        case .podcasts: if !podcasts.isEmpty { podcastsSection }
+        }
+    }
+
+    private func isEmpty(_ filter: LibraryFilter) -> Bool {
+        switch filter {
+        case .playlists: playlists.isEmpty
+        case .albums: albums.isEmpty
+        case .artists: artists.isEmpty
+        case .podcasts: podcasts.isEmpty
+        }
     }
 
     // MARK: - Playlists (Auto + User)
@@ -214,90 +226,6 @@ struct LibraryView: View {
                 }
             }
         }
-    }
-
-    // MARK: - Shortcuts
-
-    /// Liked Songs, My Top 100 and Downloads, right under the filters.
-    private var shortcutRow: some View {
-        HStack(spacing: 10) {
-            ForEach(autoPlaylists) { info in
-                let route = info.detailRoute ?? info.route.map(DetailRoute.autoPlaylist)
-                NavigationLink(value: route) {
-                    shortcutTile(info: info)
-                        .coverZoomSource(route)
-                }
-                .buttonStyle(ZoomPressStyle())
-            }
-        }
-        .padding(.horizontal, DesignTokens.screenHPadding)
-        // The chip bar already pads 8pt below; this doubles the gap to the tiles.
-        .padding(.top, 8)
-        .padding(.bottom, DesignTokens.sectionGap)
-    }
-
-    /// A card in the list's colour, with the first
-    /// artworks fanned at the top, over a big white symbol cropped by the corner.
-    private func shortcutTile(info: AutoPlaylistInfo) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        return VStack(alignment: .leading, spacing: 0) {
-            Group {
-                if info.id == "downloads" {
-                    DownloadsCovers()
-                } else {
-                    ShortcutCovers(urls: info.covers)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(info.title)
-                    .font(.subheadline.weight(.bold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Group {
-                    if info.id == "downloads" {
-                        DownloadsSubtitle()
-                    } else if let subtitle = info.subtitle {
-                        Text(subtitle)
-                    }
-                }
-                .font(.caption2.weight(.semibold))
-                .opacity(0.85)
-                .lineLimit(1)
-            }
-            .foregroundStyle(.white)
-            .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity)
-        .frame(height: 116)
-        .background {
-            ZStack {
-                // A colour gradient and light from above.
-                LinearGradient(
-                    colors: [info.tint, info.tint.mix(with: .black, by: 0.3)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                LinearGradient(colors: [.white.opacity(0.16), .clear], startPoint: .top, endPoint: .center)
-                // Larger than the corner and tilted left, so the card edge crops it.
-                Image(systemName: info.icon)
-                    .font(.system(size: 66, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.3))
-                    .rotationEffect(.degrees(-18))
-                    // Placed at x 24, y 12 on an 84 pt card, scaled to 66 pt.
-                    .offset(x: 19, y: 9)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-            }
-            .clipShape(shape)
-            .shadow(color: info.tint.opacity(0.4), radius: 6, y: 4)
-            .accessibilityHidden(true)
-        }
-        .contentShape(shape)
-        .accessibilityElement(children: .combine)
     }
 
     // MARK: - Artists
@@ -448,15 +376,11 @@ struct LibraryView: View {
 
     /// Same order as `feedContent`: the three shortcut tiles, then
     /// sections in the layout chosen in Settings (grid or list).
+    /// Landscape has the tiles at the left.
     private var librarySkeleton: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 10) {
-                    ForEach(0..<autoPlaylists.count, id: \.self) { _ in shortcutTileSkeleton }
-                }
-                .padding(.horizontal, DesignTokens.screenHPadding)
-                .padding(.top, 8)
-                .padding(.bottom, DesignTokens.sectionGap)
+                if !isLandscape { LibraryShortcuts() }
 
                 ForEach(0..<2, id: \.self) { _ in
                     VStack(alignment: .leading, spacing: DesignTokens.titleContentGap) {
@@ -470,7 +394,7 @@ struct LibraryView: View {
                             }
                         } else {
                             LazyVGrid(columns: gridColumns, spacing: 16) {
-                                ForEach(0..<6, id: \.self) { _ in gridCellSkeleton }
+                                ForEach(0..<(isLandscape ? 8 : 6), id: \.self) { _ in gridCellSkeleton }
                             }
                             .padding(.horizontal, DesignTokens.screenHPadding)
                         }
@@ -480,6 +404,9 @@ struct LibraryView: View {
             }
         }
         .scrollIndicators(.hidden)
+        .sideColumn(isShown: isLandscape) {
+            LibraryShortcuts(wideStickerSize: Self.wideStickerSize)
+        }
         .allowsHitTesting(false)
         .shimmerClock()
     }
@@ -494,92 +421,13 @@ struct LibraryView: View {
         }
     }
 
-    /// `shortcutTile` without content: the dark 116pt card, two fanned covers
-    /// at the top and the title lines at the bottom. The symbol is left out.
-    private var shortcutTileSkeleton: some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        return VStack(alignment: .leading, spacing: 0) {
-            ZStack(alignment: .topLeading) {
-                ShimmerBlock(width: 42, height: 42, radius: 7)
-                    .rotationEffect(.degrees(-8))
-                    .offset(x: 2, y: 6)
-                ShimmerBlock(width: 42, height: 42, radius: 7)
-                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .strokeBorder(Color(.secondarySystemBackground), lineWidth: 2))
-                    .rotationEffect(.degrees(6))
-                    .offset(x: 24, y: 2)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-
-            VStack(alignment: .leading, spacing: 4) {
-                ShimmerBlock(width: 70, height: 13, radius: 4)
-                ShimmerBlock(width: 50, height: 10, radius: 4)
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity)
-        .frame(height: 116)
-        .background(Color(.secondarySystemBackground), in: shape)
-    }
-
     // MARK: - Data Loading
 
     private func loadContent() async {
         do {
-            async let artistsFetch = DatabaseService.shared.fetchAll(
-                ArtistEntity.self,
-                sql: "SELECT * FROM artist WHERE bookmarked_at IS NOT NULL ORDER BY name"
-            )
-            async let playlistsFetch = DatabaseService.shared.fetchAll(
-                PlaylistEntity.self,
-                sql: "SELECT * FROM playlist WHERE bookmarked_at IS NOT NULL ORDER BY name"
-            )
-            async let albumsFetch = DatabaseService.shared.fetchAllAlbums()
-            async let podcastsFetch = DatabaseService.shared.fetchAllPodcasts()
-            async let countFetch = DatabaseService.shared.fetchAllLikedSongCount()
-            // Same order as the Liked Songs and My Top 100 pages open with.
-            async let coversFetch = DatabaseService.shared.read { db in
-                try [
-                    "liked": String.fetchAll(
-                        db,
-                        sql: "SELECT thumbnail_url FROM song WHERE liked = 1 AND thumbnail_url <> '' "
-                            + "ORDER BY create_date DESC LIMIT 2"
-                    ),
-                    "top100": String.fetchAll(
-                        db,
-                        sql: "SELECT thumbnail_url FROM song WHERE total_play_time > 0 AND thumbnail_url <> '' "
-                            + "ORDER BY total_play_time DESC LIMIT 2"
-                    )
-                ]
-            }
-            // This runs on every appear: assign only what changed, since each
-            // assignment redraws the whole library.
-            let newArtists = try await artistsFetch
-            if artists != newArtists { artists = newArtists }
-            let newPlaylists = try await playlistsFetch.filter { !PlaylistEntity.hiddenIds.contains($0.id) }
-            if playlists != newPlaylists { playlists = newPlaylists }
-            let newAlbums = try await albumsFetch
-            if albums != newAlbums { albums = newAlbums }
-            let newPodcasts = try await podcastsFetch.filter { !PlaylistEntity.hiddenIds.contains($0.id) }
-            if podcasts != newPodcasts { podcasts = newPodcasts }
-            let newCount = try await countFetch
-            if likedSongCount != newCount { likedSongCount = newCount }
-            let newCovers = try await coversFetch
-            if shortcutCovers != newCovers { shortcutCovers = newCovers }
-
-            let rows: [(String, Int)] = try await DatabaseService.shared.read { db in
-                try Row.fetchAll(
-                    db,
-                    sql: "SELECT playlist_id, COUNT(*) as cnt "
-                        + "FROM playlist_song_map "
-                        + "WHERE EXISTS (SELECT 1 FROM song WHERE id = song_id) "
-                        + "GROUP BY playlist_id"
-                )
-                .map { ($0["playlist_id"] as String, $0["cnt"] as Int) }
-            }
-            let newCounts = Dictionary(uniqueKeysWithValues: rows)
+            try await loadCollections()
+            let newCounts = try await Self.playlistSongCounts()
             if playlistSongCounts != newCounts { playlistSongCounts = newCounts }
-
             if isLoading { isLoading = false }
         } catch {
             // Leaving the tab cancels the load; the next appear runs it again.
@@ -587,6 +435,45 @@ struct LibraryView: View {
             Log.libraryView.error("Failed to load: \(error)")
             isLoading = false
         }
+    }
+
+    /// Saved artists, playlists, albums and podcasts.
+    private func loadCollections() async throws {
+        async let artistsFetch = DatabaseService.shared.fetchAll(
+            ArtistEntity.self,
+            sql: "SELECT * FROM artist WHERE bookmarked_at IS NOT NULL ORDER BY name"
+        )
+        async let playlistsFetch = DatabaseService.shared.fetchAll(
+            PlaylistEntity.self,
+            sql: "SELECT * FROM playlist WHERE bookmarked_at IS NOT NULL ORDER BY name"
+        )
+        async let albumsFetch = DatabaseService.shared.fetchAllAlbums()
+        async let podcastsFetch = DatabaseService.shared.fetchAllPodcasts()
+        // This runs on every appear: assign only what changed, since each
+        // assignment redraws the whole library.
+        let newArtists = try await artistsFetch
+        if artists != newArtists { artists = newArtists }
+        let newPlaylists = try await playlistsFetch.filter { !PlaylistEntity.hiddenIds.contains($0.id) }
+        if playlists != newPlaylists { playlists = newPlaylists }
+        let newAlbums = try await albumsFetch
+        if albums != newAlbums { albums = newAlbums }
+        let newPodcasts = try await podcastsFetch.filter { !PlaylistEntity.hiddenIds.contains($0.id) }
+        if podcasts != newPodcasts { podcasts = newPodcasts }
+    }
+
+    /// Songs per playlist, counting only songs still in the library.
+    private static func playlistSongCounts() async throws -> [String: Int] {
+        let rows: [(String, Int)] = try await DatabaseService.shared.read { db in
+            try Row.fetchAll(
+                db,
+                sql: "SELECT playlist_id, COUNT(*) as cnt "
+                    + "FROM playlist_song_map "
+                    + "WHERE EXISTS (SELECT 1 FROM song WHERE id = song_id) "
+                    + "GROUP BY playlist_id"
+            )
+            .map { ($0["playlist_id"] as String, $0["cnt"] as Int) }
+        }
+        return Dictionary(uniqueKeysWithValues: rows)
     }
 
     private func removeDownloads(of playlist: PlaylistEntity) async {
@@ -727,94 +614,4 @@ struct NewPlaylistSheet: View {
             return entity.id
         }
     }
-}
-
-// MARK: - Downloads Subtitle
-
-/// Observes DownloadManager on its own, so download progress doesn't redraw the whole Library.
-private struct DownloadsSubtitle: View {
-    @ObservedObject private var downloadManager = DownloadManager.shared
-
-    var body: some View {
-        Text(downloadManager.persistedDownloadCount == 0
-             ? "Offline"
-             : "\(downloadManager.persistedDownloadCount) songs")
-    }
-}
-
-// MARK: - Shortcut Covers
-
-/// Up to two artworks fanned like a small stack; nothing when the list is empty,
-/// so the tile's big symbol stands alone.
-private struct ShortcutCovers: View {
-    static let coverSide: CGFloat = 42
-
-    let urls: [String]
-
-    var body: some View {
-        if !urls.isEmpty {
-            let isStack = urls.count > 1
-            ZStack(alignment: .topLeading) {
-                if isStack {
-                    cover(urls[1])
-                        .rotationEffect(.degrees(-8))
-                        .offset(x: 2, y: 6)
-                }
-                cover(urls[0])
-                    .rotationEffect(.degrees(isStack ? 6 : 0))
-                    .offset(x: isStack ? 24 : 2, y: 2)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
-    }
-
-    private func cover(_ url: String) -> some View {
-        AsyncImageView(url: url)
-            .frame(width: Self.coverSide, height: Self.coverSide)
-            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .shadow(color: .black.opacity(0.3), radius: 3, y: 2)
-    }
-}
-
-/// Observes DownloadManager on its own, like DownloadsSubtitle, and shows the newest downloads.
-/// The tile keeps its current covers until the new ones are loaded.
-private struct DownloadsCovers: View {
-    @ObservedObject private var downloadManager = DownloadManager.shared
-    @Environment(\.displayScale) private var displayScale
-    @State private var shownUrls: [String]
-
-    init() {
-        _shownUrls = State(initialValue: Self.newestUrls(in: DownloadManager.shared.tracks))
-    }
-
-    private static func newestUrls(in tracks: [DownloadedTrackEntity]) -> [String] {
-        Array(tracks.lazy.compactMap(\.thumbnailUrl).filter { !$0.isEmpty }.prefix(2))
-    }
-
-    var body: some View {
-        let newest = Self.newestUrls(in: downloadManager.tracks)
-        // Color.clear exists even with no covers: a task on empty content would never start.
-        Color.clear
-            .overlay(alignment: .topLeading) { ShortcutCovers(urls: shownUrls) }
-            .task(id: newest) {
-                guard newest != shownUrls else { return }
-                for url in newest {
-                    await AsyncImageView.preload(url, side: ShortcutCovers.coverSide, scale: displayScale)
-                }
-                if !Task.isCancelled { shownUrls = newest }
-            }
-    }
-}
-
-// MARK: - AutoPlaylist Info
-
-struct AutoPlaylistInfo: Identifiable {
-    let id: String
-    let title: String
-    let icon: String
-    let tint: Color
-    var covers: [String] = []
-    let subtitle: String?
-    let route: AutoPlaylistRoute?
-    var detailRoute: DetailRoute?
 }

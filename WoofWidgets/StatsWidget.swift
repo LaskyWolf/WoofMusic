@@ -29,6 +29,7 @@ private struct StatsView: View {
 
     private static let gold = Color(hex: 0xFFD36E)
     private static let teal = Color(hex: 0x5FB3A8)
+    private static let badgeSize: CGFloat = 40
 
     var body: some View {
         if let stats, !stats.isTracking {
@@ -181,11 +182,19 @@ private struct StatsView: View {
             Spacer(minLength: 0)
             if !stats.badges.isEmpty {
                 sectionTitle("Badges")
-                HStack(spacing: 6) {
-                    ForEach(Array(stats.badges.prefix(7).enumerated()), id: \.offset) { _, badge in
-                        BadgeGem(badge: badge)
+                HStack(spacing: 4) {
+                    ForEach(stats.badges.prefix(7), id: \.kind) { badge in
+                        Sticker(art: badge.kind.art, isMissing: !badge.isUnlocked)
+                            .aspectRatio(1, contentMode: .fit)
+                            .frame(maxWidth: Self.badgeSize)
+                            // On a tinted Home Screen both kinds lose their colours.
+                            .opacity(badge.isUnlocked ? 1 : 0.6)
+                            .accessibilityElement()
+                            .accessibilityLabel(badge.isUnlocked ? badge.name : "\(badge.name), not earned")
                     }
                 }
+                // The widget's background is always dark.
+                .environment(\.colorScheme, .dark)
             }
         }
     }
@@ -196,39 +205,5 @@ private struct StatsView: View {
             .tracking(0.6)
             .textCase(.uppercase)
             .foregroundStyle(.white.opacity(0.6))
-    }
-}
-
-/// A badge as a hexagon gem, greyed out while locked.
-private struct BadgeGem: View {
-    let badge: StatsSnapshot.Badge
-
-    var body: some View {
-        let light = badge.colors.first.map { Color(hex: $0) } ?? .gray
-        let dark = badge.colors.last.map { Color(hex: $0) } ?? .gray
-        Hexagon()
-            .fill(LinearGradient(colors: [light, dark], startPoint: .top, endPoint: .bottom))
-            .frame(width: 34, height: 38)
-            .overlay { Text(badge.emoji).font(.system(size: 16)) }
-            .saturation(badge.isUnlocked ? 1 : 0)
-            .opacity(badge.isUnlocked ? 1 : 0.35)
-            .accessibilityElement()
-            .accessibilityLabel(badge.isUnlocked ? badge.name : "\(badge.name), locked")
-    }
-}
-
-/// Pointy-top hexagon.
-private struct Hexagon: Shape {
-    func path(in rect: CGRect) -> Path {
-        let w = rect.width, h = rect.height
-        var path = Path()
-        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.minX + w, y: rect.minY + h * 0.25))
-        path.addLine(to: CGPoint(x: rect.minX + w, y: rect.minY + h * 0.75))
-        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + h * 0.75))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + h * 0.25))
-        path.closeSubpath()
-        return path
     }
 }

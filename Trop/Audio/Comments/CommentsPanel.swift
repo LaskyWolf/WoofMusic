@@ -89,15 +89,12 @@ struct CommentsPanel: View {
             message("Comments Are Off", symbol: "bubble.left.and.exclamationmark.bubble.right",
                     detail: "YouTube has no comments for this song.")
         case .failed(let text):
-            VStack(spacing: 12) {
-                message("Couldn't Load", symbol: "exclamationmark.triangle", detail: text)
-                Button("Try Again") {
-                    guard let videoId = np.videoId else { return }
-                    Task { await model.load(videoId: videoId) }
-                }
-                .buttonStyle(.bordered)
-                .tint(.white)
+            RetryStateView(title: "Couldn't Load", message: text) {
+                guard let videoId = np.videoId else { return }
+                await model.load(videoId: videoId)
             }
+            .tint(.white)
+            .environment(\.colorScheme, .dark)
             .frame(maxHeight: .infinity)
         case .loaded where model.items.isEmpty:
             message("No Comments Yet", symbol: "bubble.left", detail: model.canPost ? "Be the first to write one." : nil)
@@ -234,39 +231,8 @@ private struct CommentRow: View {
 
     private var actions: some View {
         HStack(spacing: 16) {
-            Button {
-                Haptics.impact()
-                Task { await model.toggleLike(item) }
-            } label: {
-                Label {
-                    Text(item.likeCountText)
-                } icon: {
-                    Image(systemName: item.voteState == .liked ? "hand.thumbsup.fill" : "hand.thumbsup")
-                        .glyphMotion(item.voteState == .liked ? .pop : .deflate, trigger: item.voteState == .liked)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .foregroundStyle(item.voteState == .liked ? settings.accentColor : .white.opacity(0.7))
-            .accessibilityLabel("Like")
-            .accessibilityValue(item.likeCountText)
-            .accessibilityAddTraits(item.voteState == .liked ? .isSelected : [])
-
-            if item.replyContinuation != nil {
-                Button {
-                    Task { await model.toggleReplies(of: item) }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(item.replyCountText.isEmpty ? "Replies" : item.replyCountText)
-                        Image(systemName: "chevron.down")
-                            .font(.caption2.weight(.bold))
-                            .rotationEffect(.degrees(model.replies[item.id]?.isOpen == true ? 180 : 0))
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .foregroundStyle(settings.accentColor)
-            }
+            likeButton
+            repliesButton
 
             if item.isHearted {
                 Image(systemName: "heart.fill")
@@ -277,6 +243,46 @@ private struct CommentRow: View {
         }
         .font(.footnote.weight(.medium))
         .buttonStyle(ZoomPressStyle())
+    }
+
+    private var likeButton: some View {
+        let isLiked = item.voteState == .liked
+        return Button {
+            Haptics.impact()
+            Task { await model.toggleLike(item) }
+        } label: {
+            Label {
+                Text(item.likeCountText)
+            } icon: {
+                Image(systemName: isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
+                    .glyphMotion(isLiked ? .pop : .deflate, trigger: isLiked)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .foregroundStyle(isLiked ? settings.accentColor : .white.opacity(0.7))
+        .accessibilityLabel("Like")
+        .accessibilityValue(item.likeCountText)
+        .accessibilityAddTraits(isLiked ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var repliesButton: some View {
+        if item.replyContinuation != nil {
+            Button {
+                Task { await model.toggleReplies(of: item) }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(item.replyCountText.isEmpty ? "Replies" : item.replyCountText)
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.bold))
+                        .rotationEffect(.degrees(model.replies[item.id]?.isOpen == true ? 180 : 0))
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .foregroundStyle(settings.accentColor)
+        }
     }
 
     /// The comment's words, with links and timestamps that can be tapped.

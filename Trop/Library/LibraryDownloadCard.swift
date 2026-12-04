@@ -36,7 +36,7 @@ struct LibraryDownloadCard: View {
         }
     }
 
-    private func content(_ batch: DownloadManager.BatchProgress) -> some View {
+    private func content(_ batch: DownloadBatch) -> some View {
         HStack(spacing: 12) {
             Image(systemName: symbol(batch))
                 .font(.title3.weight(.semibold))
@@ -78,7 +78,7 @@ struct LibraryDownloadCard: View {
     }
 
     /// The song rows' download look: a tinted fill growing with a solid bar under it.
-    private func progressFill(_ batch: DownloadManager.BatchProgress) -> some View {
+    private func progressFill(_ batch: DownloadBatch) -> some View {
         GeometryReader { geo in
             if !batch.isDone {
                 let width = geo.size.width * CGFloat(batch.fraction)
@@ -109,19 +109,19 @@ struct LibraryDownloadCard: View {
         .accessibilityLabel("Close")
     }
 
-    private func symbol(_ batch: DownloadManager.BatchProgress) -> String {
+    private func symbol(_ batch: DownloadBatch) -> String {
         guard batch.isDone else { return "arrow.down.to.line" }
         return batch.failed > 0 ? "exclamationmark.circle.fill" : "checkmark.circle.fill"
     }
 
-    private func title(_ batch: DownloadManager.BatchProgress) -> String {
+    private func title(_ batch: DownloadBatch) -> String {
         guard batch.isDone else { return "Downloading \(batch.total) songs" }
         return batch.failed > 0
             ? "\(batch.completed) of \(batch.total) songs downloaded"
             : "\(batch.total) songs downloaded"
     }
 
-    private func detail(_ batch: DownloadManager.BatchProgress) -> String {
+    private func detail(_ batch: DownloadBatch) -> String {
         guard batch.isDone else { return "\(batch.completed + batch.failed) of \(batch.total) done" }
         guard batch.failed > 0 else { return "Ready to play offline" }
         return batch.failureReason.map { "\(batch.failed) failed. \($0)" } ?? "\(batch.failed) failed."

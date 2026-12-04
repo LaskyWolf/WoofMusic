@@ -30,7 +30,7 @@ final class PodcastDetailViewModel {
 
         do {
             let json = try await innerTube.browse(browseId: browseId)
-            let parsed = Self.parsePodcastDetail(from: json, browseId: browseId)
+            let parsed = PodcastPageParser.parsePodcastDetail(from: json, browseId: browseId)
             Log.podcastDetail.debug("title=\(parsed.title) author=\(parsed.author ?? "nil") episodes=\(parsed.episodes.count)")
             podcast = parsed
             isLoading = false
@@ -90,333 +90,6 @@ final class PodcastDetailViewModel {
     }
 }
 
-// MARK: - Parser
-
-/// Header fields extracted from the podcast browse response.
-private struct ParsedPodcastHeader {
-    var title = "Unknown Podcast"
-    var author: String?
-    var descriptionText: String?
-    var thumbnailUrl: String?
-    var isSubscribed = false
-}
-
-/// Subtitle metadata for one episode row.
-private struct ParsedEpisodeMeta {
-    var publishDate: String?
-    var viewsText: String?
-    var duration = 0
-}
-
-extension PodcastDetailViewModel {
-    static func parsePodcastDetail(from json: [String: Any], browseId: String) -> PodcastDetailInfo {
-        let header = parsePodcastHeader(from: json)
-        var episodes = collectPodcastEpisodes(from: json)
-
-        // Episodes carry no artist runs; stamp the show name so queue rows,
-        // the mini player and menus show it (matching the big player author).
-        if !episodes.isEmpty {
-            let showName = header.author ?? header.title
-            episodes = episodes.map { episode in
-                var stamped = episode
-                if stamped.artists.isEmpty {
-                    stamped.artists = [YTArtist(name: showName)]
-                }
-                return stamped
-            }
-        }
-
-        return PodcastDetailInfo(
-            title: header.title,
-            author: header.author,
-            descriptionText: header.descriptionText,
-            thumbnailUrl: header.thumbnailUrl,
-            browseId: browseId,
-            isSubscribed: header.isSubscribed,
-            episodes: episodes
-        )
-    }
-}
-
-// MARK: - Podcast header parsing
-
-extension PodcastDetailViewModel {
-    /// Reads title/author/description/artwork/subscribed state from the
-    /// immersive header, responsive header and microformat fallbacks.
-    private static func parsePodcastHeader(from json: [String: Any]) -> ParsedPodcastHeader {
-        var header = ParsedPodcastHeader()
-
-        let firstTabSection = BrowseLens.firstSectionItem(json)
-            .flatMap { $0["itemSectionRenderer"] as? [String: Any] }
-            .flatMap { ($0["contents"] as? [[String: Any]])?.first }
-            ?? BrowseLens.firstSectionItem(json)
-
-        // Podcast show pages render an immersive header at the top level
-        // (title, show description, artwork) — this is where the full
-        // show blurb lives.
-        if let topHeader = json["header"] as? [String: Any],
-           let immersive = topHeader["musicImmersiveHeaderRenderer"] as? [String: Any] {
-            applyImmersiveHeader(immersive, to: &header)
-        }
-
-        let renderer: [String: Any]? =
-            firstTabSection?["musicResponsiveHeaderRenderer"] as? [String: Any]
-            ?? (json["header"] as? [String: Any]).flatMap {
-                $0["musicDetailHeaderRenderer"] as? [String: Any]
-                ?? $0["musicResponsiveHeaderRenderer"] as? [String: Any]
-            }
-        if let renderer {
-            applyResponsiveHeader(renderer, to: &header)
-        }
-
-        // Last resort: microformat description (always present on browse pages).
-        if header.descriptionText == nil || header.descriptionText?.isEmpty == true {
-            let microformat = (json["microformat"] as? [String: Any])?["microformatDataRenderer"] as? [String: Any]
-            header.descriptionText = microformat?["description"] as? String
-        }
-        return header
-    }
-
-    private static func applyImmersiveHeader(_ immersive: [String: Any], to header: inout ParsedPodcastHeader) {
-        header.title = InnerTubeJSON.runsText(immersive["title"] as? [String: Any]) ?? header.title
-        if header.thumbnailUrl == nil {
-            header.thumbnailUrl = InnerTubeJSON.musicThumbnailURL(immersive)
-        }
-        if let descDict = immersive["description"] as? [String: Any] {
-            let shelf = descDict["musicDescriptionShelfRenderer"] as? [String: Any]
-            if let desc = ((shelf?["description"] as? [String: Any]).flatMap({ InnerTubeJSON.runsText($0) })
-                ?? InnerTubeJSON.runsText(descDict)), !desc.isEmpty {
-                header.descriptionText = desc
-            }
-        }
-        if header.author == nil {
-            header.author = InnerTubeJSON.runsTexts(immersive["subtitle"] as? [String: Any]).first
-                ?? InnerTubeJSON.runsTexts(immersive["straplineTextOne"] as? [String: Any]).first
-        }
-    }
-
-    private static func applyResponsiveHeader(_ renderer: [String: Any], to header: inout ParsedPodcastHeader) {
-        header.title = InnerTubeJSON.runsText(renderer["title"] as? [String: Any]) ?? header.title
-        header.thumbnailUrl = header.thumbnailUrl ?? InnerTubeJSON.musicThumbnailURL(renderer)
-
-        // The show blurb is usually nested one level deeper:
-        // description.musicDescriptionShelfRenderer.description.runs.
-        // Never clobber the immersive-header description already found.
-        if header.descriptionText == nil {
-            let shelf = (renderer["description"] as? [String: Any])?["musicDescriptionShelfRenderer"] as? [String: Any]
-            header.descriptionText = (shelf?["description"] as? [String: Any])
-                .flatMap { InnerTubeJSON.runsText($0) }
-                ?? (renderer["description"] as? [String: Any])
-                .flatMap { InnerTubeJSON.runsText($0) }
-                ?? (renderer["descriptionText"] as? [String: Any])
-                .flatMap { InnerTubeJSON.runsText($0) }
-                ?? renderer["description"] as? String
-        }
-
-        applyHeaderButtons(renderer, to: &header)
-        applyHeaderSubtitle(renderer, to: &header)
-    }
-
-    /// Subscribed state from the header action buttons, when present.
-    private static func applyHeaderButtons(_ renderer: [String: Any], to header: inout ParsedPodcastHeader) {
-        guard let buttons = renderer["buttons"] as? [[String: Any]] else { return }
-        for button in buttons {
-            if let toggle = button["toggleButtonRenderer"] as? [String: Any],
-               let toggled = toggle["isToggled"] as? Bool, toggled {
-                header.isSubscribed = true
-            }
-            if let subscribe = button["subscribeButtonRenderer"] as? [String: Any],
-               let subscribed = subscribe["subscribed"] as? Bool {
-                header.isSubscribed = subscribed
-            }
-        }
-    }
-
-    private static func applyHeaderSubtitle(_ renderer: [String: Any], to header: inout ParsedPodcastHeader) {
-        if header.author == nil,
-           let strapline = renderer["straplineTextOne"] as? [String: Any],
-           let runs = strapline["runs"] as? [[String: Any]],
-           let text = runs.first?["text"] as? String {
-            header.author = text
-        }
-
-        if header.author == nil || header.descriptionText == nil,
-           let subtitle = renderer["subtitle"] as? [String: Any],
-           let runs = subtitle["runs"] as? [[String: Any]] {
-            for run in runs {
-                guard let text = run["text"] as? String else { continue }
-                let trimmed = text.trimmingCharacters(in: .whitespaces)
-                if trimmed.isEmpty || trimmed == "•" { continue }
-                if header.author == nil {
-                    header.author = trimmed
-                } else if header.descriptionText == nil, trimmed.count > 3 {
-                    // Second distinct subtitle run is often the show blurb.
-                    header.descriptionText = trimmed
-                }
-            }
-        }
-
-        if header.descriptionText == nil,
-           let secondSubtitle = renderer["secondSubtitle"] as? [String: Any],
-           let text = InnerTubeJSON.runsText(secondSubtitle),
-           !text.isEmpty,
-           !text.localizedCaseInsensitiveContains("episode") {
-            header.descriptionText = text
-        }
-    }
-}
-
-// MARK: - Podcast episode parsing
-
-extension PodcastDetailViewModel {
-    /// Podcast episodes use musicMultiRowListItemRenderer inside
-    /// secondaryContents.sectionListRenderer.contents[].musicShelfRenderer.contents
-    /// or musicPlaylistShelfRenderer.contents.
-    static func collectPodcastEpisodes(from json: [String: Any]) -> [EpisodeItem] {
-        var episodes: [EpisodeItem] = []
-
-        // Primary: twoColumnBrowseResultsRenderer.secondaryContents
-        if let twoCol = (json["contents"] as? [String: Any])?["twoColumnBrowseResultsRenderer"] as? [String: Any],
-           let secondary = twoCol["secondaryContents"] as? [String: Any],
-           let sectionList = secondary["sectionListRenderer"] as? [String: Any],
-           let sectionContents = sectionList["contents"] as? [[String: Any]] {
-            for section in sectionContents {
-                if let isr = section["itemSectionRenderer"] as? [String: Any],
-                   let innerContents = isr["contents"] as? [[String: Any]] {
-                    for inner in innerContents {
-                        episodes += parseShelfContents(inner)
-                    }
-                } else {
-                    episodes += parseShelfContents(section)
-                }
-            }
-        }
-
-        // Fallback: singleColumnBrowseResultsRenderer
-        if episodes.isEmpty,
-           let sections = BrowseLens.browseSections(json) {
-            for section in sections {
-                if let isr = section["itemSectionRenderer"] as? [String: Any],
-                   let innerContents = isr["contents"] as? [[String: Any]] {
-                    for inner in innerContents {
-                        episodes += parseShelfContents(inner)
-                    }
-                } else {
-                    episodes += parseShelfContents(section)
-                }
-            }
-        }
-        return episodes
-    }
-
-    private static func parseShelfContents(_ shelfDict: [String: Any]) -> [EpisodeItem] {
-        if let shelf = shelfDict["musicShelfRenderer"] as? [String: Any],
-           let contents = shelf["contents"] as? [[String: Any]] {
-            return parseContentItems(contents)
-        }
-        if let shelf = shelfDict["musicPlaylistShelfRenderer"] as? [String: Any],
-           let contents = shelf["contents"] as? [[String: Any]] {
-            return parseContentItems(contents)
-        }
-        return []
-    }
-
-    private static func parseContentItems(_ contentItems: [[String: Any]]) -> [EpisodeItem] {
-        var result: [EpisodeItem] = []
-        for item in contentItems {
-            if let multiRow = item["musicMultiRowListItemRenderer"] as? [String: Any],
-               let episode = parseMultiRowEpisode(multiRow) {
-                result.append(episode)
-            } else if let responsive = item["musicResponsiveListItemRenderer"] as? [String: Any],
-                      let episode = EpisodeItem.from(responsive) {
-                result.append(episode)
-            }
-        }
-        return result
-    }
-
-    static func parseMultiRowEpisode(_ renderer: [String: Any]) -> EpisodeItem? {
-        guard let onTap = renderer["onTap"] as? [String: Any],
-              let watch = onTap["watchEndpoint"] as? [String: Any],
-              let videoId = watch["videoId"] as? String else { return nil }
-
-        let title = InnerTubeJSON.runsText(renderer["title"] as? [String: Any]) ?? "Unknown"
-        let thumbnailUrl = multiRowThumbnailUrl(renderer)
-        var duration = progressRendererDuration(renderer)
-        let meta = episodeSubtitleMeta(renderer, fallbackDuration: duration == 0)
-        if duration == 0 { duration = meta.duration }
-
-        // Per-episode description snippet (shown under the title like YTM).
-        let episodeDescription = (renderer["description"] as? [String: Any])
-            .flatMap { InnerTubeJSON.runsText($0) }
-            ?? renderer["description"] as? String
-
-        return EpisodeItem(
-            videoId: videoId,
-            title: title,
-            artists: [],
-            duration: duration,
-            thumbnailUrl: thumbnailUrl,
-            publishDate: meta.publishDate,
-            descriptionText: episodeDescription,
-            viewsText: meta.viewsText
-        )
-    }
-
-    private static func multiRowThumbnailUrl(_ renderer: [String: Any]) -> String? {
-        guard let thumbRenderer = renderer["thumbnail"] as? [String: Any],
-              let musicThumb = thumbRenderer["musicThumbnailRenderer"] as? [String: Any],
-              let thumb = musicThumb["thumbnail"] as? [String: Any],
-              let thumbnails = thumb["thumbnails"] as? [[String: Any]],
-              let last = thumbnails.last,
-              let url = last["url"] as? String else { return nil }
-        return url
-    }
-
-    /// Most reliable duration source: the playback progress renderer.
-    private static func progressRendererDuration(_ renderer: [String: Any]) -> Int {
-        guard let progress = renderer["playbackProgress"] as? [String: Any],
-              let progressRenderer = progress["musicPlaybackProgressRenderer"] as? [String: Any],
-              let durationText = InnerTubeJSON.runsText(progressRenderer["durationText"] as? [String: Any]),
-              !durationText.isEmpty else { return 0 }
-        return DurationFormat.parseClock(durationText)
-            ?? DurationFormat.parseSpoken(durationText)
-            ?? 0
-    }
-
-    /// Subtitle format: "17k views • 4 hr ago • 1 hr 23 mins".
-    private static func episodeSubtitleMeta(
-        _ renderer: [String: Any],
-        fallbackDuration: Bool
-    ) -> ParsedEpisodeMeta {
-        var meta = ParsedEpisodeMeta()
-        guard let subtitle = renderer["subtitle"] as? [String: Any],
-              let runs = subtitle["runs"] as? [[String: Any]] else {
-            return meta
-        }
-        let texts = runs.compactMap { $0["text"] as? String }
-        let separated = texts.filter { $0.trimmingCharacters(in: .whitespaces) != "•" }
-        for text in separated {
-            let trimmed = text.trimmingCharacters(in: .whitespaces)
-            if trimmed.isEmpty { continue }
-            let lower = trimmed.lowercased()
-            if lower.contains("ago") {
-                // Relative date ("4 hr ago") — never a duration.
-                if meta.publishDate == nil { meta.publishDate = trimmed }
-            } else if trimmed.contains(":") {
-                if fallbackDuration, meta.duration == 0 { meta.duration = DurationFormat.parseClock(trimmed) ?? 0 }
-            } else if fallbackDuration, meta.duration == 0, let spoken = DurationFormat.parseSpoken(trimmed) {
-                meta.duration = spoken
-            } else if lower.contains("view") || lower.contains("listening") || lower.contains("download") {
-                meta.viewsText = trimmed
-            } else if meta.publishDate == nil {
-                meta.publishDate = trimmed
-            }
-        }
-        return meta
-    }
-}
-
 // MARK: - View
 
 struct PodcastDetailView: View {
@@ -436,7 +109,6 @@ struct PodcastDetailView: View {
             error: viewModel.error,
             data: viewModel.podcast,
             noun: "podcast",
-            emptyIcon: "antenna.radiowaves.left.and.right",
             retry: { await viewModel.load() }
         ) { podcast in
             podcastContent(for: podcast)
@@ -481,48 +153,7 @@ struct PodcastDetailView: View {
                         .padding(.top, 4)
                 }
             } buttons: {
-                Menu {
-                    Button(
-                        viewModel.isSubscribed ? "Unsubscribe" : "Subscribe",
-                        systemImage: viewModel.isSubscribed ? "minus.circle" : "plus.circle"
-                    ) { Task { await viewModel.toggleSubscribe() } }
-                    if let url = URL(string: "https://music.youtube.com/browse/\(podcast.browseId)") {
-                        ShareLink(item: url) {
-                            Label("Share", systemImage: "square.and.arrow.up")
-                        }
-                    }
-                    Section {
-                        Button("Play All", systemImage: "play.fill") { playAll(podcast) }
-                        SongsMenuActions(songs: podcast.episodes.map { $0.toSongItem() })
-                    }
-                    .disabled(podcast.episodes.isEmpty)
-                } label: {
-                    HeaderRoundIcon(systemImage: "ellipsis")
-                        .accessibilityLabel("More options")
-                }
-                .menuOrder(.fixed)
-                .bouncesOnTap()
-
-                Button(action: {
-                    tappedSubscribe = true
-                    Task { await viewModel.toggleSubscribe() }
-                }, label: {
-                    HeaderRoundIcon(
-                        systemImage: viewModel.isSubscribed ? "bookmark.fill" : "bookmark",
-                        tint: viewModel.isSubscribed ? SettingsStore.shared.accentColor : .primary,
-                        motion: tappedSubscribe ? (viewModel.isSubscribed ? .bookmarkDrop : .deflate) : nil,
-                        trigger: viewModel.isSubscribed
-                    )
-                })
-                .accessibilityLabel(viewModel.isSubscribed ? "Unsubscribe from podcast" : "Subscribe to podcast")
-
-                if !podcast.episodes.isEmpty {
-                    Button(action: { playOrResume(podcast) }, label: {
-                        HeaderRoundIcon(systemImage: "play.fill", primary: SettingsStore.shared.accentColor)
-                    })
-                    .buttonStyle(IconPressStyle(motion: .playAll))
-                    .accessibilityLabel("Play")
-                }
+                headerButtons(for: podcast)
             }
 
             if let desc = podcast.descriptionText, !desc.isEmpty {
@@ -532,6 +163,60 @@ struct PodcastDetailView: View {
             }
         }
         .detailHeaderBackdrop(url: podcast.thumbnailUrl)
+    }
+
+    /// More options, subscribe, and play or resume.
+    @ViewBuilder
+    private func headerButtons(for podcast: PodcastDetailInfo) -> some View {
+        optionsMenu(for: podcast)
+        subscribeButton
+
+        if !podcast.episodes.isEmpty {
+            Button(action: { playOrResume(podcast) }, label: {
+                HeaderRoundIcon(systemImage: "play.fill", primary: SettingsStore.shared.accentColor)
+            })
+            .buttonStyle(IconPressStyle(motion: .playAll))
+            .accessibilityLabel("Play")
+        }
+    }
+
+    private func optionsMenu(for podcast: PodcastDetailInfo) -> some View {
+        Menu {
+            Button(
+                viewModel.isSubscribed ? "Unsubscribe" : "Subscribe",
+                systemImage: viewModel.isSubscribed ? "minus.circle" : "plus.circle"
+            ) { Task { await viewModel.toggleSubscribe() } }
+            if let url = URL(string: "https://music.youtube.com/browse/\(podcast.browseId)") {
+                ShareLink(item: url) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+            }
+            Section {
+                Button("Play All", systemImage: "play.fill") { playAll(podcast) }
+                SongsMenuActions(songs: podcast.episodes.map { $0.toSongItem() })
+            }
+            .disabled(podcast.episodes.isEmpty)
+        } label: {
+            HeaderRoundIcon(systemImage: "ellipsis")
+                .accessibilityLabel("More options")
+        }
+        .menuOrder(.fixed)
+        .bouncesOnTap()
+    }
+
+    private var subscribeButton: some View {
+        Button(action: {
+            tappedSubscribe = true
+            Task { await viewModel.toggleSubscribe() }
+        }, label: {
+            HeaderRoundIcon(
+                systemImage: viewModel.isSubscribed ? "bookmark.fill" : "bookmark",
+                tint: viewModel.isSubscribed ? SettingsStore.shared.accentColor : .primary,
+                motion: tappedSubscribe ? (viewModel.isSubscribed ? .bookmarkDrop : .deflate) : nil,
+                trigger: viewModel.isSubscribed
+            )
+        })
+        .accessibilityLabel(viewModel.isSubscribed ? "Unsubscribe from podcast" : "Subscribe to podcast")
     }
 
     private func kindLine(for podcast: PodcastDetailInfo) -> String {
@@ -735,6 +420,7 @@ private struct EpisodeDialTile: View {
 
     static let size = CGSize(width: 160, height: 286)
     static let artSize: CGFloat = 118
+    private static let statusHeight: CGFloat = 16
 
     init(episode: EpisodeItem, onPlay: @escaping () -> Void) {
         self.episode = episode
@@ -778,7 +464,9 @@ private struct EpisodeDialTile: View {
         HStack(spacing: 4) {
             EpisodeStatusTag(isCurrent: isCurrent, saved: saved)
             Spacer(minLength: 0)
+            // The sticker is taller than this row, and the card's height is fixed.
             DownloadedBadge(videoId: episode.videoId)
+                .frame(height: Self.statusHeight)
             if episode.duration > 0 {
                 Text(episode.duration.formattedDuration)
                     .font(.caption2.weight(.semibold))
@@ -786,7 +474,7 @@ private struct EpisodeDialTile: View {
                     .foregroundStyle(.white.opacity(0.75))
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 16, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: Self.statusHeight, alignment: .leading)
         .padding(.bottom, 6)
 
         AsyncImageView(url: episode.thumbnailUrl)

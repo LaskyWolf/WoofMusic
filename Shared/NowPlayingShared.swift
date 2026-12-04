@@ -66,11 +66,9 @@ struct StatsSnapshot: Codable, Hashable {
     }
 
     struct Badge: Codable, Hashable {
-        var emoji: String
+        var kind: BadgeKind
         var name: String
         var isUnlocked: Bool
-        /// Light and dark gem colours as 0xRRGGBB.
-        var colors: [UInt32]
     }
 
     var monthName: String

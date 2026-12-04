@@ -21,6 +21,14 @@ func topViewController() -> UIViewController? {
     return top
 }
 
+/// Shows a message above whatever is on screen.
+@MainActor
+func showAlert(title: String, message: String) {
+    let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+    topViewController()?.present(alert, animated: true)
+}
+
 /// Presents a `UIActivityViewController` above whatever is on screen.
 /// Pass `afterDismiss` when the sheet must close first (presentation is then
 /// deferred slightly so the dismiss animation wins the window).

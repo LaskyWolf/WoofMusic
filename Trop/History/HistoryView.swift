@@ -10,7 +10,7 @@ import SwiftUI
 struct HistoryScreenView: View {
     @State private var viewModel = HistoryViewModel()
     @State private var isSelecting = false
-    @State private var selectedEvents: Set<Event> = []
+    @State private var selectedEvents: Set<PlayEvent> = []
     @State private var query = ""
 
     private var displayableDays: [HistoryDay] {
@@ -29,7 +29,7 @@ struct HistoryScreenView: View {
     }
 
     /// Only plays from this app can be selected and deleted.
-    private var allEvents: [Event] {
+    private var allEvents: [PlayEvent] {
         displayableDays.flatMap(\.rows).compactMap(\.event)
     }
 
@@ -60,7 +60,11 @@ struct HistoryScreenView: View {
         .toolbar {
             toolbarContent
         }
-        .task { await viewModel.load() }
+        .task {
+            PlaySync.shared.start()
+            await viewModel.load()
+        }
+        .onChange(of: PlaySync.shared.changes) { Task { await viewModel.loadLocal() } }
     }
 
     /// Day titles and song rows, like the loaded list.
@@ -163,13 +167,12 @@ struct HistoryScreenView: View {
             SongRowView(
                 song: row.song,
                 artSize: DesignTokens.artSmall, artRadius: DesignTokens.cardRadius,
-                onTap: { if !isSelecting { play(row.song) } },
-                showsMenuButton: false
+                onTap: { if !isSelecting { play(row.song) } }
             )
         }
     }
 
-    private func localRow(_ song: SongItem, event: Event) -> some View {
+    private func localRow(_ song: SongItem, event: PlayEvent) -> some View {
         let isSelected = selectedEvents.contains(event)
         return SongRowView(
             song: song,
@@ -190,8 +193,7 @@ struct HistoryScreenView: View {
             onSelect: {
                 isSelecting = true
                 selectedEvents = [event]
-            },
-            showsMenuButton: false
+            }
         )
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) {

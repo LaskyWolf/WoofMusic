@@ -80,86 +80,13 @@ extension LyricsRomanizer {
         let bare = String(String.UnicodeScalarView(scalars))
         if let hit = hebrewWordOverrides[bare] { return hit }
 
+        let values = scalars.map(\.value)
         var phonemes: [Phoneme] = []
         var i = 0
-
-        func base(_ idx: Int) -> UInt32 {
-            idx < scalars.count ? scalars[idx].value : 0
-        }
-
-        while i < scalars.count {
-            let value = base(i)
-            let isLast = i == scalars.count - 1
-            let next = base(i + 1)
-            let prev = i > 0 ? base(i - 1) : 0
-
-            func add(_ text: String, vowel: Bool = false) {
-                phonemes.append((text, vowel))
-            }
-
-            switch value {
-            case 0x05D0: // א — vowel marker in ktiv male
-                if i == 0, next == 0x05D5 {
-                    add("o", vowel: true); i += 2; continue
-                }
-                if i == 0, next == 0x05D9 {
-                    add("ei", vowel: true); i += 1; continue
-                }
-                add("a", vowel: true)
-            case 0x05D4: // ה
-                if i == 0, next == 0x05D5 {
-                    add("ho", vowel: true); i += 2; continue
-                }
-                if i == 0, next == 0x05D9 {
-                    add("hi", vowel: true); i += 2; continue
-                }
-                if i == 0 {
-                    add("ha", vowel: true)
-                } else if isLast {
-                    add("a", vowel: true)
-                } else {
-                    add("h")
-                }
-            case 0x05D5: // ו
-                if i == 0 {
-                    add("ve", vowel: true)
-                } else if prev == 0x05D5 {
-                    add("v")
-                } else if isLast {
-                    add("u", vowel: true)
-                } else {
-                    add("o", vowel: true)
-                }
-            case 0x05D9: // י
-                if i == 0 {
-                    add("y")
-                } else {
-                    add("i", vowel: true)
-                }
-            case 0x05E2: // ע — silent glottal, usually a vowel marker
-                if i == 0, next == 0x05D9 {
-                    // י carries the vowel
-                } else {
-                    add("a", vowel: true)
-                }
-            case 0x05D1: // ב
-                add(i == 0 ? "b" : "v")
-            case 0x05DB, 0x05DA: // כ / ך
-                if value == 0x05DA {
-                    add("ech", vowel: true) // לך → lech
-                } else {
-                    add(i == 0 ? "k" : "ch")
-                }
-            case 0x05E4, 0x05E3: // פ / ף
-                add(i == 0 && value == 0x05E4 ? "p" : "f")
-            default:
-                if let mapped = unpointedSimple[value] {
-                    add(mapped)
-                } else {
-                    add(UnicodeScalar(value).map(String.init) ?? "")
-                }
-            }
-            i += 1
+        while i < values.count {
+            let letter = unpointedHebrewLetter(values, at: i)
+            if let phoneme = letter.phoneme { phonemes.append(phoneme) }
+            i += letter.length
         }
 
         // Epenthetic "e" between adjacent consonants keeps ktiv-chaser
@@ -169,14 +96,74 @@ extension LyricsRomanizer {
         return phonemes.map(\.text).joined()
     }
 
+    /// The phoneme for one unpointed letter (nil when silent) and how many
+    /// letters it consumes.
+    private typealias UnpointedLetter = (phoneme: Phoneme?, length: Int)
+
+    private static func unpointedHebrewLetter(_ values: [UInt32], at i: Int) -> UnpointedLetter {
+        let atStart = i == 0
+        let next = i + 1 < values.count ? values[i + 1] : 0
+        let isLast = i == values.count - 1
+        switch values[i] {
+        case 0x05D0:
+            return unpointedAlef(atStart: atStart, next: next)
+        case 0x05D4:
+            return unpointedHe(atStart: atStart, next: next, isLast: isLast)
+        case 0x05D5:
+            let previous = i > 0 ? values[i - 1] : 0
+            return (unpointedVav(atStart: atStart, previous: previous, isLast: isLast), 1)
+        default:
+            return (unpointedLetter(values[i], atStart: atStart, next: next), 1)
+        }
+    }
+
+    /// א — vowel marker in ktiv male.
+    private static func unpointedAlef(atStart: Bool, next: UInt32) -> UnpointedLetter {
+        if atStart, next == 0x05D5 { return (("o", true), 2) }
+        if atStart, next == 0x05D9 { return (("ei", true), 1) }
+        return (("a", true), 1)
+    }
+
+    /// ה — "ha" word-initially, "a" word-finally.
+    private static func unpointedHe(atStart: Bool, next: UInt32, isLast: Bool) -> UnpointedLetter {
+        if atStart, next == 0x05D5 { return (("ho", true), 2) }
+        if atStart, next == 0x05D9 { return (("hi", true), 2) }
+        if atStart { return (("ha", true), 1) }
+        return (isLast ? ("a", true) : ("h", false), 1)
+    }
+
+    /// ו — "ve" word-initially, consonant when doubled, else o/u.
+    private static func unpointedVav(atStart: Bool, previous: UInt32, isLast: Bool) -> Phoneme {
+        if atStart { return ("ve", true) }
+        if previous == 0x05D5 { return ("v", false) }
+        return isLast ? ("u", true) : ("o", true)
+    }
+
+    private static func unpointedLetter(_ value: UInt32, atStart: Bool, next: UInt32) -> Phoneme? {
+        // ע — silent glottal, usually a vowel marker; word-initially
+        // before י, the י carries the vowel.
+        if value == 0x05E2 { return atStart && next == 0x05D9 ? nil : ("a", true) }
+        if let forms = unpointedPositional[value] { return atStart ? forms.initial : forms.medial }
+        return (unpointedSimple[value] ?? UnicodeScalar(value).map(String.init) ?? "", false)
+    }
+
+    /// Letters read differently word-initially and elsewhere.
+    private static let unpointedPositional: [UInt32: (initial: Phoneme, medial: Phoneme)] = [
+        0x05D9: (("y", false), ("i", true)),        // י
+        0x05D1: (("b", false), ("v", false)),       // ב
+        0x05DB: (("k", false), ("ch", false)),      // כ
+        0x05DA: (("ech", true), ("ech", true)),     // ך — לך → lech
+        0x05E4: (("p", false), ("f", false))        // פ
+    ]
+
     /// Context-free one-letter sounds for the unpointed fallback rules.
-    /// Letters whose reading depends on position (ב כ ך פ ף ו י ע א ה)
-    /// are handled in the switch above.
+    /// Letters whose reading depends on context (ב כ ך פ ו י ע א ה)
+    /// are handled above.
     private static let unpointedSimple: [UInt32: String] = [
         0x05D2: "g", 0x05D3: "d", 0x05D6: "z", 0x05D7: "ch", 0x05D8: "t",
         0x05DC: "l", 0x05DE: "m", 0x05DD: "m", 0x05E0: "n", 0x05DF: "n",
         0x05E1: "s", 0x05E6: "ts", 0x05E5: "ts", 0x05E7: "k", 0x05E8: "r",
-        0x05E9: "sh", 0x05EA: "t"
+        0x05E9: "sh", 0x05EA: "t", 0x05E3: "f"
     ]
 
     // MARK: - Pointed (nikud) Hebrew
@@ -202,122 +189,126 @@ extension LyricsRomanizer {
                 continue
             }
 
-            // Collect the points attached to this letter.
-            var j = i + 1
-            var hasDagesh = false
-            var sinDot = false
-            var nikud: UInt32?
-            while j < scalars.count, isHebrewPoint(scalars[j].value) {
-                switch scalars[j].value {
-                case 0x05BC: hasDagesh = true               // dagesh
-                case 0x05C2: sinDot = true                  // sin dot
-                case 0x05B0...0x05BB: nikud = scalars[j].value
-                default: break                              // cantillation etc.
-                }
-                j += 1
-            }
-
+            let points = hebrewPoints(scalars, from: i + 1)
             let context = NikudContext(
                 atWordStart: atWordStart,
                 previousHadSheva: previousHadSheva,
                 previousVowelLong: previousVowelLong,
-                hasDagesh: hasDagesh,
+                hasDagesh: points.hasDagesh,
                 isBegadkefat: isHebrewBegadkefat(value),
-                nextBaseIndex: j,
+                nextBaseIndex: points.end,
                 scalars: scalars
             )
-            let vowelResult = hebrewVowel(for: nikud, context: context)
-            var vowel = vowelResult.sound
-            let hadSheva = nikud == 0x05B0
+            let vowel = hebrewVowel(for: points.nikud, context: context)
 
-            // ו — shuruk / holam male / consonant vav.
-            if value == 0x05D5 {
-                if hasDagesh {
-                    out += "u"
-                } else if nikud == 0x05B9 {
-                    out += "o"
-                } else if nikud == nil, endsWithVowel(out, "ou") {
-                    // Bare vav prolongs an o/u vowel — silent mater.
-                } else {
-                    out += "v"
-                    out += vowel
-                }
-                previousHadSheva = hadSheva
-                previousVowelLong = true // shuruk is long
-                previousNikud = nikud
-                atWordStart = false
-                i = j
-                continue
+            if let mater = pointedMaleLetter(value, points, vowel: vowel.sound, atWordStart: atWordStart, after: out) {
+                out += mater
+                previousVowelLong = true // shuruk and hiriq male are long
+            } else {
+                out += pointedHebrewSyllable(value, points, vowel: vowel.sound, previousNikud: previousNikud, after: out, scalars)
+                // Long vowels keep a following sheva vocal: tsere, holam, and
+                // qamats gadol (qatan — before a sheva-letter — is short).
+                previousVowelLong = vowel.isLong
             }
-
-            // יִ — hiriq male; word-initially the yod is a consonant ("yi").
-            if value == 0x05D9, nikud == 0x05B4 {
-                out += atWordStart ? "yi" : "i"
-                previousHadSheva = false
-                previousVowelLong = true // hiriq male is long
-                previousNikud = nikud
-                atWordStart = false
-                i = j
-                continue
-            }
-
-            var consonant = hebrewConsonant(value, hasDagesh: hasDagesh, sinDot: sinDot)
-
-            // Silent glottals: alef/`ayin carry vowels but no sound of their
-            // own in casual romanization — EXCEPT hataf-vowel alef/`ayin
-            // right after another vowel keeps its break audible
-            // (הַאֲזִין → ha'azin).
-            if value == 0x05D0 || value == 0x05E2 {
-                consonant = ""
-                let isHataf = nikud == 0x05B1 || nikud == 0x05B2 || nikud == 0x05B3
-                if isHataf, !vowel.isEmpty, endsWithVowel(out, "aeiou") {
-                    out += "'"
-                }
-            }
-
-            // Word-final ה is silent.
-            if value == 0x05D4 {
-                var k = j
-                while k < scalars.count, isHebrewPoint(scalars[k].value) { k += 1 }
-                if k >= scalars.count || !isHebrewBase(scalars[k].value) {
-                    consonant = ""
-                }
-            }
-
-            // Bare matres: silent yod after "i", male "i" after tsere/segol,
-            // silent vav after "o"/"u".
-            if nikud == nil {
-                if value == 0x05D9 {
-                    if endsWithVowel(out, "i") {
-                        consonant = ""
-                    } else if previousNikud == 0x05B5 || previousNikud == 0x05B6 {
-                        consonant = ""
-                        vowel = "i"
-                    }
-                } else if value == 0x05D5, endsWithVowel(out, "ou") {
-                    consonant = ""
-                }
-            }
-
-            out += consonant
-            out += vowel
-
-            previousHadSheva = hadSheva
-            previousNikud = nikud
-            // Long vowels keep a following sheva vocal: tsere, holam, and
-            // qamats gadol (qatan — before a sheva-letter — is short).
-            previousVowelLong =
-                nikud == 0x05B5 || nikud == 0x05B9
-                || (nikud == 0x05B8 && !nextBaseHasSheva(j, scalars))
+            previousHadSheva = points.nikud == 0x05B0
+            previousNikud = points.nikud
             atWordStart = false
-            i = j
+            i = points.end
         }
         return out
+    }
+
+    /// The points attached to a base letter.
+    private struct HebrewPoints {
+        /// Index of the first scalar after the points.
+        var end: Int
+        var hasDagesh = false
+        var sinDot = false
+        var nikud: UInt32?
+    }
+
+    private static func hebrewPoints(_ scalars: [Unicode.Scalar], from start: Int) -> HebrewPoints {
+        var points = HebrewPoints(end: start)
+        while points.end < scalars.count, isHebrewPoint(scalars[points.end].value) {
+            switch scalars[points.end].value {
+            case 0x05BC: points.hasDagesh = true                    // dagesh
+            case 0x05C2: points.sinDot = true                       // sin dot
+            case 0x05B0...0x05BB: points.nikud = scalars[points.end].value
+            default: break                                          // cantillation etc.
+            }
+            points.end += 1
+        }
+        return points
+    }
+
+    /// ו (shuruk / holam male / consonant vav) and hiriq-male יִ, which
+    /// carry a long vowel; nil for every other letter.
+    private static func pointedMaleLetter(
+        _ value: UInt32,
+        _ points: HebrewPoints,
+        vowel: String,
+        atWordStart: Bool,
+        after out: String
+    ) -> String? {
+        // יִ — hiriq male; word-initially the yod is a consonant ("yi").
+        if value == 0x05D9, points.nikud == 0x05B4 { return atWordStart ? "yi" : "i" }
+        guard value == 0x05D5 else { return nil }
+        if points.hasDagesh { return "u" }
+        if points.nikud == 0x05B9 { return "o" }
+        // Bare vav prolongs an o/u vowel — silent mater.
+        if points.nikud == nil, endsWithVowel(out, "ou") { return "" }
+        return "v" + vowel
+    }
+
+    /// Consonant + vowel for every letter except ו and hiriq-male יִ.
+    private static func pointedHebrewSyllable(
+        _ value: UInt32,
+        _ points: HebrewPoints,
+        vowel: String,
+        previousNikud: UInt32?,
+        after out: String,
+        _ scalars: [Unicode.Scalar]
+    ) -> String {
+        // Silent glottals: alef/`ayin carry vowels but no sound of their
+        // own in casual romanization — EXCEPT hataf-vowel alef/`ayin
+        // right after another vowel keeps its break audible
+        // (הַאֲזִין → ha'azin).
+        if value == 0x05D0 || value == 0x05E2 {
+            return hebrewGlottalBreak(points.nikud, vowel: vowel, after: out) + vowel
+        }
+        // Word-final ה is silent.
+        if value == 0x05D4, isHebrewWordEnd(scalars, from: points.end) { return vowel }
+        // Bare matres: silent yod after "i", male "i" after tsere/segol.
+        if value == 0x05D9, points.nikud == nil, let mater = bareHebrewYod(previousNikud: previousNikud, after: out) {
+            return mater
+        }
+        return hebrewConsonant(value, hasDagesh: points.hasDagesh, sinDot: points.sinDot) + vowel
     }
 
     private static func endsWithVowel(_ string: String, _ set: String) -> Bool {
         guard let last = string.last else { return false }
         return set.contains(last)
+    }
+
+    /// Hataf-vowel alef/`ayin after a vowel keeps its glottal break.
+    private static func hebrewGlottalBreak(_ nikud: UInt32?, vowel: String, after out: String) -> String {
+        let isHataf = nikud == 0x05B1 || nikud == 0x05B2 || nikud == 0x05B3
+        return isHataf && !vowel.isEmpty && endsWithVowel(out, "aeiou") ? "'" : ""
+    }
+
+    /// Whether no base letter follows the points ending at `start`.
+    private static func isHebrewWordEnd(_ scalars: [Unicode.Scalar], from start: Int) -> Bool {
+        var k = start
+        while k < scalars.count, isHebrewPoint(scalars[k].value) { k += 1 }
+        return k >= scalars.count || !isHebrewBase(scalars[k].value)
+    }
+
+    /// Bare yod: silent after "i", male "i" after tsere/segol; nil when it
+    /// is a plain consonant.
+    private static func bareHebrewYod(previousNikud: UInt32?, after out: String) -> String? {
+        if endsWithVowel(out, "i") { return "" }
+        if previousNikud == 0x05B5 || previousNikud == 0x05B6 { return "i" }
+        return nil
     }
 
     /// Letter state for niqqud resolution.
@@ -340,42 +331,35 @@ extension LyricsRomanizer {
 
         switch nikud {
         case 0x05B0:
-            // Sheva na (vocal): word-initial, second of two consecutive
-            // shevas, or under a dagesh'd non-begadkefat letter. After long
-            // vowels it stays silent per modern Israeli usage.
-            if context.atWordStart || context.previousHadSheva {
-                return ("e", false)
-            }
-            if context.hasDagesh && !context.isBegadkefat {
-                return ("e", false)
-            }
-            return ("", false)
+            return isVocalSheva(context) ? ("e", false) : ("", false)
         case 0x05B8:
             // Qamats qatan (short "o") in closed unstressed syllables;
             // otherwise long "a".
             return nextBaseHasSheva(context.nextBaseIndex, context.scalars) ? ("o", false) : ("a", true)
-        case 0x05B3:
-            return ("o", false)                         // hataf qamats
-        case 0x05B1:
-            return ("e", false)                         // hataf segol
-        case 0x05B2:
-            return ("a", false)                         // hataf patah
-        case 0x05B4:
-            return ("i", false)                         // hiriq (short unless male)
-        case 0x05B5:
-            return ("e", true)                          // tsere
-        case 0x05B6:
-            return ("e", false)                         // segol
-        case 0x05B7:
-            return ("a", false)                         // patah
-        case 0x05B9:
-            return ("o", true)                          // holam
-        case 0x05BB:
-            return ("u", false)                         // qubuts
         default:
-            return ("", false)
+            return hebrewVowels[nikud] ?? ("", false)
         }
     }
+
+    /// Sheva na (vocal): word-initial, second of two consecutive
+    /// shevas, or under a dagesh'd non-begadkefat letter. After long
+    /// vowels it stays silent per modern Israeli usage.
+    private static func isVocalSheva(_ context: NikudContext) -> Bool {
+        context.atWordStart || context.previousHadSheva
+            || (context.hasDagesh && !context.isBegadkefat)
+    }
+
+    private static let hebrewVowels: [UInt32: (sound: String, isLong: Bool)] = [
+        0x05B3: ("o", false),                           // hataf qamats
+        0x05B1: ("e", false),                           // hataf segol
+        0x05B2: ("a", false),                           // hataf patah
+        0x05B4: ("i", false),                           // hiriq (short unless male)
+        0x05B5: ("e", true),                            // tsere
+        0x05B6: ("e", false),                           // segol
+        0x05B7: ("a", false),                           // patah
+        0x05B9: ("o", true),                            // holam
+        0x05BB: ("u", false)                            // qubuts
+    ]
 
     /// Whether the next base letter carries a sheva (for the qamats-qatan rule).
     private static func nextBaseHasSheva(_ index: Int, _ scalars: [Unicode.Scalar]) -> Bool {
@@ -413,35 +397,44 @@ extension LyricsRomanizer {
     }
 
     private static func hebrewConsonant(_ value: UInt32, hasDagesh: Bool, sinDot: Bool) -> String {
-        switch value {
-        case 0x05D0: return "'"                       // א
-        case 0x05D1: return hasDagesh ? "b" : "v"     // ב
-        case 0x05D2: return "g"                       // ג
-        case 0x05D3: return "d"                       // ד
-        case 0x05D4: return "h"                       // ה
-        case 0x05D5: return "v"                       // ו
-        case 0x05D6: return "z"                       // ז
-        case 0x05D7: return "ch"                      // ח
-        case 0x05D8: return "t"                       // ט
-        case 0x05D9: return "y"                       // י
-        case 0x05DA: return "ch"                      // ך
-        case 0x05DB: return hasDagesh ? "k" : "ch"    // כ
-        case 0x05DC: return "l"                       // ל
-        case 0x05DE: return "m"                       // מ
-        case 0x05DD: return "m"                       // ם
-        case 0x05E0: return "n"                       // נ
-        case 0x05DF: return "n"                       // ן
-        case 0x05E1: return "s"                       // ס
-        case 0x05E2: return "'"                       // ע
-        case 0x05E3: return "f"                       // ף
-        case 0x05E4: return hasDagesh ? "p" : "f"     // פ
-        case 0x05E6: return "ts"                      // צ
-        case 0x05E5: return "ts"                      // ץ
-        case 0x05E7: return "k"                       // ק
-        case 0x05E8: return "r"                       // ר
-        case 0x05E9: return sinDot ? "s" : "sh"       // ש
-        case 0x05EA: return "t"                       // ת
-        default: return ""
-        }
+        if value == 0x05E9 { return sinDot ? "s" : "sh" }     // ש
+        if hasDagesh, let hard = hebrewDageshConsonants[value] { return hard }
+        return hebrewConsonants[value] ?? ""
     }
+
+    /// ב כ פ with dagesh.
+    private static let hebrewDageshConsonants: [UInt32: String] = [
+        0x05D1: "b",                                    // ב
+        0x05DB: "k",                                    // כ
+        0x05E4: "p"                                     // פ
+    ]
+
+    private static let hebrewConsonants: [UInt32: String] = [
+        0x05D0: "'",                                    // א
+        0x05D1: "v",                                    // ב
+        0x05D2: "g",                                    // ג
+        0x05D3: "d",                                    // ד
+        0x05D4: "h",                                    // ה
+        0x05D5: "v",                                    // ו
+        0x05D6: "z",                                    // ז
+        0x05D7: "ch",                                   // ח
+        0x05D8: "t",                                    // ט
+        0x05D9: "y",                                    // י
+        0x05DA: "ch",                                   // ך
+        0x05DB: "ch",                                   // כ
+        0x05DC: "l",                                    // ל
+        0x05DE: "m",                                    // מ
+        0x05DD: "m",                                    // ם
+        0x05E0: "n",                                    // נ
+        0x05DF: "n",                                    // ן
+        0x05E1: "s",                                    // ס
+        0x05E2: "'",                                    // ע
+        0x05E3: "f",                                    // ף
+        0x05E4: "f",                                    // פ
+        0x05E6: "ts",                                   // צ
+        0x05E5: "ts",                                   // ץ
+        0x05E7: "k",                                    // ק
+        0x05E8: "r",                                    // ר
+        0x05EA: "t"                                     // ת
+    ]
 }

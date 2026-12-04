@@ -208,46 +208,42 @@ struct MiniPlayerBarView: View {
 
     private func dragGesture(pageWidth: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 10, coordinateSpace: .local)
-            .onChanged { value in
-                guard !isCommitting else { return }
-                if dragAxis == nil {
-                    dragAxis = abs(value.translation.width) > abs(value.translation.height)
-                        ? .horizontal
-                        : .vertical
-                }
-                guard dragAxis == .horizontal else { return }
-
-                let minOffset = np.hasNext ? -pageWidth : 0
-                let maxOffset = np.hasPrevious ? pageWidth : 0
-                dragOffset = min(max(value.translation.width, minOffset), maxOffset)
-            }
+            .onChanged { value in dragChanged(value.translation, pageWidth: pageWidth) }
             .onEnded { value in
                 guard !isCommitting else { return }
                 defer { dragAxis = nil }
-
                 switch dragAxis {
                 case .horizontal:
-                    if dragOffset <= -pageWidth * TrackSwipe.commitFraction, np.hasNext {
-                        TrackSwipe.commit(.next, pageWidth: pageWidth, offset: $dragOffset, isCommitting: $isCommitting)
-                    } else if dragOffset >= pageWidth * TrackSwipe.commitFraction, np.hasPrevious {
-                        TrackSwipe.commit(.previous, pageWidth: pageWidth, offset: $dragOffset, isCommitting: $isCommitting)
-                    } else {
-                        withAnimation(TrackSwipe.springBack) {
-                            dragOffset = 0
-                        }
-                    }
+                    TrackSwipe.release(at: dragOffset, pageWidth: pageWidth, offset: $dragOffset, isCommitting: $isCommitting)
                 case .vertical:
-                    if value.translation.height < -40 {
-                        onExpand()
-                    } else if value.translation.height > 40 {
-                        // Swiping the bar down closes it: the song stops and the queue empties.
-                        Haptics.medium()
-                        Task { await np.stopAndClear() }
-                    }
+                    verticalSwipeEnded(value.translation.height)
                 case nil:
                     break
                 }
             }
+    }
+
+    private func dragChanged(_ translation: CGSize, pageWidth: CGFloat) {
+        guard !isCommitting else { return }
+        // The first movement decides: sideways changes song, up or down opens or closes.
+        if dragAxis == nil {
+            dragAxis = abs(translation.width) > abs(translation.height) ? .horizontal : .vertical
+        }
+        guard dragAxis == .horizontal else { return }
+        // The bar only follows the finger towards a song that exists.
+        let minOffset = np.hasNext ? -pageWidth : 0
+        let maxOffset = np.hasPrevious ? pageWidth : 0
+        dragOffset = min(max(translation.width, minOffset), maxOffset)
+    }
+
+    /// Up opens the player. Down closes the bar: the song stops and the queue empties.
+    private func verticalSwipeEnded(_ height: CGFloat) {
+        if height < -40 {
+            onExpand()
+        } else if height > 40 {
+            Haptics.medium()
+            Task { await np.stopAndClear() }
+        }
     }
 }
 
@@ -274,7 +270,8 @@ private struct MiniPlayerProgressLine: View {
 /// resolution, else the ytimg default.
 @MainActor
 private func miniArtworkURL(for song: SongItem) -> URL? {
-    URL(string: ArtworkURLs.highRes(song.thumbnailUrl) ?? NowPlaying.artworkURL(for: song.videoId))
+    if let saved = DownloadCovers.shared.fileURL(for: song.videoId) { return saved }
+    return DownloadCovers.shared.address(for: song.videoId, url: ArtworkURLs.highRes(song.thumbnailUrl)).flatMap(URL.init(string:))
 }
 
 /// A queued song's cover. The full player's swipe pages use it too, so both

@@ -50,3 +50,19 @@ enum LyricsText {
             .map { LyricLine(text: $0, startTime: nil) }
     }
 }
+
+enum LyricsError: Error, LocalizedError {
+    case invalidURL
+    case notFound
+    case decodingFailed
+    case requestFailed(Int)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidURL: return "Invalid lyrics request URL"
+        case .notFound: return "Lyrics not found"
+        case .decodingFailed: return "Failed to decode lyrics response"
+        case .requestFailed(let code): return "Lyrics request failed (HTTP \(code))"
+        }
+    }
+}

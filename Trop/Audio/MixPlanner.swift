@@ -7,7 +7,7 @@ import Foundation
 
 /// Decides where a transition between two songs starts and how it runs,
 /// from the analysis of the outgoing song's end and the incoming song's
-/// start. Pure math, tested by `scripts/check_track_analyzer.py`.
+/// start. Pure math, tested by `MixPlannerTests`.
 enum MixPlanner {
     struct Mix: Equatable {
         /// Outgoing position where the transition starts, in seconds.
@@ -77,7 +77,21 @@ enum MixPlanner {
         if let outBPM = tail?.bpm, let inBPM = head?.bpm, abs(outBPM / inBPM - 1) <= maxTempoNudge {
             speed = outBPM / inBPM
         }
-        return Mix(fadeStart: fadeStart, fadeLength: fadeLength, inStart: max(0, inStart), speed: speed)
+        inStart = max(0, inStart)
+        // Both singing over each other: the incoming song is held down until the outgoing line ends.
+        var duckUntil: Double?
+        if let tail, let head,
+           let end = tail.lastVocalEnd(in: (fadeStart - tailStart)..<(fadeStart - tailStart + fadeLength)),
+           head.hasVocals(in: inStart..<(inStart + fadeLength * speed)) {
+            duckUntil = min(0.85, (end + tailStart - fadeStart) / fadeLength)
+        }
+        return Mix(fadeStart: fadeStart, fadeLength: fadeLength, inStart: inStart, speed: speed, duckUntil: duckUntil)
+    }
+
+    /// `inBPM`, halved or doubled when that is closer to `outBPM`: a beat tracker often hears a song
+    /// at half or double its tempo, and a 70 BPM song mixes into a 140 BPM one beat for every other beat.
+    static func matchingBPM(_ outBPM: Double, _ inBPM: Double) -> Double {
+        [inBPM, inBPM * 2, inBPM / 2].min { abs(outBPM / $0 - 1) < abs(outBPM / $1 - 1) } ?? inBPM
     }
 
     /// AutoMix: a beat-matched transition of 8 to 32 beats that starts on an
@@ -94,67 +108,37 @@ enum MixPlanner {
         tailStart: Double,
         head: TrackAnalyzer.Result?
     ) -> Mix? {
-        guard let tail, let head, let outBPM = tail.bpm, let inBPM = head.bpm else { return nil }
-        let speed = outBPM / inBPM
-        guard abs(speed - 1) <= maxTempoMatch else { return nil }
-
-        let period = 60 / outBPM
+        guard let tail, let head, let tempo = matchedTempo(tail, head) else { return nil }
+        let speed = tempo.outBPM / tempo.inBPM
+        let period = 60 / tempo.outBPM
         let bar = period * Double(TrackAnalyzer.beatsPerBar)
         let outEnd = min(duration, tailStart + tail.soundEnd)
         let firstDownbeat = tailStart + tail.downbeat
         let earliest = max(firstDownbeat, duration * 0.5)
         let outro = TrackAnalyzer.outroBar(tail.barEnergy).map { tailStart + tail.barTime($0) }
+        let inBar = 60 / tempo.inBPM * Double(TrackAnalyzer.beatsPerBar)
 
-        let inBar = 60 / inBPM * Double(TrackAnalyzer.beatsPerBar)
-        let firstBar = snap(head.soundStart, gridStart: head.downbeat, step: inBar, rounding: .up)
-        let defaultIn = firstBar > maxIntroSkip ? head.downbeat : firstBar
-        let rise = TrackAnalyzer.firstRiseBar(head.barEnergy).map { head.barTime($0) }
-
-        var keysCompatible: Bool?
-        if let outKey = tail.key, let inKey = head.key { keysCompatible = outKey.isCompatible(with: inKey) }
-        let options = keysCompatible == false ? Array(mixBeats.dropFirst()) : mixBeats
+        let keysCompatible = keyCompatibility(tail, head)
+        let options = mixOptions(keysCompatible: keysCompatible)
 
         for beats in options {
             let length = Double(beats) * period
-            var start: Double
-            if let outro, outro >= earliest, outro + length <= outEnd {
-                start = outro
-            } else {
-                let latestStart = outEnd - length
-                guard latestStart >= earliest else { continue }
-                start = snap(latestStart, gridStart: firstDownbeat, step: bar, rounding: .down)
-                guard start >= earliest else { continue }
-            }
-            // Step back up to a few bars to start where the outgoing song doesn't sing.
-            if tail.hasVocals(in: (start - tailStart)..<(start - tailStart + bar)) {
-                for shift in 1...maxVocalShift {
-                    let candidate = start - Double(shift) * bar
-                    guard candidate >= earliest else { break }
-                    if !tail.hasVocals(in: (candidate - tailStart)..<(candidate - tailStart + bar)) {
-                        start = candidate
-                        break
-                    }
-                }
-            }
-            // The incoming song's first strong phrase lands on the end of the
-            // mix, or on its halfway bar when its intro is too short. Never
-            // inside the leading silence.
-            var inStart = defaultIn
-            if let rise {
-                let aligned = [rise - length * speed, rise - length * speed / 2]
-                if let fit = aligned.first(where: { $0 >= firstBar - 1e-6 && $0 <= maxPhraseSkip }) { inStart = fit }
-            }
-            inStart = max(0, inStart)
+            guard let fitted = fadeStart(
+                length: length, outro: outro, earliest: earliest, outEnd: outEnd,
+                firstDownbeat: firstDownbeat, bar: bar
+            ) else { continue }
+            let start = avoidingVocals(fitted, tail: tail, tailStart: tailStart, bar: bar, earliest: earliest)
+            let inStart = incomingStart(head: head, inBar: inBar, length: length, speed: speed)
 
             // Both singing over each other: a shorter mix, or the last resort
             // of holding the incoming song down until the outgoing line ends.
-            var duckUntil: Double?
-            let outVocals = tail.lastVocalEnd(in: (start - tailStart)..<(start - tailStart + length))
-            if let outVocals, head.hasVocals(in: inStart..<(inStart + length * speed)) {
-                if beats != options.last { continue }
-                // Released over 2 beats, so it is back up before the mix ends.
-                duckUntil = min(1 - 2 / Double(beats), (outVocals + tailStart - start) / length)
-            }
+            let clash = vocalClash(
+                tail: tail, head: head, tailStart: tailStart, start: start,
+                inStart: inStart, length: length, speed: speed
+            )
+            if clash != nil, beats != options.last { continue }
+            // Released over 2 beats, so it is back up before the mix ends.
+            let duckUntil = clash.map { min(1 - 2 / Double(beats), ($0 + tailStart - start) / length) }
             return Mix(
                 fadeStart: start, fadeLength: length, inStart: inStart, speed: speed, beats: beats,
                 beatPeriod: period, duckUntil: duckUntil, keysCompatible: keysCompatible
@@ -163,10 +147,93 @@ enum MixPlanner {
         return nil
     }
 
+    /// Both tempos, the incoming one halved or doubled to match, when an
+    /// AutoMix can bridge them. Nil without a steady beat on either side.
+    private static func matchedTempo(
+        _ tail: TrackAnalyzer.Result, _ head: TrackAnalyzer.Result
+    ) -> (outBPM: Double, inBPM: Double)? {
+        guard let outBPM = tail.bpm, let headBPM = head.bpm else { return nil }
+        let inBPM = matchingBPM(outBPM, headBPM)
+        guard abs(outBPM / inBPM - 1) <= maxTempoMatch else { return nil }
+        return (outBPM, inBPM)
+    }
+
+    /// Whether the two keys mix well; nil when either key is unknown.
+    private static func keyCompatibility(_ tail: TrackAnalyzer.Result, _ head: TrackAnalyzer.Result) -> Bool? {
+        guard let outKey = tail.key, let inKey = head.key else { return nil }
+        return outKey.isCompatible(with: inKey)
+    }
+
+    /// Mix lengths to try. Clashing keys skip the longest, which would
+    /// let the clash ring out the longest.
+    private static func mixOptions(keysCompatible: Bool?) -> [Int] {
+        guard keysCompatible == false else { return mixBeats }
+        return Array(mixBeats.dropFirst())
+    }
+
+    /// Where a mix of `length` seconds starts: on the outro when it fits,
+    /// otherwise on the last downbeat that still ends before the outgoing
+    /// song goes quiet. Nil when the mix doesn't fit after `earliest`.
+    private static func fadeStart(
+        length: Double, outro: Double?, earliest: Double, outEnd: Double,
+        firstDownbeat: Double, bar: Double
+    ) -> Double? {
+        if let outro, outro >= earliest, outro + length <= outEnd { return outro }
+        let latestStart = outEnd - length
+        guard latestStart >= earliest else { return nil }
+        let start = snap(latestStart, gridStart: firstDownbeat, step: bar, rounding: .down)
+        guard start >= earliest else { return nil }
+        return start
+    }
+
+    /// `start`, stepped back up to a few bars to where the outgoing song
+    /// doesn't sing. Unchanged when it is already free or no earlier bar is.
+    private static func avoidingVocals(
+        _ start: Double, tail: TrackAnalyzer.Result, tailStart: Double, bar: Double, earliest: Double
+    ) -> Double {
+        func sings(_ time: Double) -> Bool {
+            tail.hasVocals(in: (time - tailStart)..<(time - tailStart + bar))
+        }
+        guard sings(start) else { return start }
+        for shift in 1...maxVocalShift {
+            let candidate = start - Double(shift) * bar
+            guard candidate >= earliest else { break }
+            if !sings(candidate) { return candidate }
+        }
+        return start
+    }
+
+    /// Incoming position the mix starts from. The incoming song's first
+    /// strong phrase lands on the end of the mix, or on its halfway bar when
+    /// its intro is too short. Never inside the leading silence.
+    private static func incomingStart(
+        head: TrackAnalyzer.Result, inBar: Double, length: Double, speed: Double
+    ) -> Double {
+        let firstBar = snap(head.soundStart, gridStart: head.downbeat, step: inBar, rounding: .up)
+        let defaultIn = firstBar > maxIntroSkip ? head.downbeat : firstBar
+        guard let rise = TrackAnalyzer.firstRiseBar(head.barEnergy).map({ head.barTime($0) }) else {
+            return max(0, defaultIn)
+        }
+        let aligned = [rise - length * speed, rise - length * speed / 2]
+        let fit = aligned.first { $0 >= firstBar - 1e-6 && $0 <= maxPhraseSkip }
+        return max(0, fit ?? defaultIn)
+    }
+
+    /// End of the outgoing song's last sung line inside the mix, relative to
+    /// the outgoing analysis, when the incoming song also sings over it.
+    private static func vocalClash(
+        tail: TrackAnalyzer.Result, head: TrackAnalyzer.Result, tailStart: Double, start: Double,
+        inStart: Double, length: Double, speed: Double
+    ) -> Double? {
+        guard let outVocals = tail.lastVocalEnd(in: (start - tailStart)..<(start - tailStart + length)),
+              head.hasVocals(in: inStart..<(inStart + length * speed)) else { return nil }
+        return outVocals
+    }
+
     // MARK: AutoMix styles
 
     /// How an AutoMix lets the outgoing song go, on top of the bass swap.
-    enum Style: String {
+    enum Style: String, CaseIterable {
         /// Volume fades only: no effect filters.
         case blend
         /// The outgoing song thins out through a rising high-pass while the
@@ -179,6 +246,18 @@ enum MixPlanner {
         case wash
         /// The outgoing song repeats a bar near its end instead of playing on.
         case loop
+        /// The three bands change hands one after another, as on a DJ mixer: the incoming highs first,
+        /// then its mids, the bass last on the halfway bar while the outgoing song closes down to its bass.
+        case swap
+        /// The outgoing song builds up (its low end thins, a reverb swells), then drops out and the
+        /// incoming song lands at full on the halfway bar.
+        case riser
+        /// The outgoing song slows to a stop like a switched-off turntable, and the incoming song
+        /// starts on the halfway bar.
+        case tapeStop = "tape stop"
+
+        /// False for styles that work by volume, looping and speed alone, without mpv's effect filters.
+        var needsEffectFilters: Bool { ![.blend, .loop, .tapeStop].contains(self) }
     }
 
     /// Echo repeats, and how far off the outgoing beat the echo built for
@@ -233,31 +312,60 @@ enum MixPlanner {
     /// The music picks: a falling outgoing song gets an echo or a wash, a
     /// loud one meeting a rising one a sweep, a long outro over a steady
     /// beat a loop, clashing keys the tails that hide them. `variety`
-    /// rotates between the styles left.
-    static func style(for mix: Mix, echoPeriod: Double?, room: Double, cues: Cues, variety: Int) -> Style {
+    /// rotates between the styles left, skipping the ones in `recent`
+    /// (newest first) while others fit.
+    static func style(for mix: Mix, echoPeriod: Double?, room: Double, cues: Cues, variety: Int, recent: [Style] = []) -> Style {
         guard let period = mix.beatPeriod else { return .blend }
-        let canWash = room >= washTail
-        if abs(mix.speed - 1) > washTempoChange, canWash { return .wash }
-        var fits: [Style] = [.sweep]
+        let pick = abs(variety)
+        // A big tempo change is heard on overlapping songs: these hide it.
+        if abs(mix.speed - 1) > washTempoChange {
+            return rotate(room >= washTail ? [.wash, .tapeStop] : [.tapeStop], skipping: recent, pick: pick)
+        }
+        let fits = fittingStyles(for: mix, echoPeriod: echoPeriod, period: period, room: room)
+        let styles = preferredStyles(for: mix, cues: cues).filter(fits.contains)
+        // Every other mix follows the music, unless it asks only for styles just heard;
+        // the rest rotate through every style that fits, so none goes unheard.
+        let followsMusic = pick.isMultiple(of: 2) && styles.contains { !recent.contains($0) }
+        return rotate(followsMusic ? styles : fits, skipping: recent, pick: pick / 2)
+    }
+
+    /// Every style the mix leaves room for: a loop needs 4 bars, an echo a beat close to the one it
+    /// was built for and room for its tail, a wash or riser room for the reverb.
+    private static func fittingStyles(for mix: Mix, echoPeriod: Double?, period: Double, room: Double) -> [Style] {
+        var fits: [Style] = [.sweep, .swap, .tapeStop]
         if loopBar(for: mix) != nil { fits.append(.loop) }
         if let echoPeriod, abs(echoPeriod / period - 1) <= maxEchoDrift, room >= echoTail(period: period) {
             fits.append(.echo)
         }
-        if canWash { fits.append(.wash) }
+        if room >= washTail { fits += [.wash, .riser] }
+        return fits
+    }
 
-        var preferred: [Style] = []
-        if mix.keysCompatible == false {
-            preferred = [.wash, .echo]
-        } else if cues.outFalling {
-            preferred = [.echo, .wash]
-        } else if cues.outHigh, cues.inRising {
-            preferred = [.sweep]
-        } else if cues.longOutro {
-            preferred = [.loop]
+    /// The styles the music asks for: clashing keys the tails that hide them, a falling outgoing song
+    /// an echo or a wash, a loud one meeting a rising one a sweep or a riser, a long outro a loop.
+    private static func preferredStyles(for mix: Mix, cues: Cues) -> [Style] {
+        if mix.keysCompatible == false { return [.wash, .echo, .tapeStop] }
+        if cues.outFalling { return [.echo, .wash] }
+        if cues.outHigh, cues.inRising { return [.sweep, .riser] }
+        if cues.longOutro { return [.loop] }
+        return []
+    }
+
+    /// The style of an AutoMix that couldn't match the beats: one that hides two tempos or rides over
+    /// them. `echo` when the outgoing song's echo was built for its beat. Skips `recent` as `style`.
+    static func timedStyle(echo: Bool, variety: Int, recent: [Style] = []) -> Style {
+        let fits: [Style] = [.sweep, .swap, .tapeStop, .wash, .riser] + (echo ? [.echo] : [])
+        return rotate(fits, skipping: recent, pick: abs(variety))
+    }
+
+    /// `options[pick]`, rotating, among the options not in `recent` (newest
+    /// first). When every option was heard, only the newest ones are skipped.
+    static func rotate(_ options: [Style], skipping recent: [Style], pick: Int) -> Style {
+        for newest in stride(from: recent.count, through: 0, by: -1) {
+            let fresh = options.filter { !recent.prefix(newest).contains($0) }
+            if !fresh.isEmpty { return fresh[pick % fresh.count] }
         }
-        let styles = preferred.filter(fits.contains)
-        let choice = styles.isEmpty ? fits : styles
-        return choice[abs(variety) % choice.count]
+        return .blend
     }
 
     /// Seconds the echo rings after the outgoing song is cut.

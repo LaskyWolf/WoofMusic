@@ -26,6 +26,17 @@ final class PlaylistDetailViewModel {
     @ObservationIgnored private var autoLoadGeneration = 0
     /// Shared-playlist header from the last visit, shown until the network load lands.
     let cachedHeader: PlaylistHeaderSnapshot?
+    /// Saved only on this iPhone.
+    private(set) var isLocal = false
+    /// Why the last change to the songs failed.
+    var editError: String?
+    /// True from a move that failed until the page shows the saved order again.
+    private(set) var isRestoringOrder = false
+    /// Moves are saved one at a time and in order, because each one names the row next to it.
+    @ObservationIgnored private var lastMove: Task<Void, Never>?
+    @ObservationIgnored private var moveCount = 0
+    /// Whether YouTube's order was compared with the page's since it loaded. See `keepOrder`.
+    @ObservationIgnored private var hasCheckedOrder = false
 
     init(playlistId: String) {
         self.playlistId = playlistId
@@ -52,15 +63,26 @@ final class PlaylistDetailViewModel {
             await loadAutoPlaylist(route: route)
             return
         }
+        // A song moved during the request would jump back, so then it loads again.
+        var moves: Int
+        repeat {
+            await lastMove?.value
+            moves = moveCount
+            await fetch()
+        } while moves != moveCount
+    }
 
+    private func fetch() async {
+        let moves = moveCount
         // Reloads keep the current page on screen instead of a spinner.
         if playlist == nil { isLoading = true }
         error = nil
 
         let saved = try? await DatabaseService.shared.fetchOne(PlaylistEntity.self, key: playlistId)
         // Check if this is a local-only playlist
-        if let saved, saved.browseId == nil {
-            await loadLocalPlaylist(entity: saved)
+        isLocal = saved != nil && saved?.browseId == nil
+        if let saved, isLocal {
+            await loadLocalPlaylist(entity: saved, moves: moves)
             return
         }
 
@@ -71,18 +93,7 @@ final class PlaylistDetailViewModel {
         }
 
         do {
-            let browseId = playlistId.hasPrefix("VL") ? playlistId : "VL\(playlistId)"
-            let (firstPage, rows) = try await SyncBridge.playlistDetail.fetchPlaylistRows(playlistId: playlistId)
-            var parsed = Self.parsePlaylistDetail(firstPage: firstPage, rows: rows, playlistId: playlistId)
-            // Keep the saved cover when the header has none, so the art doesn't switch to a mosaic.
-            if parsed.thumbnailUrl == nil { parsed.thumbnailUrl = playlist?.thumbnailUrl ?? saved?.thumbnailUrl }
-
-            // Show the playlist first, then save it: 200+ rows take a while to write.
-            playlist = parsed
-            isLoading = false
-            PlaylistHeaderCache.store(parsed, for: playlistId)
-            // Its own task: leaving the page must not roll back a save in progress.
-            await Task { await persist(parsed, rows: rows, browseId: browseId) }.value
+            try await fetchRemote(moves: moves, savedThumbnail: saved?.thumbnailUrl)
         } catch {
             // Leaving the page cancels the load: keep isLoading so the next appear retries.
             if error.isCancellation { return }
@@ -92,12 +103,89 @@ final class PlaylistDetailViewModel {
         }
     }
 
+    /// Loads the playlist from YouTube, shows it, then saves it.
+    private func fetchRemote(moves: Int, savedThumbnail: String?) async throws {
+        let browseId = playlistId.hasPrefix("VL") ? playlistId : "VL\(playlistId)"
+        let (firstPage, rows) = try await SyncBridge.playlistDetail.fetchPlaylistRows(playlistId: playlistId)
+        guard moves == moveCount else { return }
+        var parsed = PlaylistPageParser.parse(firstPage: firstPage, rows: rows, playlistId: playlistId)
+        // Keep the saved cover when the header has none, so the art doesn't switch to a mosaic.
+        if parsed.thumbnailUrl == nil { parsed.thumbnailUrl = playlist?.thumbnailUrl ?? savedThumbnail }
+
+        // Show the playlist first, then save it: 200+ rows take a while to write.
+        playlist = parsed
+        hasCheckedOrder = false
+        isLoading = false
+        PlaylistHeaderCache.store(parsed, for: playlistId)
+        // Its own task: leaving the page must not roll back a save in progress.
+        await Task { await persist(parsed, rows: rows, browseId: browseId) }.value
+    }
+
+    /// A synced playlist needs the row ids from YouTube, which the saved copy doesn't have.
+    func canMove(_ song: SongItem) -> Bool {
+        !isRestoringOrder && (isLocal || (song.setVideoId != nil && !Connectivity.shared.isOffline))
+    }
+
+    /// Moves a song on the page, then saves the new order.
+    func moveSong(from source: IndexSet, to destination: Int) {
+        guard !isRestoringOrder, let landing = PlaylistReorder.landing(from: source, to: destination),
+              let before = playlist?.songs, before.indices.contains(landing) else { return }
+        var songs = before
+        songs.move(fromOffsets: source, toOffset: destination)
+        let action = isLocal ? nil : PlaylistReorder.action(for: landing, in: songs.map(\.setVideoId))
+        guard isLocal || action != nil else { return }
+        playlist?.songs = songs
+
+        moveCount += 1
+        let move = moveCount
+        let order = songs.map(\.videoId)
+        let rowIds = songs.map(\.setVideoId)
+        let previous = lastMove
+        lastMove = Task {
+            await previous?.value
+            // A move made after one that failed started from an order that was never saved, so it's dropped.
+            if !isRestoringOrder { await saveMove(action, rowIds: rowIds, order: order, restoring: before) }
+            if isRestoringOrder, move == moveCount {
+                await fetch()
+                isRestoringOrder = false
+            }
+        }
+    }
+
+    /// Sends a move to YouTube and saves the order. On failure the page goes back to `before`.
+    private func saveMove(_ action: [String: Any]?, rowIds: [String?], order: [String], restoring before: [SongItem]) async {
+        do {
+            if let action {
+                try await PlaylistSongEdits.edit(playlistId, [action])
+                if !hasCheckedOrder { try await keepOrder(rowIds) }
+            }
+            try await SyncBridge.store.savePlaylistOrder(order, playlistId: playlistId)
+        } catch {
+            Log.playlistDetail.error("Failed to move a song in \(self.playlistId): \(error)")
+            editError = error.localizedDescription
+            // The last order that was saved. The page loads again below, if there's a connection.
+            playlist?.songs = before
+            isRestoringOrder = true
+        }
+    }
+
+    /// YouTube can show a playlist sorted, such as newest first, and keep another order for moves.
+    /// A move can bring that one back, so after the first move this puts the page's order on YouTube.
+    private func keepOrder(_ rowIds: [String?]) async throws {
+        let (firstPage, rows) = try await SyncBridge.playlistDetail.fetchPlaylistRows(playlistId: playlistId)
+        let saved = PlaylistPageParser.parse(firstPage: firstPage, rows: rows, playlistId: playlistId).songs.map(\.setVideoId)
+        let repairs = PlaylistReorder.repairs(of: saved, toMatch: rowIds)
+        // One request, so an interruption can't leave it half done between requests.
+        if !repairs.isEmpty { try await PlaylistSongEdits.edit(playlistId, repairs) }
+        hasCheckedOrder = true
+    }
+
     /// Saves songs to the song table so they become searchable in the library
     /// and the playlist opens instantly next time.
     private func persist(_ parsed: PlaylistDetailInfo, rows: [[String: Any]], browseId: String) async {
         let pid = playlistId
         let songs = parsed.songs
-        let setVideoIds = Self.setVideoIds(rows)
+        let setVideoIds = PlaylistPageParser.setVideoIds(rows)
         let title = parsed.title
         do {
             try await DatabaseService.shared.write { db in
@@ -145,9 +233,11 @@ final class PlaylistDetailViewModel {
         await DownloadedCollections.shared.refresh()
     }
 
-    private func loadLocalPlaylist(entity: PlaylistEntity) async {
+    private func loadLocalPlaylist(entity: PlaylistEntity, moves: Int) async {
         do {
-            playlist = try await localInfo(entity: entity)
+            let info = try await localInfo(entity: entity)
+            guard moves == moveCount else { return }
+            playlist = info
             isLoading = false
         } catch {
             if error.isCancellation { return }
@@ -192,24 +282,9 @@ final class PlaylistDetailViewModel {
         isLoading = true
         error = nil
         do {
-            let entities: [SongEntity]
-            let title: String
-            switch route {
-            case .likedSongs:
-                title = "Liked Songs"
-                entities = try await DatabaseService.shared.fetchAllLikedSongs(sort: autoSongSort)
-            case .topSongs(let limit):
-                title = "My Top \(limit)"
-                await SyncBridge.mutations.repairOrphanSongs()
-                if autoTopPeriod == .allTime {
-                    entities = try await DatabaseService.shared.fetchTopSongs(limit: limit)
-                } else {
-                    entities = try await DatabaseService.shared.fetchTopSongs(limit: limit, from: autoTopPeriod.dateFrom, to: Date())
-                }
-            }
+            let (title, entities) = try await autoPlaylistSongs(route)
             guard generation == autoLoadGeneration else { return }
             var songs = entities.toSongItems()
-
             // Fill durations already cached. Rows resolve the rest themselves
             // (SongRowView's DurationResolver), so the list doesn't wait on the network.
             for i in songs.indices where songs[i].duration <= 0 {
@@ -217,9 +292,6 @@ final class PlaylistDetailViewModel {
                     songs[i].duration = cached
                 }
             }
-
-            let totalDuration = songs.reduce(0) { $0 + $1.duration }
-
             playlist = PlaylistDetailInfo(
                 title: title,
                 authorName: nil,
@@ -227,7 +299,7 @@ final class PlaylistDetailViewModel {
                 authorAvatarUrl: nil,
                 descriptionText: nil,
                 songCount: songs.count,
-                duration: totalDuration,
+                duration: songs.reduce(0) { $0 + $1.duration },
                 thumbnailUrl: nil,
                 playlistId: "",
                 songs: songs
@@ -239,199 +311,19 @@ final class PlaylistDetailViewModel {
             isLoading = false
         }
     }
-}
 
-// MARK: - Parser
-
-extension PlaylistDetailViewModel {
-    /// Parses InnerTube browse JSON into a PlaylistDetailInfo.
-    /// Extracts header metadata (title, author, song count, duration, thumbnail, description)
-    /// from musicDetailHeaderRenderer on the first page, and songs from the
-    /// track rows collected across every continuation page.
-    /// Branch count is inherent to tolerant InnerTube JSON parsing.
-    /// videoId → playlistSetVideoId, the per-row id YouTube needs to remove a song.
-    static func setVideoIds(_ rows: [[String: Any]]) -> [String: String] {
-        var ids: [String: String] = [:]
-        for row in rows {
-            guard let renderer = row["musicResponsiveListItemRenderer"] as? [String: Any],
-                  let item = renderer["playlistItemData"] as? [String: Any],
-                  let videoId = item["videoId"] as? String,
-                  let setVideoId = item["playlistSetVideoId"] as? String else { continue }
-            ids[videoId] = ids[videoId] ?? setVideoId
+    /// The title and stored songs of Liked Songs or My Top, in the chosen sort or period.
+    private func autoPlaylistSongs(_ route: AutoPlaylistRoute) async throws -> (title: String, songs: [SongEntity]) {
+        switch route {
+        case .likedSongs:
+            return ("Liked Songs", try await DatabaseService.shared.fetchAllLikedSongs(sort: autoSongSort))
+        case .topSongs(let limit):
+            await SyncBridge.mutations.repairOrphanSongs()
+            let songs = autoTopPeriod == .allTime
+                ? try await DatabaseService.shared.fetchTopSongs(limit: limit)
+                : try await DatabaseService.shared.fetchTopSongs(limit: limit, from: autoTopPeriod.dateFrom, to: Date())
+            return ("My Top \(limit)", songs)
         }
-        return ids
-    }
-
-    static func parsePlaylistDetail(firstPage json: [String: Any], rows: [[String: Any]], playlistId: String) -> PlaylistDetailInfo {
-        var title = "Unknown Playlist"
-        var authorName: String?
-        var authorBrowseId: String?
-        var authorAvatarUrl: String?
-        var descriptionText: String?
-        var songCount = 0
-        var duration = 0
-        var thumbnailUrl: String?
-        var songs: [SongItem] = []
-
-        let firstTabSectionInner = BrowseLens.firstSectionItem(json)
-        let firstTabSection = firstTabSectionInner
-            .flatMap { $0["itemSectionRenderer"] as? [String: Any] }
-            .flatMap { ($0["contents"] as? [[String: Any]])?.first }
-            ?? firstTabSectionInner
-
-        let headerRenderer: [String: Any]? =
-            firstTabSection?["musicResponsiveHeaderRenderer"] as? [String: Any]
-            ?? (firstTabSection?["musicEditablePlaylistDetailHeaderRenderer"] as? NSDictionary)
-                .flatMap { ($0 as? [String: Any]) }
-                .flatMap { ($0["header"] as? NSDictionary) as? [String: Any] }
-                .flatMap {
-                    ($0["musicDetailHeaderRenderer"] as? [String: Any])
-                        ?? $0["musicResponsiveHeaderRenderer"] as? [String: Any]
-                }
-            ?? (json["header"] as? [String: Any]).flatMap {
-                $0["musicDetailHeaderRenderer"] as? [String: Any]
-                ?? $0["musicResponsiveHeaderRenderer"] as? [String: Any]
-            }
-
-        if let detailHeader = headerRenderer {
-            title = InnerTubeJSON.runsText(detailHeader["title"] as? [String: Any]) ?? title
-            thumbnailUrl = InnerTubeJSON.musicThumbnailURL(detailHeader)
-
-            descriptionText = detailHeader["description"]
-                .flatMap { $0 as? [String: Any] }
-                .flatMap { InnerTubeJSON.runsText($0) }
-
-            // Author from straplineTextOne
-            if let strapline = detailHeader["straplineTextOne"] as? [String: Any],
-               let runs = strapline["runs"] as? [[String: Any]],
-               let firstRun = runs.first,
-               let text = firstRun["text"] as? String {
-                authorName = text
-                authorBrowseId = (firstRun["navigationEndpoint"] as? [String: Any])
-                    .flatMap { $0["browseEndpoint"] as? [String: Any] }
-                    .flatMap { $0["browseId"] as? String }
-            }
-
-            // Author from facepile (editable/self-authored playlists)
-            if authorName == nil,
-               let facepile = detailHeader["facepile"] as? [String: Any],
-               let stack = facepile["avatarStackViewModel"] as? [String: Any] {
-                authorName = (stack["text"] as? [String: Any])?["content"] as? String
-                authorBrowseId = (stack["rendererContext"] as? [String: Any])
-                    .flatMap { $0["commandContext"] as? [String: Any] }
-                    .flatMap { $0["onTap"] as? [String: Any] }
-                    .flatMap { $0["innertubeCommand"] as? [String: Any] }
-                    .flatMap { $0["browseEndpoint"] as? [String: Any] }
-                    .flatMap { $0["browseId"] as? String }
-                if let avatars = stack["avatars"] as? [[String: Any]],
-                   let firstAvatar = avatars.first,
-                   let vm = firstAvatar["avatarViewModel"] as? [String: Any],
-                   let image = vm["image"] as? [String: Any],
-                   let sources = image["sources"] as? [[String: Any]],
-                   let firstSource = sources.first,
-                   let url = firstSource["url"] as? String {
-                    authorAvatarUrl = url
-                } else {
-                    Log.parser.debug("facepile found but failed to extract avatar URL")
-                    Log.parser.debug("facepile stack keys: \(stack.keys)")
-                    if let avatars = stack["avatars"] {
-                        Log.parser.debug("avatars type: \(type(of: avatars))")
-                    }
-                }
-            }
-
-            // Author from subtitle runs (fallback)
-            if authorName == nil,
-               let subtitle = detailHeader["subtitle"] as? [String: Any],
-               let runs = subtitle["runs"] as? [[String: Any]] {
-                for run in runs {
-                    guard let text = run["text"] as? String else { continue }
-                    let trimmed = text.trimmingCharacters(in: .whitespaces)
-                    if trimmed.isEmpty || trimmed == "•" { continue }
-                    if let navEndpoint = run["navigationEndpoint"] as? [String: Any],
-                       let bind = navEndpoint["browseEndpoint"] as? [String: Any],
-                       let bid = bind["browseId"] as? String {
-                        authorName = trimmed; authorBrowseId = bid; break
-                    } else if authorName == nil {
-                        authorName = trimmed
-                    }
-                }
-            }
-
-            // Song count / duration from secondSubtitle
-            if let secondSubtitle = detailHeader["secondSubtitle"] as? [String: Any],
-               let runs = secondSubtitle["runs"] as? [[String: Any]] {
-                for run in runs {
-                    guard let text = run["text"] as? String else { continue }
-                    let trimmed = text.trimmingCharacters(in: .whitespaces)
-                    if trimmed.contains("song") || trimmed.contains("Song") ||
-                       trimmed.contains("track") || trimmed.contains("Track") ||
-                       trimmed.contains("video") || trimmed.contains("Video") {
-                        if let count = trimmed.components(separatedBy: CharacterSet.decimalDigits.inverted).compactMap(Int.init).first {
-                            songCount = count
-                        }
-                    } else if let parsed = DurationFormat.parseClock(trimmed) ?? DurationFormat.parseSpoken(trimmed) {
-                        // "1:14:05", "30 minutes" or "1 hour, 14 minutes"
-                        duration = parsed
-                    }
-                }
-            }
-        }
-
-        // --- Songs ---
-        // Rows were collected across every continuation page by the caller;
-        // continuation markers are already stripped.
-        let ownerAvatarUrl = (headerRenderer?["facepile"] as? [String: Any])
-            .flatMap { $0["avatarStackViewModel"] as? [String: Any] }
-            .flatMap { ($0["avatars"] as? [[String: Any]])?.first }
-            .flatMap { $0["avatarViewModel"] as? [String: Any] }
-            .flatMap { ($0["image"] as? [String: Any])?["sources"] as? [[String: Any]] }
-            .flatMap { $0.first?["url"] as? String }
-        let panelEndpoint = (((headerRenderer?["facepile"] as? [String: Any])?["avatarStackViewModel"] as? [String: Any])?["rendererContext"] as? [String: Any])
-            .flatMap { $0["commandContext"] as? [String: Any] }
-            .flatMap { $0["onTap"] as? [String: Any] }
-            .flatMap { $0["innertubeCommand"] as? [String: Any] }
-            .flatMap { $0["showEngagementPanelEndpoint"] as? [String: Any] }
-        let panelParams = (panelEndpoint?["globalConfiguration"] as? [String: Any])?["params"] as? String
-        // Same check as ytmusicapi's parse_playlist_header_meta.
-        let isCollaborative = (panelEndpoint?["identifier"] as? [String: Any])?["tag"] as? String == "PAplaylist_collaborate"
-        let avatarUrls = ((headerRenderer?["facepile"] as? [String: Any])?["avatarStackViewModel"] as? [String: Any])
-            .flatMap { $0["avatars"] as? [[String: Any]] }?
-            .compactMap { avatar in
-                ((((avatar["avatarViewModel"] as? [String: Any])?["image"] as? [String: Any])?["sources"] as? [[String: Any]])?.first)?["url"] as? String
-            } ?? []
-        for itemDict in rows {
-            if let renderer = itemDict["musicResponsiveListItemRenderer"] as? [String: Any],
-               var song = SongItem.from(renderer) {
-                song.addedBy = PlaylistContributor.from(renderer, ownerAvatarUrl: ownerAvatarUrl)
-                songs.append(song)
-            }
-        }
-
-        // Use actual song data for total duration (more precise than header)
-        if songCount == 0 { songCount = songs.count }
-        let songDuration = songs.reduce(0) { $0 + $1.duration }
-        if songDuration > 0 {
-            duration = songDuration
-        }
-
-        return PlaylistDetailInfo(
-            title: title,
-            authorName: authorName,
-            authorBrowseId: authorBrowseId,
-            authorAvatarUrl: authorAvatarUrl,
-            descriptionText: descriptionText,
-            songCount: songCount,
-            duration: duration,
-            thumbnailUrl: thumbnailUrl,
-            playlistId: playlistId,
-            songs: songs,
-            collaboratorAvatarUrls: isCollaborative || avatarUrls.count > 1 ? avatarUrls : [],
-            collaboratorsPanelParams: panelParams,
-            isEditable: firstTabSection?["musicEditablePlaylistDetailHeaderRenderer"] != nil
-                || (json["header"] as? [String: Any])?["musicEditablePlaylistDetailHeaderRenderer"] != nil,
-            isCollaborative: isCollaborative
-        )
     }
 }
 
@@ -443,7 +335,6 @@ struct PlaylistDetailView: View {
     @State private var playlistEntity: PlaylistEntity?
     @State private var showAddSongs = false
     @State private var deleteError: String?
-    @State private var editError: String?
     @State private var selection = SongSelection()
 
     @Environment(\.dismiss) private var dismiss
@@ -472,7 +363,7 @@ struct PlaylistDetailView: View {
         return viewModel.playlist?.authorName == AccountState.shared.accountName
     }
 
-    /// Owners and collaborators can add and remove songs; only owners delete the playlist.
+    /// Owners and collaborators can add, remove and move songs; only owners delete the playlist.
     var canEditSongs: Bool {
         isEditable || (viewModel.isCollaborative && viewModel.autoRoute == nil)
     }
@@ -483,12 +374,13 @@ struct PlaylistDetailView: View {
             error: viewModel.error,
             data: viewModel.playlist,
             noun: "playlist",
-            emptyIcon: "music.note.list",
+            isList: true,
             retry: { await viewModel.load() }
         ) { playlist in
             playlistContent(for: playlist)
         }
-        .detailSideHeader(url: viewModel.playlist.map { $0.thumbnailUrl ?? $0.songs.first?.thumbnailUrl } ?? nil) {
+        .scrollingBackdrop(url: coverUrl)
+        .detailSideHeader(url: coverUrl) {
             if let playlist = viewModel.playlist, !viewModel.isLoading { header(for: playlist) }
         }
         .detailBarTitle(
@@ -517,19 +409,25 @@ struct PlaylistDetailView: View {
         } message: {
             Text(deleteError ?? "")
         }
-        .alert("Couldn't remove song", isPresented: Binding(
-            get: { editError != nil },
-            set: { if !$0 { editError = nil } }
+        .alert("Couldn't change playlist", isPresented: Binding(
+            get: { viewModel.editError != nil },
+            set: { if !$0 { viewModel.editError = nil } }
         )) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text(editError ?? "")
+            Text(viewModel.editError ?? "")
         }
     }
 
     // MARK: - Multi-select
 
     private var songs: [SongItem] { viewModel.playlist?.songs ?? [] }
+
+    private var coverUrl: String? {
+        viewModel.playlist?.thumbnailUrl ?? songs.first.flatMap {
+            DownloadCovers.shared.address(for: $0.videoId, url: $0.thumbnailUrl)
+        }
+    }
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
@@ -568,28 +466,30 @@ struct PlaylistDetailView: View {
 
     @ViewBuilder
     private func playlistContent(for playlist: PlaylistDetailInfo) -> some View {
-        LazyVStack(spacing: 0) {
-            if verticalSizeClass != .compact {
-                header(for: playlist)
-                    .padding(.bottom, 8)
-            }
+        if verticalSizeClass != .compact {
+            header(for: playlist)
+                .padding(.bottom, 8)
+                .bareListRow()
+        }
 
-            if viewModel.autoRoute != nil {
-                sortControls
-            }
+        if viewModel.autoRoute != nil {
+            sortControls
+                .bareListRow()
+        }
 
-            if playlist.songs.isEmpty {
-                DetailEmptyLabel(text: "No songs found")
-            } else {
-                songList(for: playlist)
-            }
+        if playlist.songs.isEmpty {
+            DetailEmptyLabel(text: "No songs found")
+                .frame(maxWidth: .infinity)
+                .bareListRow()
+        } else {
+            songList(for: playlist)
         }
     }
 
     @ViewBuilder
     private func header(for playlist: PlaylistDetailInfo) -> some View {
         VStack(spacing: 10) {
-            DetailHeaderCard(meta: kindLine(for: playlist), title: playlist.title) {
+            DetailHeaderCard(meta: Self.kindLine(for: playlist), title: playlist.title) {
                 cover(for: playlist)
             } secondary: {
                 if !playlist.collaboratorAvatarUrls.isEmpty || playlist.authorName != nil {
@@ -621,20 +521,24 @@ struct PlaylistDetailView: View {
                     .padding(.horizontal, DesignTokens.screenHPadding + 4)
             }
         }
-        .detailHeaderBackdrop(url: playlist.thumbnailUrl ?? playlist.songs.first?.thumbnailUrl)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity)
     }
 
     /// Playlist art, else a mosaic or the first song's art, else a gradient.
     @ViewBuilder
     private func cover(for playlist: PlaylistDetailInfo) -> some View {
         // The mosaic shows four tiles at most: stop there instead of walking every song.
-        let songArtwork = Array(playlist.songs.lazy.compactMap(\.thumbnailUrl).prefix(4))
-        if let url = playlist.thumbnailUrl ?? (songArtwork.count >= 4 ? nil : songArtwork.first) {
+        let songArtwork = Array(playlist.songs.lazy
+            .compactMap { DownloadCovers.shared.address(for: $0.videoId, url: $0.thumbnailUrl) }
+            .prefix(4))
+        switch Self.coverArt(thumbnailUrl: playlist.thumbnailUrl, songArtwork: songArtwork) {
+        case .image(let url):
             AsyncImageView(url: url)
                 .clipShape(RoundedRectangle(cornerRadius: DesignTokens.cardRadius, style: .continuous))
-        } else if songArtwork.count >= 4 {
-            ArtworkMosaicView(urls: songArtwork, size: DesignTokens.artLarge)
-        } else {
+        case .mosaic(let urls):
+            ArtworkMosaicView(urls: urls, size: DesignTokens.artLarge)
+        case .gradient:
             RoundedRectangle(cornerRadius: DesignTokens.cardRadius, style: .continuous)
                 .fill(LinearGradient(colors: [.blue, .purple], startPoint: .topLeading, endPoint: .bottomTrailing))
                 .overlay(
@@ -684,12 +588,11 @@ struct PlaylistDetailView: View {
         .padding(.bottom, 8)
     }
 
-    @ViewBuilder
     private func songList(for playlist: PlaylistDetailInfo) -> some View {
-        // Lazy: a plain VStack builds every row at once, and each row without a
-        // duration starts a network request.
-        LazyVStack(spacing: 0) {
-            ForEach(Array(playlist.songs.enumerated()), id: \.offset) { index, song in
+        let rows = SongListRow.rows(playlist.songs)
+        return ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+            let song = row.song
+            HStack(spacing: 0) {
                 SongRowView(
                     song: song,
                     artSize: DesignTokens.artSmall, artRadius: DesignTokens.cardRadius,
@@ -700,10 +603,23 @@ struct PlaylistDetailView: View {
                     onSelect: { selection.begin(with: song) },
                     onRemove: canEditSongs ? { Task { await removeSongs([song]) } } : nil
                 )
-                .trackRowFrame(selection, index: index)
+                if canMove(song) {
+                    ReorderGrip(title: song.title) {
+                        viewModel.moveSong(from: [index], to: max(index - 1, 0))
+                    } onMoveDown: {
+                        viewModel.moveSong(from: [index], to: min(index + 2, rows.count))
+                    }
+                }
             }
+            .songSelectionEdge(selection, row: row)
+            .bareListRow()
+            .moveDisabled(!canMove(song))
         }
-        .songSelectionColumn(selection, songs: playlist.songs)
+        .onMove(perform: canEditSongs && !selection.isActive ? { viewModel.moveSong(from: $0, to: $1) } : nil)
+    }
+
+    private func canMove(_ song: SongItem) -> Bool {
+        canEditSongs && !selection.isActive && viewModel.canMove(song)
     }
 
     private func removeSongs(_ songs: [SongItem]) async {
@@ -713,12 +629,13 @@ struct PlaylistDetailView: View {
                 sql: "SELECT * FROM playlist_song_map WHERE playlist_id = ? AND song_id = ? LIMIT 1",
                 arguments: [playlistId, song.videoId]
             )) ?? []
-            guard let setVideoId = maps.first?.setVideoId else { continue }
+            // A song added to a playlist on this iPhone has no row id, and needs none.
+            guard let setVideoId = song.setVideoId ?? maps.first?.setVideoId ?? (viewModel.isLocal ? "" : nil) else { continue }
             do {
                 try await PlaylistSongEdits.remove(songId: song.videoId, setVideoId: setVideoId, from: playlistId)
             } catch {
                 Log.playlistDetail.error("Failed to remove \(song.videoId) from \(playlistId): \(error)")
-                editError = error.localizedDescription
+                viewModel.editError = error.localizedDescription
             }
         }
         await viewModel.load()
@@ -740,8 +657,22 @@ struct PlaylistDetailView: View {
 
     // MARK: - Helpers
 
+    /// What the header cover shows.
+    enum CoverArt: Equatable {
+        case image(String)
+        case mosaic([String])
+        case gradient
+    }
+
+    /// The playlist's art; else four song covers as a mosaic; else the one song cover there is; else a gradient.
+    static func coverArt(thumbnailUrl: String?, songArtwork: [String]) -> CoverArt {
+        if let url = thumbnailUrl ?? (songArtwork.count >= 4 ? nil : songArtwork.first) { return .image(url) }
+        if songArtwork.count >= 4 { return .mosaic(songArtwork) }
+        return .gradient
+    }
+
     /// Builds the kind line, like "Playlist · 50 songs · 3:25:10".
-    private func kindLine(for playlist: PlaylistDetailInfo) -> String {
+    static func kindLine(for playlist: PlaylistDetailInfo) -> String {
         var parts = ["Playlist"]
         if playlist.songCount > 0 { parts.append("\(playlist.songCount) song\(playlist.songCount != 1 ? "s" : "")") }
         if playlist.duration > 0 { parts.append(playlist.duration.formattedDuration) }
@@ -787,7 +718,7 @@ struct AddSongToPlaylistView: View {
                     List {
                         ForEach(filteredSongs, id: \.id) { song in
                             HStack(spacing: 12) {
-                                AsyncImageView(url: song.thumbnailUrl)
+                                AsyncImageView(url: song.thumbnailUrl, videoId: song.id)
                                     .frame(width: 40, height: 40)
                                     .clipShape(RoundedRectangle(cornerRadius: 4))
 

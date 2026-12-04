@@ -61,29 +61,40 @@ enum MusicLink: Equatable {
               ["http", "https"].contains(parts.scheme?.lowercased()),
               let host = parts.host?.lowercased() else { return nil }
         let path = parts.path.split(separator: "/").map(String.init)
-        let query = { (name: String) in parts.queryItems?.first { $0.name == name }?.value }
+        guard let found = Self.link(host: host, path: path, parts: parts, url: link) else { return nil }
+        self = found
+    }
 
-        if host == "youtu.be" {
-            guard path.count == 1 else { return nil }
-            self.init(videoId: path[0])
-        } else if ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"].contains(host) {
-            switch path.first {
-            case "watch" where query("v") != nil: self.init(videoId: query("v") ?? "")
-            case "watch", "playlist": self.init(playlistId: query("list") ?? "")
-            case "shorts", "embed", "live":
-                guard path.count == 2 else { return nil }
-                self.init(videoId: path[1])
-            // The app's own artist share links use /channel; YouTube Music shares podcasts as /podcast.
-            case "browse", "channel", "podcast":
-                guard path.count == 2 else { return nil }
-                self.init(browseId: path[1])
-            default: return nil
-            }
-        } else if ShazamLink.isShazam(host: host, path: path) {
-            self = .shazam(link)
-        } else {
-            return nil
+    private static let youTubeHosts: Set = ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"]
+
+    /// The link on a YouTube or Shazam host; nil for other hosts.
+    private static func link(host: String, path: [String], parts: URLComponents, url: URL) -> MusicLink? {
+        if host == "youtu.be" { return path.count == 1 ? MusicLink(videoId: path[0]) : nil }
+        if youTubeHosts.contains(host) { return youTubeLink(path: path, parts: parts) }
+        return ShazamLink.isShazam(host: host, path: path) ? .shazam(url) : nil
+    }
+
+    /// A youtube.com path: /watch, /playlist, a video under /shorts, /embed or /live, or a browse page.
+    private static func youTubeLink(path: [String], parts: URLComponents) -> MusicLink? {
+        let second = path.count == 2 ? path[1] : nil
+        switch path.first {
+        case "watch": return watchLink(parts)
+        case "playlist": return MusicLink(playlistId: query("list", in: parts) ?? "")
+        case "shorts", "embed", "live": return second.flatMap { MusicLink(videoId: $0) }
+        // The app's own artist share links use /channel; YouTube Music shares podcasts as /podcast.
+        case "browse", "channel", "podcast": return second.flatMap { MusicLink(browseId: $0) }
+        default: return nil
         }
+    }
+
+    /// A /watch link plays its video; without one it opens its playlist.
+    private static func watchLink(_ parts: URLComponents) -> MusicLink? {
+        if let videoId = query("v", in: parts) { return MusicLink(videoId: videoId) }
+        return MusicLink(playlistId: query("list", in: parts) ?? "")
+    }
+
+    private static func query(_ name: String, in parts: URLComponents) -> String? {
+        parts.queryItems?.first { $0.name == name }?.value
     }
 
     private init?(videoId: String) {

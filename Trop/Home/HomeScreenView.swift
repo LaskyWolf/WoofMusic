@@ -9,47 +9,30 @@ import SwiftUI
 
 struct HomeScreenView: View {
     @Environment(SettingsStore.self) private var settings
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Bindable private var router = AppRouter.shared
     @State private var viewModel = HomeViewModel()
     /// Shared by this tab's covers and the pages they open, for the zoom transition.
     @Namespace private var coverZoom
     private let account = AccountState.shared
+    private var isOffline: Bool { Connectivity.shared.isOffline }
 
     @State private var pendingRoute: DetailRoute?
     @State private var speedDialEntries: [SpeedDialEntry] = []
     @State private var quickPicksPage: Int? = 0
+    @State private var hasRecapHistory = false
+    @State private var showsRecap = false
 
     var body: some View {
         NavigationStack(path: $router.homePath) {
             VStack(spacing: 0) {
-                Group {
-                    if viewModel.isLoading {
-                        ShimmerLoadingView()
-                            .frame(maxHeight: .infinity, alignment: .top)
-                            .transition(.opacity)
-                    } else if let error = viewModel.error, viewModel.homeSections.isEmpty {
-                        // Offline, the sections built from the library still show.
-                        errorView(error)
-                    } else {
-                        homescreenContent
-                            .transition(.opacity)
-                    }
-                }
-                .animation(.smooth(duration: 0.35), value: viewModel.isLoading)
+                page
+                    .animation(.smooth(duration: 0.35), value: viewModel.isLoading)
+                    .animation(.smooth(duration: 0.35), value: isOffline)
             }
             .frame(maxHeight: .infinity, alignment: .top)
             .tabHeader {
-                TabHeaderView(title: "Home", path: $router.homePath)
-                if viewModel.isLoading {
-                    // The chips come with the page: placeholders keep their place.
-                    ShimmerChips()
-                } else if let chips = viewModel.homePage?.chips, !chips.isEmpty {
-                    ChipsRowView(
-                        chips: chips,
-                        selectedChip: viewModel.selectedChip,
-                        onChipTap: { viewModel.toggleChip($0) }
-                    )
-                }
+                TabHeaderView(title: "Home", path: $router.homePath, isOffline: isOffline) { chipsRow }
             }
             .toolbar(.hidden, for: .navigationBar)
             .detailRouteDestinations()
@@ -59,26 +42,16 @@ struct HomeScreenView: View {
                     pendingRoute = nil
                 }
             }
-            .onChange(of: account.isLoggedIn) { _, loggedIn in
-                if loggedIn {
-                    guard !viewModel.isLoggedIn else { return }
-                    viewModel.handleLogin(sapisid: account.loginModel.sapisid)
-                } else {
-                    viewModel.handleLogout()
-                }
-            }
-            .task {
-                // .task re-runs on every return to Home; the session only needs restoring once.
-                if !viewModel.isLoggedIn {
-                    await viewModel.restoreSession()
-                }
-                viewModel.loadHomeData()
-                await reloadSpeedDial()
-                // Trigger library sync in background
+            .onChange(of: account.isLoggedIn) { _, loggedIn in accountChanged(loggedIn) }
+            .onChange(of: isOffline) { _, isOffline in
+                // A feed that loaded before the connection dropped is still good.
+                guard !isOffline, viewModel.homePage == nil else { return }
                 Task {
-                    await SyncBridge.checkAndSyncIfStale()
+                    if !viewModel.isLoggedIn { await viewModel.restoreSession() }
+                    await viewModel.refresh()
                 }
             }
+            .task { await appear() }
             .onReceive(NotificationCenter.default.publisher(for: .speedDialDidChange)) { _ in
                 Task { await reloadSpeedDial() }
             }
@@ -99,45 +72,73 @@ struct HomeScreenView: View {
         .coverZoomNamespace(coverZoom)
     }
 
+    @ViewBuilder private var page: some View {
+        if isOffline {
+            OfflineHome()
+                .transition(.opacity)
+        } else if viewModel.isLoading {
+            ShimmerLoadingView()
+                .frame(maxHeight: .infinity, alignment: .top)
+                .transition(.opacity)
+        } else if let error = viewModel.error, viewModel.homeSections.isEmpty {
+            errorView(error)
+        } else {
+            homescreenContent
+                .transition(.opacity)
+        }
+    }
+
+    /// The chips filter the online feed, so offline there are none. They come with the
+    /// page: while it loads, placeholders keep their place.
+    @ViewBuilder private var chipsRow: some View {
+        if isOffline {
+            EmptyView()
+        } else if viewModel.isLoading {
+            ShimmerChips()
+        } else if let chips = viewModel.homePage?.chips, !chips.isEmpty {
+            ChipsRowView(
+                chips: chips,
+                selectedChip: viewModel.selectedChip,
+                onChipTap: { viewModel.toggleChip($0) }
+            )
+        }
+    }
+
+    private func accountChanged(_ loggedIn: Bool) {
+        if loggedIn {
+            guard !viewModel.isLoggedIn else { return }
+            viewModel.handleLogin(sapisid: account.loginModel.sapisid)
+        } else {
+            viewModel.handleLogout()
+        }
+    }
+
+    /// Runs on every return to Home; the session only needs restoring once.
+    private func appear() async {
+        if !viewModel.isLoggedIn {
+            await viewModel.restoreSession()
+        }
+        viewModel.loadHomeData()
+        await reloadSpeedDial()
+        // Library sync in the background.
+        Task {
+            await SyncBridge.checkAndSyncIfStale()
+        }
+    }
+
     private var homescreenContent: some View {
-        ScrollView {
+        let sideSections = viewModel.homeSections.filter { isInSideColumn($0) }
+        let mainSections = viewModel.homeSections.filter { !isInSideColumn($0) }
+        return ScrollView {
             LazyVStack(spacing: 0) {
-                if viewModel.isChipLoading {
-                    // YouTube localises chip titles; "Podcast" matches English and Italian.
-                    ShimmerLoadingView(
-                        isChipFeed: true,
-                        isPodcastFeed: viewModel.selectedChip?.title.localizedCaseInsensitiveContains("podcast") == true
-                    )
-                } else {
-                    // Keyed by section id, so a new section fades in instead of popping in.
-                    ForEach(viewModel.homeSections) { section in
-                        VStack(spacing: 0) {
-                            sectionView(for: section)
-                            if case .keepListening = section { MixesRow() }
-                        }
-                        .transition(.opacity.combined(with: .offset(y: 24)))
-                        .onAppear { loadMoreWhenNearEnd(section) }
-                    }
-                }
+                feed(main: mainSections, hasSideKeepListening: sideSections.contains { if case .keepListening = $0 { true } else { false } })
 
                 if viewModel.isLoadingMore {
                     loadingMorePlaceholder
                         .transition(.opacity)
                 }
 
-                GeometryReader { _ in
-                    Color.clear
-                        .onAppear {
-                            let total = viewModel.homeSections.count
-                            if total > 0 {
-                                viewModel.loadMoreIfNeeded(
-                                    currentIndex: total - 1,
-                                    total: total
-                                )
-                            }
-                        }
-                }
-                .frame(height: 1)
+                endOfFeed
             }
             .animation(.smooth(duration: 0.4), value: viewModel.homeSections.map(\.id))
             .animation(.smooth(duration: 0.3), value: viewModel.isLoadingMore)
@@ -147,24 +148,78 @@ struct HomeScreenView: View {
         }
         .scrollIndicators(.automatic)
         .miniPlayerTracksScroll()
+        .sideColumn(isShown: !sideSections.isEmpty) {
+            VStack(spacing: 0) {
+                ForEach(sideSections) { section in
+                    sectionView(for: section)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.smooth(duration: 0.4), value: sideSections.map(\.id))
+            .scrollsToTopOnTabReselect(0)
+        }
+        .recapStory(isPresented: $showsRecap, interval: RecapService.lastMonth())
         .refreshable {
             await viewModel.refresh()
             await reloadSpeedDial()
             await SyncBridge.checkAndSyncIfStale()
         }
-        .onChange(of: settings.hideExplicit) { _, _ in
-            viewModel.syncSettings()
+        .onChange(of: settings.hideExplicit) { _, _ in viewModel.syncSettings() }
+        .onChange(of: settings.showQuickPicks) { _, isOn in quickPicksToggled(isOn) }
+        .onChange(of: settings.quickPicksSize) { _, _ in Task { await viewModel.refresh() } }
+        .onChange(of: settings.contentCountry) { _, _ in Task { await viewModel.refresh() } }
+    }
+
+    /// The shimmer while a mood chip loads, else the sections, with the mixes under Keep Listening.
+    @ViewBuilder
+    private func feed(main mainSections: [HomeSection], hasSideKeepListening: Bool) -> some View {
+        if viewModel.isChipLoading {
+            // YouTube localises chip titles; "Podcast" matches English and Italian.
+            ShimmerLoadingView(
+                isChipFeed: true,
+                isPodcastFeed: viewModel.selectedChip?.title.localizedCaseInsensitiveContains("podcast") == true
+            )
+        } else {
+            if hasSideKeepListening {
+                VStack(spacing: 0) { MixesRow() }
+            }
+            // Keyed by section id, so a new section fades in instead of popping in.
+            ForEach(mainSections) { section in
+                VStack(spacing: 0) {
+                    sectionView(for: section)
+                    if case .keepListening = section { MixesRow() }
+                }
+                .transition(.opacity.combined(with: .offset(y: 24)))
+                .onAppear { loadMoreWhenNearEnd(section) }
+            }
         }
-        .onChange(of: settings.showQuickPicks) { _, isOn in
-            if !isOn { WidgetSync.shared.updateQuickPicks([], isEnabled: false) }
-            viewModel.syncSettings()
-            Task { await viewModel.refresh() }
+    }
+
+    /// Reaching the bottom loads the next page.
+    private var endOfFeed: some View {
+        GeometryReader { _ in
+            Color.clear.onAppear {
+                let total = viewModel.homeSections.count
+                if total > 0 { viewModel.loadMoreIfNeeded(currentIndex: total - 1, total: total) }
+            }
         }
-        .onChange(of: settings.quickPicksSize) { _, _ in
-            Task { await viewModel.refresh() }
-        }
-        .onChange(of: settings.contentCountry) { _, _ in
-            Task { await viewModel.refresh() }
+        .frame(height: 1)
+    }
+
+    private func quickPicksToggled(_ isOn: Bool) {
+        if !isOn { WidgetSync.shared.updateQuickPicks([], isEnabled: false) }
+        viewModel.syncSettings()
+        Task { await viewModel.refresh() }
+    }
+
+    /// Keep Listening and Quick Picks stay at the left in landscape, outside filtered feeds.
+    private func isInSideColumn(_ section: HomeSection) -> Bool {
+        guard verticalSizeClass == .compact, viewModel.selectedChip == nil, !viewModel.isChipLoading else { return false }
+        switch section {
+        case .keepListening: return true
+        // The section stays in the feed with no songs.
+        case .quickPicks: return !quickPicksCards.isEmpty
+        default: return false
         }
     }
 
@@ -254,10 +309,12 @@ struct HomeScreenView: View {
                         }
                     }
                     .scrollTargetLayout()
+                    .padding(.top, DesignTokens.markRoom)
                 }
                 .contentMargins(.horizontal, DesignTokens.screenHPadding, for: .scrollContent)
                 .scrollTargetBehavior(.viewAligned)
                 .scrollPosition(id: $quickPicksPage)
+                .padding(.top, -DesignTokens.markRoom)
 
                 if pages.count > 1 {
                     HStack(spacing: 6) {
@@ -287,8 +344,11 @@ struct HomeScreenView: View {
                 HStack(spacing: 8) {
                     ForEach(Array(rows[row].enumerated()), id: \.offset) { _, card in
                         let (song, isPinned) = card
-                        // Long press: the song menu, which also pins and unpins.
-                        SongActionsMenu(song: song, onNavigate: { AppRouter.shared.open($0) }, asContextMenu: true) {
+                        // Long press: the song menu, which also pins and unpins. A clear background,
+                        // because a filled one would cover the stickers of the card beside it.
+                        SongActionsMenu(
+                            song: song, onNavigate: { AppRouter.shared.open($0) }, asContextMenu: true, menuBackground: .clear
+                        ) {
                             QuickPickCard(song: song, isPinned: isPinned) {
                                 handleSongTap(song, in: queue)
                             }
@@ -333,6 +393,7 @@ struct HomeScreenView: View {
         let queue = section.items.compactMap { if case .song(let s) = $0 { return s } else { return nil } }
         let hasPodcasts = section.items.contains { if case .podcast = $0 { return true } else { return false } }
         let hasPlaylists = section.items.contains { if case .playlist = $0 { return true } else { return false } }
+        let isVideos = section.items.areAllVideos
         // Podcast tiles glow below the row, so it must not clip them.
         return HorizontalSection(title: section.displayTitle, clipsContent: !hasPodcasts) {
             // Top-aligned, so captions line up when titles wrap to two lines.
@@ -340,7 +401,12 @@ struct HomeScreenView: View {
                 ForEach(section.items.indices, id: \.self) { i in
                     let item = section.items[i]
                     if case .song(let s) = item, !queue.isEmpty {
-                        YouTubeGridItemView(item: item, onTap: { handleSongTap(s, in: queue) }, reservesPlaylistLift: hasPlaylists)
+                        YouTubeGridItemView(
+                            item: item,
+                            onTap: { handleSongTap(s, in: queue) },
+                            reservesPlaylistLift: hasPlaylists,
+                            showsVideo: isVideos
+                        )
                     } else if case .podcast(let podcast) = item {
                         RadioDialTile(podcast: podcast) { handleItemTap(item) }
                     } else {
@@ -355,7 +421,7 @@ struct HomeScreenView: View {
     private func keepListeningSection(_ section: HomeSection) -> some View {
         let queue = section.items.compactMap { if case .song(let s) = $0 { return s } else { return nil } }
         // In a month's first week, last month's recap card takes this place.
-        return RecapHomeCard {
+        return RecapHomeCard(hasHistory: $hasRecapHistory, showsRecap: $showsRecap) {
             KeepListeningStrip(title: section.displayTitle, items: section.items) { item in
                 if case .song(let s) = item, !queue.isEmpty {
                     handleSongTap(s, in: queue)
@@ -402,7 +468,6 @@ struct HomeScreenView: View {
     private func errorView(_ error: Error) -> some View {
         RetryStateView(
             title: "Couldn't load your homescreen",
-            systemImage: "wifi.slash",
             message: error.localizedDescription,
             retry: { await viewModel.refresh() }
         )
@@ -415,7 +480,6 @@ struct HomeScreenView: View {
 
 /// Square cover with the title over a dark fade at the bottom.
 private struct QuickPickCard: View {
-    @Environment(SettingsStore.self) private var settings
     let song: SongItem
     let isPinned: Bool
     let onTap: () -> Void
@@ -424,34 +488,35 @@ private struct QuickPickCard: View {
         Button(action: onTap) {
             Color.clear
                 .aspectRatio(1, contentMode: .fit)
-                .overlay { AsyncImageView(url: song.thumbnailUrl).scaledToFill() }
+                .overlay { AsyncImageView(url: song.thumbnailUrl, videoId: song.videoId).scaledToFill() }
                 .overlay(alignment: .bottom) {
-                    HStack(spacing: 4) {
-                        Text(song.title)
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
-                        DownloadedBadge(videoId: song.videoId)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 6)
-                    .padding(.top, 28)
-                    .background(LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom))
+                    Text(song.title)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 6)
+                        .padding(.top, 28)
+                        .background(LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom))
                 }
-                .overlay(alignment: .topTrailing) {
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .greyedOut(!song.isPlayable)
+                .coverMark { DownloadedBadge(videoId: song.videoId, isOnCover: true) }
+                .overlay(alignment: .topLeading) {
                     ZStack {
                         if isPinned {
-                            Image(systemName: "pin.fill")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(settings.accentColor)
-                                .padding(6)
+                            Sticker(art: .pin)
+                                .frame(width: DownloadedGlyph.coverSize, height: DownloadedGlyph.coverSize)
+                                .rotationEffect(.degrees(-16))
+                                .accessibilityElement()
+                                .accessibilityLabel("Pinned")
                         }
                     }
                     .glyphMotion(isPinned ? .pinStick : nil, trigger: isPinned)
+                    .offset(x: -DesignTokens.markOverhang - 1, y: -DesignTokens.markOverhang - 1)
+                    .allowsHitTesting(false)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .greyedOut(!song.isAvailable)
         }
         .buttonStyle(ZoomPressStyle())
     }

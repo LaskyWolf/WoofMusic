@@ -16,9 +16,13 @@ enum ActivityNotifier {
     private static let announcedKey = "activity.announced"
     private static let askedKey = "activity.asked"
     private static let announcedLimit = 300
+    /// Kept here, because iOS doesn't hold on to it.
+    private static let taps = NotificationTaps()
 
-    /// Registers the background check. Called once, before the app finishes launching.
+    /// Registers the background check and notification taps. Called once, before the app finishes
+    /// launching, so a tap that opens the app counts too.
     static func register() {
+        UNUserNotificationCenter.current().delegate = taps
         BGTaskScheduler.shared.register(forTaskWithIdentifier: taskId, using: nil) { task in
             scheduleRefresh()
             let work = Task {
@@ -67,5 +71,23 @@ enum ActivityNotifier {
         }
         let updated = Array(announced) + fresh.map(\.id)
         UserDefaults.standard.set(Array(updated.suffix(announcedLimit)), forKey: announcedKey)
+    }
+}
+
+/// A tapped notification opens its release and leaves the badge.
+private final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let id = response.notification.request.identifier
+        if id.hasPrefix(ReleaseFeed.idPrefix) {
+            Task { @MainActor in
+                ActivityStore.shared.markSeen([id])
+                AppRouter.shared.open(.album(browseId: String(id.dropFirst(ReleaseFeed.idPrefix.count))))
+            }
+        }
+        completionHandler()
     }
 }

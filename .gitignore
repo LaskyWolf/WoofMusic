@@ -14,3 +14,7 @@
 # Other
 .DS_Store
 /build
+
+# Swift package tests
+/.build
+/.swiftpm

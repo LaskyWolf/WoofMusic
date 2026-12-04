@@ -7,24 +7,6 @@
 
 import Foundation
 
-struct LyricLine: Identifiable, Equatable, Sendable {
-    let id = UUID()
-    let text: String
-    let startTime: TimeInterval?
-    /// Word-level timing for karaoke; nil when the source has only line timing.
-    var words: [LyricWord]? = nil
-
-    static let placeholder = LyricLine(text: "♪", startTime: nil)
-}
-
-/// One timed piece of a line (a word or a syllable), in song seconds.
-struct LyricWord: Equatable, Sendable {
-    var text: String
-    let startTime: TimeInterval
-    /// Nil when the source gives no end (a last Enhanced LRC word without a closing tag).
-    var endTime: TimeInterval?
-}
-
 @MainActor
 @Observable
 final class LyricsState {
@@ -72,9 +54,12 @@ actor LyricsService {
     }
 
     func fetchLyrics(videoId: String) async throws -> [LyricLine] {
-        #if DEBUG
-        LyricsParsing.selfCheck()
-        #endif
+        if let known = try await knownLyrics(videoId: videoId) { return known }
+        return try await fetchFresh(videoId: videoId)
+    }
+
+    /// Edited, cached or already-loading lyrics; throws for a song recently found without any.
+    private func knownLyrics(videoId: String) async throws -> [LyricLine]? {
         if let custom = customEntry(for: videoId) {
             await updateAvailability(videoId: videoId, available: true, providerName: custom.providerName)
             return custom.lines
@@ -91,6 +76,11 @@ actor LyricsService {
             guard let result = try await flight.value else { throw LyricsError.notFound }
             return result.lines
         }
+        return nil
+    }
+
+    /// Asks the providers. Songs without lyrics are remembered for a while.
+    private func fetchFresh(videoId: String) async throws -> [LyricLine] {
         // Stored before the first await, so callers arriving meanwhile share it.
         let flight = Task<FetchResult?, Error> {
             guard let query = await resolveQuery(videoId: videoId) else { return nil }
@@ -325,7 +315,7 @@ actor LyricsService {
         return CleanedQuery(title: cleanedTitle, artist: cleanedArtist, album: cleanedAlbum)
     }
 
-    private static func extractArtistTitle(from rawTitle: String, channelArtist: String) -> (title: String, artist: String?) {
+    static func extractArtistTitle(from rawTitle: String, channelArtist: String) -> (title: String, artist: String?) {
         guard isChannelLike(channelArtist) else { return (rawTitle, nil) }
         let separators = [" - ", " – ", " — "]
         for sep in separators {
@@ -350,7 +340,7 @@ actor LyricsService {
         return channelWords.contains(where: { lower.contains($0) })
     }
 
-    private static func cleanTitle(_ raw: String) -> String {
+    static func cleanTitle(_ raw: String) -> String {
         var s = raw
         s = s.replacingOccurrences(of: #"【[^】]*】"#, with: "", options: .regularExpression)
         s = s.replacingOccurrences(of: #"「[^」]*」"#, with: "", options: .regularExpression)
@@ -366,7 +356,7 @@ actor LyricsService {
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func cleanArtist(_ raw: String) -> String {
+    static func cleanArtist(_ raw: String) -> String {
         let parts = raw
             .components(separatedBy: ",")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -385,7 +375,7 @@ actor LyricsService {
         return parts.joined(separator: ", ")
     }
 
-    private static func cleanAlbum(_ raw: String) -> String {
+    static func cleanAlbum(_ raw: String) -> String {
         var s = raw
         s = s.replacingOccurrences(of: #"\[[^\]]*\]"#, with: "", options: .regularExpression)
         s = s.replacingOccurrences(of: #"\([^)]*\)"#, with: "", options: .regularExpression)

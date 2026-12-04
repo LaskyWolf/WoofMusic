@@ -155,30 +155,11 @@ struct LyricsView: View {
     // MARK: - Lyrics Content
 
     private var lyricsContentView: some View {
-        let fontSize = Self.lineFontSize
-        return ZStack(alignment: .bottom) {
+        ZStack(alignment: .bottom) {
             GeometryReader { geo in
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(alignment: settings.lyricsAlignment.textAlignment.horizontal, spacing: 18) {
-                            Spacer().frame(height: 20)
-
-                            if !isKaraoke, let provider = LyricsState.shared.providerName {
-                                Text("Lyrics from \(provider)")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.white.opacity(0.6))
-                                    .frame(maxWidth: .infinity, alignment: settings.lyricsAlignment.textAlignment)
-                                    .padding(.horizontal, 24)
-                            }
-
-                            ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
-                                lyricsLineRow(index: index, line: line, fontSize: fontSize)
-                                    .id(line.id)
-                            }
-
-                            Spacer().frame(height: geo.size.height * 0.38)
-                        }
-                        .padding(.vertical, 8)
+                        lyricsLines(bottomSpace: geo.size.height * 0.38)
                     }
                     .scrollIndicators(.hidden)
                     .onScrollPhaseChange { _, newPhase in
@@ -190,22 +171,46 @@ struct LyricsView: View {
                         scrollProxy = proxy
                         positionInitialLyrics()
                     }
-                    .onChange(of: activeIndex) { _, newIndex in
-                        guard lines.indices.contains(newIndex) else { return }
-                        if isAutoScrollEnabled && !userHasScrolled {
-                            if hasPositionedInitialLyrics {
-                                scrollToActive()
-                            } else {
-                                positionInitialLyrics()
-                            }
-                        }
-                    }
+                    .onChange(of: activeIndex) { _, newIndex in activeLineChanged(to: newIndex) }
                 }
             }
 
             if userHasScrolled && !lines.isEmpty {
                 resyncButton
             }
+        }
+    }
+
+    /// The provider credit, then every line, with room below so the last line can reach the middle.
+    private func lyricsLines(bottomSpace: CGFloat) -> some View {
+        VStack(alignment: settings.lyricsAlignment.textAlignment.horizontal, spacing: 18) {
+            Spacer().frame(height: 20)
+
+            if !isKaraoke, let provider = LyricsState.shared.providerName {
+                Text("Lyrics from \(provider)")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .frame(maxWidth: .infinity, alignment: settings.lyricsAlignment.textAlignment)
+                    .padding(.horizontal, 24)
+            }
+
+            ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
+                lyricsLineRow(index: index, line: line, fontSize: Self.lineFontSize)
+                    .id(line.id)
+            }
+
+            Spacer().frame(height: bottomSpace)
+        }
+        .padding(.vertical, 8)
+    }
+
+    /// Follows the sung line unless the user scrolled away.
+    private func activeLineChanged(to newIndex: Int) {
+        guard lines.indices.contains(newIndex), isAutoScrollEnabled, !userHasScrolled else { return }
+        if hasPositionedInitialLyrics {
+            scrollToActive()
+        } else {
+            positionInitialLyrics()
         }
     }
 
@@ -292,42 +297,11 @@ struct LyricsView: View {
     /// while playback is actually inside the gap.
     private func lyricsLineRow(index: Int, line: LyricLine, fontSize: Double) -> some View {
         let gap = settings.showIntervalIndicator ? instrumentalGaps.last(where: { $0.afterIndex == index }) : nil
-        let romanized = secondaryText(for: index)
         // From three lines above the current one down, about the visible window.
         let cascadeDelay = Double(min(max(index - activeIndex + 3, 0), 9)) * 0.08
-        let wag = index.isMultiple(of: 2) ? 3.0 : -3.0
 
         return VStack(spacing: 0) {
-            LyricsLineView(
-                text: line.text,
-                isActive: index == activeIndex,
-                alignment: settings.lyricsAlignment,
-                fontSize: fontSize,
-                lineOpacity: index == activeIndex ? 1 : opacityForDistance(abs(index - activeIndex)),
-                lineScale: index == activeIndex ? 1 : scaleForDistance(abs(index - activeIndex)),
-                romanizedText: romanized,
-                karaokeWords: isKaraoke && index == activeIndex ? line.words : nil,
-                lyricsOffset: settings.lyricsOffsetSeconds,
-                onTap: {
-                    if let t = line.startTime {
-                        player.seek(to: t)
-                        resumeAutoScroll()
-                    }
-                }
-            )
-            .contextMenu {
-                Button("Share Card", systemImage: "quote.bubble") { shareCardLine = line }
-                Button("Copy Line", systemImage: "doc.on.doc") { UIPasteboard.general.string = line.text }
-            } preview: {
-                // The lyrics sit on the player's colours, so the lifted line brings its own background.
-                Text(line.text)
-                    .font(.title3.bold())
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding()
-                    .frame(width: 320, alignment: .leading)
-                    .background(Color(.systemBackground))
-            }
-
+            lineView(index: index, line: line, fontSize: fontSize)
             if let gap {
                 InstrumentalGapRing(
                     gap: gap,
@@ -336,29 +310,40 @@ struct LyricsView: View {
                 )
             }
         }
-        // Karaoke start: the line rises from below with a little wag.
-        .keyframeAnimator(initialValue: CascadeMotion(), trigger: cascadeTrigger) { content, motion in
-            content
-                .rotationEffect(.degrees(motion.angle))
-                .offset(y: motion.drop)
-                .opacity(motion.opacity)
-        } keyframes: { _ in
-            KeyframeTrack(\.drop) {
-                MoveKeyframe(40.0)
-                LinearKeyframe(40.0, duration: max(cascadeDelay, 0.01))
-                SpringKeyframe(0.0, duration: 0.55, spring: .bouncy)
+        .modifier(CascadeEntrance(trigger: cascadeTrigger, delay: cascadeDelay, wag: index.isMultiple(of: 2) ? 3.0 : -3.0))
+    }
+
+    /// One line: tap to seek to it, long-press to share or copy it.
+    private func lineView(index: Int, line: LyricLine, fontSize: Double) -> some View {
+        let distance = abs(index - activeIndex)
+        return LyricsLineView(
+            text: line.text,
+            isActive: distance == 0,
+            alignment: settings.lyricsAlignment,
+            fontSize: fontSize,
+            lineOpacity: distance == 0 ? 1 : opacityForDistance(distance),
+            lineScale: distance == 0 ? 1 : scaleForDistance(distance),
+            romanizedText: secondaryText(for: index),
+            karaokeWords: isKaraoke && distance == 0 ? line.words : nil,
+            lyricsOffset: settings.lyricsOffsetSeconds,
+            onTap: {
+                if let t = line.startTime {
+                    player.seek(to: t)
+                    resumeAutoScroll()
+                }
             }
-            KeyframeTrack(\.angle) {
-                MoveKeyframe(wag)
-                LinearKeyframe(wag, duration: max(cascadeDelay, 0.01))
-                CubicKeyframe(wag * -0.6, duration: 0.18)
-                SpringKeyframe(0.0, duration: 0.4, spring: .bouncy)
-            }
-            KeyframeTrack(\.opacity) {
-                MoveKeyframe(0.0)
-                LinearKeyframe(0.0, duration: max(cascadeDelay, 0.01))
-                LinearKeyframe(1.0, duration: 0.2)
-            }
+        )
+        .contextMenu {
+            Button("Share Card", systemImage: "quote.bubble") { shareCardLine = line }
+            Button("Copy Line", systemImage: "doc.on.doc") { UIPasteboard.general.string = line.text }
+        } preview: {
+            // The lyrics sit on the player's colours, so the lifted line brings its own background.
+            Text(line.text)
+                .font(.title3.bold())
+                .fixedSize(horizontal: false, vertical: true)
+                .padding()
+                .frame(width: 320, alignment: .leading)
+                .background(Color(.systemBackground))
         }
     }
 
@@ -410,22 +395,10 @@ struct LyricsView: View {
             guard Self.isInstrumentalMarker(marker), let gapStart = marker.startTime else { continue }
 
             // Attach to the nearest preceding vocal line; intro markers have none.
-            var afterIndex: Int?
-            var j = i - 1
-            while j >= 0, afterIndex == nil {
-                afterIndex = displayIndices[j]
-                j -= 1
-            }
-            guard let afterIndex else { continue }
-
-            // The break ends when the next lyrics start.
-            var nextStart: TimeInterval?
-            var k = i + 1
-            while k < all.count, nextStart == nil {
-                nextStart = all[k].startTime
-                k += 1
-            }
-            guard let gapEnd = nextStart, gapEnd - gapStart > 4 else { continue }
+            guard let afterIndex = displayIndices[..<i].lazy.compactMap({ $0 }).last,
+                  // The break ends when the next lyrics start.
+                  let gapEnd = all[(i + 1)...].lazy.compactMap(\.startTime).first,
+                  gapEnd - gapStart > 4 else { continue }
 
             gaps.append(InstrumentalGap(afterIndex: afterIndex, start: gapStart, end: gapEnd))
         }
@@ -511,6 +484,19 @@ struct LyricsView: View {
             LyricsState.shared.hasWordTiming = false
             return
         }
+        clearForNewSong()
+
+        guard !Task.isCancelled else { return }
+        do {
+            let result = try await LyricsService.shared.fetchLyrics(videoId: videoId)
+            guard generation == loadGeneration else { return }
+            await show(result)
+        } catch {
+            if generation == loadGeneration { LyricsState.shared.hasWordTiming = false }
+        }
+    }
+
+    private func clearForNewSong() {
         lines = []
         instrumentalGaps = []
         romanizedLines = []
@@ -520,22 +506,18 @@ struct LyricsView: View {
         isAutoScrollEnabled = true
         userHasScrolled = false
         LyricsState.shared.providerName = nil
+    }
 
-        guard !Task.isCancelled else { return }
-        do {
-            let result = try await LyricsService.shared.fetchLyrics(videoId: videoId)
-            guard generation == loadGeneration else { return }
-            LyricsState.shared.hasWordTiming = result.contains { $0.words != nil }
-            guard !result.isEmpty else { return }
-            let withoutMarkers = result.filter { !Self.isInstrumentalMarker($0) }
-            lines = withoutMarkers.isEmpty ? result : withoutMarkers
-            instrumentalGaps = detectGaps(in: result)
-            updateActiveLine()
-            await rebuildRomanization()
-            prepareTranslation()
-        } catch {
-            if generation == loadGeneration { LyricsState.shared.hasWordTiming = false }
-        }
+    /// Shows fetched lyrics. Instrumental markers become gaps, unless the song has nothing else.
+    private func show(_ result: [LyricLine]) async {
+        LyricsState.shared.hasWordTiming = result.contains { $0.words != nil }
+        guard !result.isEmpty else { return }
+        let withoutMarkers = result.filter { !Self.isInstrumentalMarker($0) }
+        lines = withoutMarkers.isEmpty ? result : withoutMarkers
+        instrumentalGaps = detectGaps(in: result)
+        updateActiveLine()
+        await rebuildRomanization()
+        prepareTranslation()
     }
 
     private func updateActiveLine() {
@@ -557,6 +539,40 @@ struct LyricsView: View {
 }
 
 /// Offsets of a lyric line during the karaoke start cascade; at rest, none.
+/// Karaoke start: the line rises from below with a little wag, after `delay`.
+private struct CascadeEntrance: ViewModifier {
+    let trigger: Int
+    let delay: Double
+    /// Degrees the line starts tilted.
+    let wag: Double
+
+    func body(content: Content) -> some View {
+        content.keyframeAnimator(initialValue: CascadeMotion(), trigger: trigger) { content, motion in
+            content
+                .rotationEffect(.degrees(motion.angle))
+                .offset(y: motion.drop)
+                .opacity(motion.opacity)
+        } keyframes: { _ in
+            KeyframeTrack(\.drop) {
+                MoveKeyframe(40.0)
+                LinearKeyframe(40.0, duration: max(delay, 0.01))
+                SpringKeyframe(0.0, duration: 0.55, spring: .bouncy)
+            }
+            KeyframeTrack(\.angle) {
+                MoveKeyframe(wag)
+                LinearKeyframe(wag, duration: max(delay, 0.01))
+                CubicKeyframe(wag * -0.6, duration: 0.18)
+                SpringKeyframe(0.0, duration: 0.4, spring: .bouncy)
+            }
+            KeyframeTrack(\.opacity) {
+                MoveKeyframe(0.0)
+                LinearKeyframe(0.0, duration: max(delay, 0.01))
+                LinearKeyframe(1.0, duration: 0.2)
+            }
+        }
+    }
+}
+
 private struct CascadeMotion {
     /// Degrees.
     var angle = 0.0
@@ -567,13 +583,13 @@ private struct CascadeMotion {
 
 // MARK: - Playback Tracking
 
-/// The lyrics clock, shared by the active line and the karaoke fill so both
-/// switch together. `np.currentTime` only moves every 0.25 s, so while playing
+/// The playing song's time, shared by the lyrics, the karaoke fill and the music video
+/// so they move together. `np.currentTime` only moves every 0.25 s, so while playing
 /// the clock counts forward from the last progress update (read up to 80
 /// times a second, too often to ask mpv). An estimate off by a second or more
 /// means a seek or song change set `currentTime` directly; then that is used.
 @MainActor
-private func playbackClock() -> TimeInterval {
+func playbackClock() -> TimeInterval {
     let np = NowPlaying.shared
     guard np.isPlaying, let last = PlayerController.shared.lastProgress else { return np.currentTime }
     let live = last.position + Date().timeIntervalSince(last.at) * PlaybackSpeed.shared.rate
@@ -787,40 +803,45 @@ private struct KaraokeRenderer: TextRenderer {
     var time: TimeInterval
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        let runs = layout.flatMap { $0 }
         var wordWidth: [Int: CGFloat] = [:]
-        for line in layout {
-            for run in line {
-                if let timing = run[KaraokeWordTiming.self] {
-                    wordWidth[timing.index, default: 0] += run.typographicBounds.rect.width
-                }
-            }
+        for run in runs {
+            guard let timing = run[KaraokeWordTiming.self] else { continue }
+            wordWidth[timing.index, default: 0] += run.typographicBounds.rect.width
         }
         var drawnWidth: [Int: CGFloat] = [:]
-        for line in layout {
-            for run in line {
-                guard let timing = run[KaraokeWordTiming.self] else {
-                    context.draw(run)
-                    continue
-                }
-                let progress = min(1, max(0, (time - timing.start) / max(timing.end - timing.start, 0.01)))
-                let rect = run.typographicBounds.rect
-                let before = drawnWidth[timing.index, default: 0]
-                drawnWidth[timing.index] = before + rect.width
-                let sungWidth = progress * wordWidth[timing.index, default: rect.width] - before
-                if progress >= 1 || sungWidth >= rect.width {
-                    context.draw(run)
-                    continue
-                }
-                var upcoming = context
-                upcoming.opacity = 0.35
-                upcoming.draw(run)
-                guard sungWidth > 0 else { continue }
-                var sung = context
-                // Tall clip so only the horizontal edge cuts glyphs.
-                sung.clip(to: Path(CGRect(x: rect.minX, y: rect.minY - rect.height,
-                                          width: sungWidth, height: rect.height * 3)))
-                sung.draw(run)
+        for run in runs {
+            guard let timing = run[KaraokeWordTiming.self] else {
+                context.draw(run)
+                continue
             }
+            let width = run.typographicBounds.rect.width
+            let before = drawnWidth[timing.index, default: 0]
+            drawnWidth[timing.index] = before + width
+            drawWordRun(run, timing: timing, sungBefore: before,
+                        wordWidth: wordWidth[timing.index, default: width], in: &context)
         }
+    }
+
+    /// One run of a word: `sungBefore` is the word's width already drawn in
+    /// earlier runs, so the sung part continues where the previous run stopped.
+    private func drawWordRun(_ run: Text.Layout.Run, timing: KaraokeWordTiming, sungBefore before: CGFloat,
+                             wordWidth: CGFloat, in context: inout GraphicsContext) {
+        let progress = min(1, max(0, (time - timing.start) / max(timing.end - timing.start, 0.01)))
+        let rect = run.typographicBounds.rect
+        let sungWidth = progress * wordWidth - before
+        if progress >= 1 || sungWidth >= rect.width {
+            context.draw(run)
+            return
+        }
+        var upcoming = context
+        upcoming.opacity = 0.35
+        upcoming.draw(run)
+        guard sungWidth > 0 else { return }
+        var sung = context
+        // Tall clip so only the horizontal edge cuts glyphs.
+        sung.clip(to: Path(CGRect(x: rect.minX, y: rect.minY - rect.height,
+                                  width: sungWidth, height: rect.height * 3)))
+        sung.draw(run)
     }
 }

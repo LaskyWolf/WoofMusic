@@ -175,39 +175,48 @@ private struct KaraokeBarkBubble: View {
     }
 
     var body: some View {
-        Group {
-            if isEmoji {
-                Text(verbatim: text)
-                    .font(.system(size: isBig ? 30 : 24))
-            } else {
-                Text(verbatim: text)
-                    .font(.system(size: isBig ? 18 : 13, weight: .heavy, design: .rounded))
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, isBig ? 12 : 9)
-                    .padding(.vertical, isBig ? 6 : 4)
-                    .background(Capsule().fill(.white))
+        let timing = motionTiming
+        return label
+            .fixedSize()
+            .keyframeAnimator(initialValue: BubbleMotion(), trigger: trigger) { content, motion in
+                content
+                    .scaleEffect(motion.scale)
+                    .offset(y: motion.rise)
+                    .opacity(motion.opacity)
+            } keyframes: { _ in
+                KeyframeTrack(\.scale) {
+                    MoveKeyframe(0.3)
+                    SpringKeyframe(1.0, duration: 0.25, spring: .bouncy)
+                }
+                KeyframeTrack(\.rise) {
+                    MoveKeyframe(0.0)
+                    CubicKeyframe(timing.rise, duration: timing.riseTime)
+                }
+                KeyframeTrack(\.opacity) {
+                    MoveKeyframe(1.0)
+                    LinearKeyframe(1.0, duration: timing.hold)
+                    LinearKeyframe(0.0, duration: timing.fade)
+                }
             }
-        }
-        .fixedSize()
-        .keyframeAnimator(initialValue: BubbleMotion(), trigger: trigger) { content, motion in
-            content
-                .scaleEffect(motion.scale)
-                .offset(y: motion.rise)
-                .opacity(motion.opacity)
-        } keyframes: { _ in
-            KeyframeTrack(\.scale) {
-                MoveKeyframe(0.3)
-                SpringKeyframe(1.0, duration: 0.25, spring: .bouncy)
-            }
-            KeyframeTrack(\.rise) {
-                MoveKeyframe(0.0)
-                CubicKeyframe(isSlow ? -60.0 : -34.0, duration: isSlow ? 1.8 : 0.6)
-            }
-            KeyframeTrack(\.opacity) {
-                MoveKeyframe(1.0)
-                LinearKeyframe(1.0, duration: isSlow ? 1.0 : 0.35)
-                LinearKeyframe(0.0, duration: isSlow ? 0.8 : 0.25)
-            }
+    }
+
+    /// Slow bubbles float higher and linger.
+    private var motionTiming: (rise: Double, riseTime: Double, hold: Double, fade: Double) {
+        isSlow ? (-60, 1.8, 1.0, 0.8) : (-34, 0.6, 0.35, 0.25)
+    }
+
+    @ViewBuilder
+    private var label: some View {
+        if isEmoji {
+            Text(verbatim: text)
+                .font(.system(size: isBig ? 30 : 24))
+        } else {
+            Text(verbatim: text)
+                .font(.system(size: isBig ? 18 : 13, weight: .heavy, design: .rounded))
+                .foregroundStyle(.black)
+                .padding(.horizontal, isBig ? 12 : 9)
+                .padding(.vertical, isBig ? 6 : 4)
+                .background(Capsule().fill(.white))
         }
     }
 }

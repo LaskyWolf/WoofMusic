@@ -222,7 +222,7 @@ final class ListenTogether {
     }
 
     /// Every value stored under `key` anywhere in a JSON tree, outermost first.
-    private static func values(for key: String, in json: Any) -> [Any] {
+    static func values(for key: String, in json: Any) -> [Any] {
         if let dict = json as? [String: Any] {
             return (dict[key].map { [$0] } ?? []) + dict.values.flatMap { values(for: key, in: $0) }
         }
@@ -249,9 +249,7 @@ final class ListenTogether {
             resetRoom()
             status = .connecting
         }
-        let text = SettingsStore.shared.listenTogetherServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: text.isEmpty ? Self.defaultServerURL : text),
-              url.scheme == "ws" || url.scheme == "wss" else {
+        guard let url = serverURL() else {
             notice = "The server address must start with wss:// or ws://."
             status = .idle
             return
@@ -261,6 +259,19 @@ final class ListenTogether {
         let connection = ListenTogetherConnection(url: url, userAgent: "WoofMusic/\(version) (iOS)")
         self.connection = connection
         connection.send(LTMessage.clientCapabilities, LTClientCapabilities(clientVersion: "WoofMusic \(version)", features: Self.features))
+        startTasks(for: connection)
+    }
+
+    /// The server from Settings, or the default one. Nil when it isn't a WebSocket address.
+    private func serverURL() -> URL? {
+        let text = SettingsStore.shared.listenTogetherServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: text.isEmpty ? Self.defaultServerURL : text),
+              url.scheme == "ws" || url.scheme == "wss" else { return nil }
+        return url
+    }
+
+    /// Reads the connection's events, and ticks twice a second while it's open.
+    private func startTasks(for connection: ListenTogetherConnection) {
         listenTask = Task { [weak self] in
             for await event in connection.events {
                 guard let self, self.connection === connection else { return }
@@ -346,26 +357,19 @@ final class ListenTogether {
 
     // MARK: - Messages
 
-    // swiftlint:disable:next cyclomatic_complexity function_body_length
     private func handleMessage(_ type: String, _ payload: Data) throws {
-        switch type {
-        case LTMessage.serverCapabilities:
-            switch pendingRequest {
-            case .create(let name): connection?.send(LTMessage.createRoom, LTCreateRoom(username: name))
-            case .join(let code, let name):
-                connection?.send(LTMessage.joinRoom, LTJoinRoom(roomCode: code, username: name))
-                status = .waitingForApproval
-            case .reconnect(let token): connection?.send(LTMessage.reconnect, LTReconnect(sessionToken: token))
-            case nil: break
-            }
-            pendingRequest = nil
+        if try handleRoomMessage(type, payload) { return }
+        if try handleMemberMessage(type, payload) { return }
+        try handleSyncMessage(type, payload)
+    }
 
-        case LTMessage.roomCreated:
-            enter(try LTJoined.decode(.created, payload))
-        case LTMessage.joinApproved:
-            enter(try LTJoined.decode(.approved, payload))
-        case LTMessage.reconnected:
-            enter(try LTJoined.decode(.reconnected, payload))
+    /// Entering, leaving and keeping the room. False when `type` is not one of these.
+    private func handleRoomMessage(_ type: String, _ payload: Data) throws -> Bool {
+        switch type {
+        case LTMessage.serverCapabilities: sendPendingRequest()
+        case LTMessage.roomCreated: enter(try LTJoined.decode(.created, payload))
+        case LTMessage.joinApproved: enter(try LTJoined.decode(.approved, payload))
+        case LTMessage.reconnected: enter(try LTJoined.decode(.reconnected, payload))
         case LTMessage.joinRejected:
             let reason = try LTNotice(decoding: payload).code
             notice = reason.isEmpty ? "The host didn't let you in." : "The host didn't let you in: \(reason)"
@@ -374,7 +378,21 @@ final class ListenTogether {
             let reason = try LTNotice(decoding: payload).code
             notice = reason.isEmpty ? "The host removed you from the room." : "Removed from the room: \(reason)"
             leaveQuietly()
+        case LTMessage.pong: handlePong(try LTPong(decoding: payload))
+        case LTMessage.serverRestarting:
+            let eta = Double(try LTServerRestarting(decoding: payload).etaMs) / 1000
+            if let token = sessionToken {
+                leavingForRestart(token: token, after: max(1, eta) + Double.random(in: 0...2))
+            }
+        case LTMessage.error: handleServerError(try LTNotice(decoding: payload))
+        default: return false
+        }
+        return true
+    }
 
+    /// Join requests and who is in the room. False when `type` is not one of these.
+    private func handleMemberMessage(_ type: String, _ payload: Data) throws -> Bool {
+        switch type {
         case LTMessage.joinRequest:
             let request = try LTUserEvent(decoding: payload)
             joinRequests.removeAll { $0.userId == request.userId }
@@ -393,9 +411,15 @@ final class ListenTogether {
             if let index = users.firstIndex(where: { $0.userId == user.userId }) {
                 users[index].isConnected = type == LTMessage.userReconnected
             }
-        case LTMessage.hostChanged:
-            setHost(try LTUserEvent(decoding: payload).userId)
+        case LTMessage.hostChanged: setHost(try LTUserEvent(decoding: payload).userId)
+        default: return false
+        }
+        return true
+    }
 
+    /// Playback, queue and suggestions. Unknown types are ignored.
+    private func handleSyncMessage(_ type: String, _ payload: Data) throws {
+        switch type {
         case LTMessage.syncPlayback:
             let playback = try LTPlayback(decoding: payload)
             isHost ? hostReceived(playback) : guestApply(playback)
@@ -404,39 +428,41 @@ final class ListenTogether {
             if isGuest {
                 guestLoad(state.currentTrack, queue: state.queue, revision: 0)
             }
-
-        case LTMessage.suggestionReceived:
-            suggestions.append(try LTSuggestion.decode(.received, payload))
+        case LTMessage.suggestionReceived: suggestions.append(try LTSuggestion.decode(.received, payload))
         case LTMessage.suggestionApproved:
             let track = try LTSuggestion.decode(.approved, payload).track
             if !isHost { notice = "The host added \(track.title)." }
         case LTMessage.suggestionRejected:
             if !isHost { notice = "The host passed on your suggestion." }
-        case LTMessage.suggestionSubmitted:
-            notice = "Suggestion sent to the host."
-
-        case LTMessage.pong:
-            handlePong(try LTPong(decoding: payload))
-        case LTMessage.serverRestarting:
-            let eta = Double(try LTServerRestarting(decoding: payload).etaMs) / 1000
-            if let token = sessionToken {
-                leavingForRestart(token: token, after: max(1, eta) + Double.random(in: 0...2))
-            }
-        case LTMessage.error:
-            let error = try LTNotice(decoding: payload)
-            Log.player.warning("Listen Together error \(error.code): \(error.message)")
-            // Races the next message repairs on its own.
-            if ["stale_action", "stale_track", "sync_rate_limited"].contains(error.code) { return }
-            if status == .reconnecting {
-                notice = "The room has closed."
-                leaveQuietly()
-                return
-            }
-            notice = error.message.isEmpty ? error.code : error.message
-            if status == .waitingForApproval || status == .connecting { leaveQuietly() }
-        default:
-            break
+        case LTMessage.suggestionSubmitted: notice = "Suggestion sent to the host."
+        default: break
         }
+    }
+
+    /// The server is ready: send the create, join or reconnect the user asked for.
+    private func sendPendingRequest() {
+        switch pendingRequest {
+        case .create(let name): connection?.send(LTMessage.createRoom, LTCreateRoom(username: name))
+        case .join(let code, let name):
+            connection?.send(LTMessage.joinRoom, LTJoinRoom(roomCode: code, username: name))
+            status = .waitingForApproval
+        case .reconnect(let token): connection?.send(LTMessage.reconnect, LTReconnect(sessionToken: token))
+        case nil: break
+        }
+        pendingRequest = nil
+    }
+
+    private func handleServerError(_ error: LTNotice) {
+        Log.player.warning("Listen Together error \(error.code): \(error.message)")
+        // Races the next message repairs on its own.
+        if ["stale_action", "stale_track", "sync_rate_limited"].contains(error.code) { return }
+        if status == .reconnecting {
+            notice = "The room has closed."
+            leaveQuietly()
+            return
+        }
+        notice = error.message.isEmpty ? error.code : error.message
+        if status == .waitingForApproval || status == .connecting { leaveQuietly() }
     }
 
     private func enter(_ joined: LTJoined) {
@@ -540,20 +566,15 @@ final class ListenTogether {
     private func hostTick() {
         let np = NowPlaying.shared
         guard let videoId = np.videoId, let song = np.currentSong, song.videoId == videoId else { return }
-        let upcoming = np.upcomingSongs(prefixLimit: Self.maxQueue)
+        if LocalSong.isLocal(videoId) {
+            pauseRoomForLocalSong()
+            return
+        }
+        let upcoming = np.upcomingSongs(prefixLimit: Self.maxQueue).filter { !LocalSong.isLocal($0.videoId) }
         let queueIds = upcoming.map(\.videoId)
 
         if videoId != sentTrackId {
-            var change = action(.changeTrack)
-            change.track = Self.track(for: song, duration: np.duration)
-            change.queue = upcoming.map { Self.track(for: $0) }
-            change.replaceQueue = true
-            connection?.send(LTMessage.playbackAction, change)
-            sentTrackId = videoId
-            // change_track leaves the room paused at 0; play follows once loaded.
-            sentPlaying = false
-            sentQueueIds = queueIds
-            lastPosition = nil
+            hostChangeTrack(to: song, duration: np.duration, upcoming: upcoming)
             return
         }
         if queueIds != sentQueueIds {
@@ -563,7 +584,34 @@ final class ListenTogether {
             sentQueueIds = queueIds
         }
         guard !np.isLoadingTrack else { return }
+        hostSendTransport(videoId: videoId, np: np)
+    }
 
+    /// The others don't have a local file, so the room waits for the next song.
+    private func pauseRoomForLocalSong() {
+        if sentPlaying, let sentTrackId {
+            sendTransport(.pause, trackId: sentTrackId, position: lastPosition?.seconds ?? 0)
+        }
+        sentPlaying = false
+    }
+
+    /// Sends the new song with the whole queue, replacing the room's.
+    private func hostChangeTrack(to song: SongItem, duration: Double, upcoming: [SongItem]) {
+        var change = action(.changeTrack)
+        change.track = Self.track(for: song, duration: duration)
+        change.queue = upcoming.map { Self.track(for: $0) }
+        change.replaceQueue = true
+        connection?.send(LTMessage.playbackAction, change)
+        sentTrackId = song.videoId
+        // change_track leaves the room paused at 0; play follows once loaded.
+        sentPlaying = false
+        sentQueueIds = upcoming.map(\.videoId)
+        lastPosition = nil
+    }
+
+    /// Play/pause when it changed, else a seek when the position jumped
+    /// further than the clock explains.
+    private func hostSendTransport(videoId: String, np: NowPlaying) {
         let position = np.currentTime
         if np.isPlaying != sentPlaying {
             sendTransport(np.isPlaying ? .play : .pause, trackId: videoId, position: position)
@@ -603,29 +651,37 @@ final class ListenTogether {
     // MARK: - Guest
 
     private func guestApply(_ playback: LTPlayback) {
+        switch LTPlayback.Action(rawValue: playback.action) {
+        case .changeTrack:
+            guestLoad(playback.track, queue: playback.queue, revision: playback.revision)
+        case .play, .pause, .seek:
+            guestFollow(playback)
+        case .queueAdd, .queueRemove, .queueClear, .syncQueue:
+            guestSetQueue(playback.queue)
+        case nil:
+            break
+        }
+    }
+
+    /// Plays, pauses or seeks with the host, once the room's song has loaded here.
+    private func guestFollow(_ playback: LTPlayback) {
         let np = NowPlaying.shared
         let player = PlayerController.shared
+        guard awaitingBuffer == nil, pendingLoad == nil, playback.trackId == np.videoId else { return }
         // Where the host is now: the position plus the time since the server sent it.
         let elapsed = Double(max(0, serverNowMs - playback.serverTime)) / 1000
         let position = Double(playback.position) / 1000
         switch LTPlayback.Action(rawValue: playback.action) {
-        case .changeTrack:
-            guestLoad(playback.track, queue: playback.queue, revision: playback.revision)
         case .play:
-            guard awaitingBuffer == nil, pendingLoad == nil, playback.trackId == np.videoId else { return }
             let target = position + elapsed
             if abs(np.currentTime - target) > 0.5 { player.seek(to: target) }
             player.setPaused(false)
         case .pause:
-            guard awaitingBuffer == nil, pendingLoad == nil, playback.trackId == np.videoId else { return }
             player.setPaused(true)
             player.seek(to: position)
         case .seek:
-            guard awaitingBuffer == nil, pendingLoad == nil, playback.trackId == np.videoId else { return }
             player.seek(to: np.isPlaying ? position + elapsed : position)
-        case .queueAdd, .queueRemove, .queueClear, .syncQueue:
-            guestSetQueue(playback.queue)
-        case nil:
+        default:
             break
         }
     }

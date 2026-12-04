@@ -28,28 +28,6 @@ final class DownloadManager: ObservableObject {
     @Published private(set) var persistedDownloadCount = 0
     @Published private(set) var isLoaded = false
 
-    enum DownloadState: Equatable {
-        case notStarted
-        case downloading(Double)
-        case completed
-        case failed(String)
-    }
-
-    struct BatchProgress: Equatable {
-        var total = 0
-        var completed = 0
-        var failed = 0
-        /// 0...1, counting the progress of the songs still downloading.
-        var fraction = 0.0
-        /// Why the first failed song failed.
-        var failureReason: String?
-
-        var isDone: Bool { completed + failed == total }
-    }
-
-    /// Below this a song's own row shows enough.
-    private static let minimumBatchSize = 2
-
     nonisolated private static let minimumAudioBytes = 8_192
     private static let maxConcurrentDownloads = 3
 
@@ -110,21 +88,8 @@ final class DownloadManager: ObservableObject {
 
     func displayDestinationURL(title: String, artist: String, videoId: String) async -> URL {
         ensureDirectories()
-        let rawStem = title.isEmpty ? videoId : (artist.isEmpty ? title : "\(artist) - \(title)")
-        let stem = Self.sanitizeFileName(rawStem)
+        let stem = DownloadFiles.stem(title: title, artist: artist, videoId: videoId)
         return downloadsDir.appendingPathComponent("\(stem) [\(videoId)].m4a")
-    }
-
-    /// Strips characters illegal on filesystems, trims whitespace/dots and
-    /// caps length for APFS's 255-byte limit.
-    nonisolated static func sanitizeFileName(_ name: String) -> String {
-        var stem = name.replacingOccurrences(of: "/", with: "-")
-        let illegal = CharacterSet(charactersIn: ":\\?%*|\"<>").union(.controlCharacters)
-        stem = stem.components(separatedBy: illegal).joined(separator: "-")
-        stem = stem.trimmingCharacters(in: .whitespacesAndNewlines)
-        while stem.utf8.count > 150 { stem = String(stem.dropLast()) }
-        stem = stem.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
-        return stem.isEmpty ? "Untitled" : stem
     }
 
     /// AAC transcode bitrate for the download quality preference.
@@ -150,7 +115,7 @@ final class DownloadManager: ObservableObject {
         Self.resolvedURL(forStoredPath: track.localPath, in: downloadsDir)
     }
 
-    nonisolated private static func resolvedURL(forStoredPath stored: String, in downloadsDir: URL) -> URL? {
+    nonisolated static func resolvedURL(forStoredPath stored: String, in downloadsDir: URL) -> URL? {
         let fileManager = FileManager.default
         let url: URL
         if stored.hasPrefix("/") {
@@ -192,59 +157,82 @@ final class DownloadManager: ObservableObject {
             Self.reconcile(databaseTracks, in: dir)
         }.value
 
-        var rebuilt = plan.kept
-        var orphans: [DownloadedTrackEntity] = []
-        for orphan in plan.orphans {
-            let metadata = await songMetadata(for: orphan.videoId)
-            let entity = DownloadedTrackEntity(
-                id: orphan.videoId,
-                title: metadata?.title ?? Self.displayTitle(from: orphan.url),
-                artist: metadata?.artistName ?? "",
-                duration: metadata?.duration ?? 0,
-                thumbnailUrl: metadata?.thumbnailUrl,
-                localPath: storedPath(for: orphan.url),
-                downloadedAt: orphan.modified ?? Date()
-            )
-            orphans.append(entity)
-            rebuilt[entity.id] = entity
-            Log.downloadManager.notice("Recovered orphaned download \(orphan.videoId) from \(orphan.url.lastPathComponent)")
-        }
-
+        let orphans = await adoptedEntities(for: plan.orphans)
+        var rebuilt = plan.kept.merging(orphans.map { ($0.id, $0) }) { _, adopted in adopted }
         let missing = plan.missing
-        let pathFixes = plan.pathFixes
-        if !missing.isEmpty || !pathFixes.isEmpty || !orphans.isEmpty {
-            try? await DatabaseService.shared.write { db in
-                for track in missing {
-                    _ = try track.delete(db)
-                }
-                // UPDATE, not save: a row deleted meanwhile must stay deleted.
-                for track in pathFixes {
-                    try db.execute(
-                        sql: "UPDATE downloaded_track SET local_path = ? WHERE id = ?",
-                        arguments: [track.localPath, track.id]
-                    )
-                }
-                for track in orphans {
-                    try track.insert(db, onConflict: .replace)
-                }
-            }
-        }
+        await persistReconciliation(missing: missing, pathFixes: plan.pathFixes, orphans: orphans)
+        keepConcurrentChanges(in: &rebuilt, since: before)
 
-        // Keep downloads registered or deleted while this reload was suspended.
+        for track in missing where rebuilt[track.id] == nil { DownloadCovers.shared.remove(track.id) }
+        apply(rebuilt)
+        isLoaded = true
+        loadCovers()
+    }
+
+    /// Library rows for the orphaned files, adopted one at a time in scan order.
+    private func adoptedEntities(for orphans: [ReconcilePlan.Orphan]) async -> [DownloadedTrackEntity] {
+        var entities: [DownloadedTrackEntity] = []
+        for orphan in orphans {
+            entities.append(await adoptedEntity(for: orphan))
+        }
+        return entities
+    }
+
+    /// Keeps downloads registered or deleted while a reload was suspended:
+    /// `before` is the library when the reload started.
+    private func keepConcurrentChanges(
+        in rebuilt: inout [String: DownloadedTrackEntity], since before: [String: DownloadedTrackEntity]
+    ) {
         for (id, track) in tracksById where before[id] != track {
             rebuilt[id] = track
         }
         for id in before.keys where tracksById[id] == nil {
             rebuilt.removeValue(forKey: id)
         }
+    }
 
-        apply(rebuilt)
-        isLoaded = true
+    /// A library row for a file found in Downloads without one.
+    private func adoptedEntity(for orphan: ReconcilePlan.Orphan) async -> DownloadedTrackEntity {
+        let metadata = await songMetadata(for: orphan.videoId)
+        Log.downloadManager.notice("Recovered orphaned download \(orphan.videoId) from \(orphan.url.lastPathComponent)")
+        return DownloadedTrackEntity(
+            id: orphan.videoId,
+            title: metadata?.title ?? DownloadFiles.displayTitle(fromFileName: orphan.url.lastPathComponent),
+            artist: metadata?.artistName ?? "",
+            duration: metadata?.duration ?? 0,
+            thumbnailUrl: metadata?.thumbnailUrl,
+            localPath: storedPath(for: orphan.url),
+            downloadedAt: orphan.modified ?? Date()
+        )
+    }
+
+    /// Writes what a reload found: vanished rows deleted, moved paths fixed, orphans added.
+    private func persistReconciliation(
+        missing: [DownloadedTrackEntity],
+        pathFixes: [DownloadedTrackEntity],
+        orphans: [DownloadedTrackEntity]
+    ) async {
+        guard !missing.isEmpty || !pathFixes.isEmpty || !orphans.isEmpty else { return }
+        try? await DatabaseService.shared.write { db in
+            for track in missing {
+                _ = try track.delete(db)
+            }
+            // UPDATE, not save: a row deleted meanwhile must stay deleted.
+            for track in pathFixes {
+                try db.execute(
+                    sql: "UPDATE downloaded_track SET local_path = ? WHERE id = ?",
+                    arguments: [track.localPath, track.id]
+                )
+            }
+            for track in orphans {
+                try track.insert(db, onConflict: .replace)
+            }
+        }
     }
 
     /// Matches database rows to files in `downloadsDir`. Touches only the
     /// file system, so it can run off the main actor.
-    nonisolated private static func reconcile(
+    nonisolated static func reconcile(
         _ databaseTracks: [DownloadedTrackEntity],
         in downloadsDir: URL
     ) -> ReconcilePlan {
@@ -273,6 +261,11 @@ final class DownloadManager: ObservableObject {
         return plan
     }
 
+    private func loadCovers() {
+        let songs = tracks.map { DownloadCovers.Song(id: $0.id, file: $0.localPath, thumbnailUrl: $0.thumbnailUrl) }
+        DownloadCovers.shared.load(for: songs, in: downloadsDir)
+    }
+
     private func apply(_ newTracks: [String: DownloadedTrackEntity]) {
         tracksById = newTracks
         let sorted = newTracks.values.sorted { $0.downloadedAt > $1.downloadedAt }
@@ -282,7 +275,7 @@ final class DownloadManager: ObservableObject {
         if downloadedIds != ids { downloadedIds = ids }
     }
 
-    nonisolated private static func scanDownloadedFiles(in downloadsDir: URL) -> [String: URL] {
+    nonisolated static func scanDownloadedFiles(in downloadsDir: URL) -> [String: URL] {
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
         guard let urls = try? FileManager.default.contentsOfDirectory(
             at: downloadsDir,
@@ -293,34 +286,17 @@ final class DownloadManager: ObservableObject {
         var found: [String: URL] = [:]
         var dates: [String: Date] = [:]
 
-        for url in urls where url.pathExtension.lowercased() == "m4a" {
+        for url in urls {
             let values = try? url.resourceValues(forKeys: Set(keys))
             guard (values?.fileSize ?? 0) >= Self.minimumAudioBytes else { continue }
-            guard let videoId = Self.videoId(from: url.lastPathComponent) else { continue }
+            guard let videoId = DownloadFiles.videoId(from: url.lastPathComponent),
+                  url.pathExtension.lowercased() == "m4a" || LocalSong.isLocal(videoId) else { continue }
             let modified = values?.contentModificationDate ?? .distantPast
             if let existingDate = dates[videoId], existingDate >= modified { continue }
             found[videoId] = url
             dates[videoId] = modified
         }
         return found
-    }
-
-    /// Extracts the video id from `Artist - Title [<id>].m4a`.
-    nonisolated static func videoId(from fileName: String) -> String? {
-        let base = (fileName as NSString).deletingPathExtension
-        guard let range = base.range(of: #"\[([A-Za-z0-9_-]{6,})\]$"#, options: .regularExpression) else {
-            return nil
-        }
-        let bracketed = base[range]
-        return bracketed.dropFirst().dropLast().description
-    }
-
-    nonisolated private static func displayTitle(from url: URL) -> String {
-        var base = (url.lastPathComponent as NSString).deletingPathExtension
-        if let range = base.range(of: #"\s*\[[A-Za-z0-9_-]{6,}\]$"#, options: .regularExpression) {
-            base.removeSubrange(range)
-        }
-        return base.isEmpty ? url.lastPathComponent : base
     }
 
     private func songMetadata(for videoId: String) async -> SongEntity? {
@@ -335,7 +311,7 @@ extension DownloadManager {
     /// A whole page's songs: all of them count in the same run, and the
     /// download slots decide how many run at once.
     func download(songs: [SongItem]) {
-        let songs = songs.filter(\.isAvailable)
+        let songs = songs.filter { $0.isAvailable && !LocalSong.isLocal($0.videoId) }
         joinBatch(songs.map(\.videoId))
         for song in songs {
             Task { await download(song: song) }
@@ -346,7 +322,7 @@ extension DownloadManager {
     var hasActiveDownloads: Bool { Self.hasActive(downloads) }
 
     nonisolated static func hasActive(_ downloads: [String: DownloadState]) -> Bool {
-        downloads.values.contains { if case .downloading = $0 { true } else { false } }
+        downloads.values.contains(where: \.isDownloading)
     }
 
     /// Shows the downloads of the profile that just became active.
@@ -370,28 +346,8 @@ extension DownloadManager {
     }
 
     /// Nil when no run of several songs is on, or its result was closed.
-    var batchProgress: BatchProgress? {
-        var batch = BatchProgress()
-        var downloadingProgress = 0.0
-        for id in batchIds {
-            switch downloads[id] {
-            case .downloading(let progress):
-                batch.total += 1
-                downloadingProgress += progress
-            case .completed:
-                batch.total += 1
-                batch.completed += 1
-            case .failed(let reason):
-                batch.total += 1
-                batch.failed += 1
-                batch.failureReason = batch.failureReason ?? reason
-            case .notStarted, nil:
-                break
-            }
-        }
-        guard batch.total >= Self.minimumBatchSize else { return nil }
-        batch.fraction = (Double(batch.completed + batch.failed) + downloadingProgress) / Double(batch.total)
-        return batch
+    var batchProgress: DownloadBatch? {
+        DownloadBatch(ids: batchIds, downloads: downloads)
     }
 
     func clearFinishedBatch() {
@@ -399,7 +355,7 @@ extension DownloadManager {
     }
 
     func download(song: SongItem) async {
-        guard song.isAvailable else { return }
+        guard song.isAvailable, !LocalSong.isLocal(song.videoId) else { return }
         let videoId = song.videoId
         if case .downloading = downloads[videoId] {
             Log.downloadManager.debug("Download already in progress for \(videoId)")
@@ -413,27 +369,29 @@ extension DownloadManager {
         lastReportedProgress.removeValue(forKey: videoId)
         downloads[videoId] = .downloading(0)
 
-        if let existing = await localURL(for: videoId),
-           let size = try? existing.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-           size >= Self.minimumAudioBytes {
-            downloads[videoId] = .completed
-            if tracksById[videoId] == nil {
-                await adoptExistingFile(at: existing, song: song)
-            }
-            return
-        }
-
-        if SettingsStore.shared.wifiOnlyDownloads, !isOnWiFi {
-            downloads[videoId] = .failed("Wi-Fi Only is enabled and you are not on Wi-Fi.")
-            return
-        }
+        guard await mayStart(song) else { return }
 
         // Queued downloads stay at progress 0 until a slot frees up.
         // False when cancelled while queued; delete already reset the state.
         guard await acquireDownloadSlot(for: videoId) else { return }
         defer { releaseDownloadSlot() }
-        if downloadTokens[videoId] != token { return }
+        guard downloadTokens[videoId] == token else { return }
+        await transfer(song, token: token)
+    }
 
+    /// False when the song is already saved (and marked done) or Wi-Fi Only blocks it.
+    private func mayStart(_ song: SongItem) async -> Bool {
+        if await completeIfSaved(song) { return false }
+        if SettingsStore.shared.wifiOnlyDownloads, !isOnWiFi {
+            downloads[song.videoId] = .failed("Wi-Fi Only is enabled and you are not on Wi-Fi.")
+            return false
+        }
+        return true
+    }
+
+    /// Fetches the audio and registers the file, finishing in the background if the app is left.
+    private func transfer(_ song: SongItem, token: UUID) async {
+        let videoId = song.videoId
         var bgTask: UIBackgroundTaskIdentifier = .invalid
         bgTask = UIApplication.shared.beginBackgroundTask(withName: "trop-download-\(videoId)") {
             UIApplication.shared.endBackgroundTask(bgTask)
@@ -451,92 +409,7 @@ extension DownloadManager {
 
         let fileURL = await fileURL(for: song)
         do {
-            if fileManager.fileExists(atPath: fileURL.path) {
-                try? fileManager.removeItem(at: fileURL)
-            }
-
-            async let artworkData = prefetchArtwork(from: song.thumbnailUrl)
-
-            setProgress(0.05, for: videoId)
-            let resolveStart = CFAbsoluteTimeGetCurrent()
-            let result = try await PlaybackManager.shared.resolve(
-                videoId: videoId,
-                forDownload: true
-            )
-            let resolveElapsed = CFAbsoluteTimeGetCurrent() - resolveStart
-            // Deleted while resolving: stop before writing the file.
-            if downloadTokens[videoId] != token { throw CancellationError() }
-            let streamURL = result.streamUrl
-            let isAACStream = result.mimeType.lowercased().contains("mp4a")
-                || result.mimeType.lowercased().contains("aac")
-            Log.downloadManager.debug("RESOLVE \(String(format: "%.1f", resolveElapsed))s codec=\(result.mimeType) isAAC=\(isAACStream)")
-
-            guard let url = URL(string: streamURL) else {
-                throw DownloadError.invalidStreamURL
-            }
-
-            let tempDownload = fileManager.temporaryDirectory
-                .appendingPathComponent("\(UUID().uuidString).\(isAACStream ? "m4a" : "webm")")
-            defer { try? fileManager.removeItem(at: tempDownload) }
-            let dlStart = CFAbsoluteTimeGetCurrent()
-            try await downloadToFile(
-                from: url,
-                to: tempDownload,
-                videoId: videoId
-            )
-            let dlElapsed = CFAbsoluteTimeGetCurrent() - dlStart
-            let dlSize = (try? tempDownload.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            Log.downloadManager.debug("DOWNLOAD \(String(format: "%.1f", dlElapsed))s \(dlSize / 1024)KB")
-
-            let artwork = await artworkData
-
-            ensureDirectories()
-            setProgress(0.88, for: videoId)
-            let ffmpegStart = CFAbsoluteTimeGetCurrent()
-            if isAACStream {
-                // AVFoundation can open AAC/MP4; validate before remux.
-                let validateStart = CFAbsoluteTimeGetCurrent()
-                try await validateDownloadedFile(at: tempDownload, expectedDuration: song.duration)
-                Log.downloadManager.debug("VALIDATE \(String(format: "%.1f", CFAbsoluteTimeGetCurrent() - validateStart))s")
-
-                Log.downloadManager.debug("FFMPEG remux (AAC passthrough)...")
-                try await attachMetadata(
-                    to: tempDownload,
-                    title: song.title,
-                    artist: artist,
-                    artworkData: artwork,
-                    videoId: videoId
-                )
-                // A superseded run may have left its copy here.
-                try? fileManager.removeItem(at: fileURL)
-                try fileManager.moveItem(at: tempDownload, to: fileURL)
-            } else {
-                // WebM/Opus is not readable by AVFoundation — transcode first,
-                // then validate the generated .m4a.
-                Log.downloadManager.debug("FFMPEG transcode (Opus -> AAC)...")
-                try await processAudio(
-                    TranscodeRequest(
-                        inputURL: tempDownload,
-                        outputURL: fileURL,
-                        title: song.title,
-                        artist: artist,
-                        artworkData: artwork
-                    ),
-                    videoId: videoId
-                )
-                let validateStart = CFAbsoluteTimeGetCurrent()
-                do {
-                    try await validateDownloadedFile(at: fileURL, expectedDuration: song.duration)
-                } catch {
-                    try? fileManager.removeItem(at: fileURL)
-                    throw error
-                }
-                Log.downloadManager.debug("VALIDATE \(String(format: "%.1f", CFAbsoluteTimeGetCurrent() - validateStart))s")
-            }
-            Log.downloadManager.debug("FFMPEG \(String(format: "%.1f", CFAbsoluteTimeGetCurrent() - ffmpegStart))s")
-
-            if downloadTokens[videoId] != token { throw CancellationError() }
-
+            try await fetchAudio(for: song, artist: artist, to: fileURL, token: token)
             let entity = DownloadedTrackEntity(
                 id: videoId,
                 title: song.title,
@@ -551,33 +424,192 @@ extension DownloadManager {
             downloads[videoId] = .completed
             lastReportedProgress.removeValue(forKey: videoId)
             // One tap when the last download of a batch ends, not one per song.
-            if !downloads.values.contains(where: { if case .downloading = $0 { true } else { false } }) { Haptics.success() }
+            if !hasActiveDownloads { Haptics.success() }
             let totalElapsed = CFAbsoluteTimeGetCurrent() - downloadStart
             Log.downloadManager.debug("DONE \(String(format: "%.1f", totalElapsed))s total: \(artist) - \(song.title)")
         } catch {
-            let current = downloadTokens[videoId]
-            // A newer run for this id owns the state and the file.
-            if let current, current != token { return }
-            if current == nil || error.isCancellation {
-                lastReportedProgress.removeValue(forKey: videoId)
-                try? fileManager.removeItem(at: fileURL)
-                downloads[videoId] = .notStarted
-                return
-            }
-            if downloads[videoId] != .completed {
-                try? fileManager.removeItem(at: fileURL)
-            }
-            downloads[videoId] = .failed(userFacingDownloadError(error))
-            Haptics.error()
-            lastReportedProgress.removeValue(forKey: videoId)
-            let reason: String
-            if case .invalidAudio(let detail)? = error as? DownloadError {
-                reason = detail
-            } else {
-                reason = error.localizedDescription
-            }
-            Log.downloadManager.error("Failed download \(videoId): \(reason)")
+            failed(error, videoId: videoId, fileURL: fileURL, token: token)
         }
+    }
+
+    /// True when the song's file is already in Downloads: it's marked done, and registered if it wasn't.
+    private func completeIfSaved(_ song: SongItem) async -> Bool {
+        guard let existing = await localURL(for: song.videoId),
+              let size = try? existing.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size >= Self.minimumAudioBytes else { return false }
+        downloads[song.videoId] = .completed
+        if tracksById[song.videoId] == nil {
+            await adoptExistingFile(at: existing, song: song)
+        }
+        return true
+    }
+
+    /// Resolves the stream, downloads it and writes the finished `.m4a` with its tags to `fileURL`.
+    /// Throws `CancellationError` when the download was deleted or restarted meanwhile.
+    private func fetchAudio(for song: SongItem, artist: String, to fileURL: URL, token: UUID) async throws {
+        let videoId = song.videoId
+        if fileManager.fileExists(atPath: fileURL.path) {
+            try? fileManager.removeItem(at: fileURL)
+        }
+
+        async let artworkData = prefetchArtwork(for: song)
+
+        setProgress(0.05, for: videoId)
+        let resolveStart = CFAbsoluteTimeGetCurrent()
+        let result = try await PlaybackManager.shared.resolve(
+            videoId: videoId,
+            forDownload: true
+        )
+        let resolveElapsed = CFAbsoluteTimeGetCurrent() - resolveStart
+        // Deleted while resolving: stop before writing the file.
+        if downloadTokens[videoId] != token { throw CancellationError() }
+        let streamURL = result.streamUrl
+        let isAACStream = result.mimeType.lowercased().contains("mp4a")
+            || result.mimeType.lowercased().contains("aac")
+        Log.downloadManager.debug("RESOLVE \(String(format: "%.1f", resolveElapsed))s codec=\(result.mimeType) isAAC=\(isAACStream)")
+
+        guard let url = URL(string: streamURL) else {
+            throw DownloadError.invalidStreamURL
+        }
+
+        let tempDownload = fileManager.temporaryDirectory
+            .appendingPathComponent("\(UUID().uuidString).\(isAACStream ? "m4a" : "webm")")
+        defer { try? fileManager.removeItem(at: tempDownload) }
+        let dlStart = CFAbsoluteTimeGetCurrent()
+        try await downloadToFile(
+            from: url,
+            to: tempDownload,
+            videoId: videoId
+        )
+        let dlElapsed = CFAbsoluteTimeGetCurrent() - dlStart
+        let dlSize = (try? tempDownload.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        Log.downloadManager.debug("DOWNLOAD \(String(format: "%.1f", dlElapsed))s \(dlSize / 1024)KB")
+
+        let artwork = await artworkData
+
+        ensureDirectories()
+        setProgress(0.88, for: videoId)
+        let ffmpegStart = CFAbsoluteTimeGetCurrent()
+        let tags = Tags(title: song.title, artist: artist, artwork: artwork, videoId: videoId, duration: song.duration)
+        if isAACStream {
+            try await saveAAC(tempDownload, to: fileURL, tags: tags)
+        } else {
+            try await transcodeOpus(tempDownload, to: fileURL, tags: tags)
+        }
+        Log.downloadManager.debug("FFMPEG \(Self.seconds(since: ffmpegStart))s")
+
+        if downloadTokens[videoId] != token { throw CancellationError() }
+    }
+
+    /// What goes into the saved file's metadata, and the length to check it against.
+    private struct Tags {
+        var title: String
+        var artist: String
+        var artwork: Data?
+        var videoId: String
+        var duration: Int
+    }
+
+    /// AVFoundation opens AAC/MP4: validate, add the metadata, then move it into place.
+    private func saveAAC(_ download: URL, to fileURL: URL, tags: Tags) async throws {
+        let validateStart = CFAbsoluteTimeGetCurrent()
+        try await validateDownloadedFile(at: download, expectedDuration: tags.duration)
+        Log.downloadManager.debug("VALIDATE \(Self.seconds(since: validateStart))s")
+        Log.downloadManager.debug("FFMPEG remux (AAC passthrough)...")
+        try await attachMetadata(
+            to: download, title: tags.title, artist: tags.artist, artworkData: tags.artwork, videoId: tags.videoId
+        )
+        // A superseded run may have left its copy here.
+        try? fileManager.removeItem(at: fileURL)
+        try fileManager.moveItem(at: download, to: fileURL)
+    }
+
+    /// AVFoundation can't read WebM/Opus: transcode to .m4a first, then validate the result.
+    private func transcodeOpus(_ download: URL, to fileURL: URL, tags: Tags) async throws {
+        Log.downloadManager.debug("FFMPEG transcode (Opus -> AAC)...")
+        try await processAudio(
+            TranscodeRequest(inputURL: download, outputURL: fileURL, title: tags.title, artist: tags.artist, artworkData: tags.artwork),
+            videoId: tags.videoId
+        )
+        let validateStart = CFAbsoluteTimeGetCurrent()
+        do {
+            try await validateDownloadedFile(at: fileURL, expectedDuration: tags.duration)
+        } catch {
+            try? fileManager.removeItem(at: fileURL)
+            throw error
+        }
+        Log.downloadManager.debug("VALIDATE \(Self.seconds(since: validateStart))s")
+    }
+
+    private static func seconds(since start: CFAbsoluteTime) -> String {
+        String(format: "%.1f", CFAbsoluteTimeGetCurrent() - start)
+    }
+
+    /// Resets a cancelled download, or shows why it failed. A newer run for the id owns the state and the file.
+    private func failed(_ error: Error, videoId: String, fileURL: URL, token: UUID) {
+        let current = downloadTokens[videoId]
+        // A newer run for this id owns the state and the file.
+        if let current, current != token { return }
+        if current == nil || error.isCancellation {
+            lastReportedProgress.removeValue(forKey: videoId)
+            try? fileManager.removeItem(at: fileURL)
+            downloads[videoId] = .notStarted
+            return
+        }
+        if downloads[videoId] != .completed {
+            try? fileManager.removeItem(at: fileURL)
+        }
+        downloads[videoId] = .failed(Self.userFacingDownloadError(error))
+        Haptics.error()
+        lastReportedProgress.removeValue(forKey: videoId)
+        let reason: String
+        if case .invalidAudio(let detail)? = error as? DownloadError {
+            reason = detail
+        } else {
+            reason = error.localizedDescription
+        }
+        Log.downloadManager.error("Failed download \(videoId): \(reason)")
+    }
+
+    /// Moves an audio file into Downloads as a song of its own.
+    func add(_ file: URL, details: SongFiles.Details) async throws {
+        ensureDirectories()
+        let id = LocalSong.prefix + UUID().uuidString
+        let stem = DownloadFiles.sanitize([details.artist, details.title].filter { !$0.isEmpty }.joined(separator: " - "))
+        let destination = downloadsDir.appendingPathComponent("\(stem) [\(id)].\(file.pathExtension.lowercased())")
+        // Saved first, so playlists, likes and history know its details from the start.
+        let song = SongEntity(
+            id: id, title: details.title, artistName: details.artist.isEmpty ? nil : details.artist,
+            albumName: details.album, duration: details.duration, thumbnailUrl: nil,
+            liked: false, totalPlayTime: 0, inLibrary: nil, libraryAddToken: "", libraryRemoveToken: "",
+            isEpisode: false, isUploaded: false, isVideo: false, createDate: Date(), modifyDate: Date()
+        )
+        try fileManager.moveItem(at: file, to: destination)
+        do {
+            try await DatabaseService.shared.insertOrReplace(song)
+        } catch {
+            try? fileManager.removeItem(at: destination)
+            throw error
+        }
+        await register(DownloadedTrackEntity(
+            id: id, title: details.title, artist: details.artist, duration: details.duration,
+            thumbnailUrl: nil, localPath: storedPath(for: destination), downloadedAt: Date()
+        ))
+    }
+
+    /// A deleted song from Files can't be downloaded again, so playlists, likes and
+    /// My Top 100 drop it. `ids` is a SQL LIKE pattern.
+    private func forgetLocalSongs(_ ids: String) async {
+        do {
+            try await DatabaseService.shared.write { db in
+                try db.execute(sql: "DELETE FROM playlist_song_map WHERE song_id LIKE ?", arguments: [ids])
+                try db.execute(sql: "UPDATE song SET liked = 0, total_play_time = 0 WHERE id LIKE ?", arguments: [ids])
+            }
+        } catch {
+            Log.downloadManager.error("Couldn't remove deleted songs from playlists: \(error)")
+        }
+        await LikeStore.shared.refresh()
+        NotificationCenter.default.post(name: .libraryDidChange, object: nil)
     }
 
     private func adoptExistingFile(at url: URL, song: SongItem) async {
@@ -597,6 +629,7 @@ extension DownloadManager {
     private func register(_ entity: DownloadedTrackEntity) async {
         tracksById[entity.id] = entity
         apply(tracksById)
+        loadCovers()
         do {
             try await DatabaseService.shared.insertOrReplace(entity)
         } catch {
@@ -632,7 +665,7 @@ extension DownloadManager {
         }
     }
 
-    private func userFacingDownloadError(_ error: Error) -> String {
+    nonisolated static func userFacingDownloadError(_ error: Error) -> String {
         if let urlError = error as? URLError {
             switch urlError.code {
             case .notConnectedToInternet, .networkConnectionLost:
@@ -701,13 +734,11 @@ extension DownloadManager {
         downloads[videoId] = .downloading(clamped)
     }
 
-    private func prefetchArtwork(from thumbnailUrl: String?) async -> Data? {
+    private func prefetchArtwork(for song: SongItem) async -> Data? {
         // Embed the player-size cover: the row thumbnail is ~120px and looks
         // pixelated when the player shows the embedded art full screen.
-        guard let thumbUrl = ArtworkURLs.highRes(thumbnailUrl) ?? thumbnailUrl,
-              let url = URL(string: thumbUrl) else { return nil }
-        guard let image = try? await ArtworkLoader.image(for: url) else { return nil }
-        return image.jpegData(compressionQuality: 0.9)
+        await DownloadCovers.remoteImage(for: song.videoId, thumbnailUrl: song.thumbnailUrl)?
+            .jpegData(compressionQuality: 0.9)
     }
 
     // MARK: - File Transfer (ffmpeg)
@@ -811,6 +842,7 @@ extension DownloadManager {
         lastReportedProgress.removeValue(forKey: videoId)
         downloads[videoId] = .notStarted
         tracksById.removeValue(forKey: videoId)
+        DownloadCovers.shared.remove(videoId)
 
         if let entity = try? await DatabaseService.shared.fetchOne(DownloadedTrackEntity.self, key: videoId) {
             if let url = resolvedURL(for: entity) {
@@ -827,6 +859,7 @@ extension DownloadManager {
         }.value
 
         apply(tracksById)
+        if LocalSong.isLocal(videoId) { await forgetLocalSongs(videoId) }
     }
 
     func deleteAll() async {
@@ -847,6 +880,8 @@ extension DownloadManager {
         downloads.removeAll()
         lastReportedProgress.removeAll()
         apply([:])
+        DownloadCovers.shared.removeAll()
+        await forgetLocalSongs(LocalSong.prefix + "%")
     }
 
     // MARK: - Local URL Resolution
@@ -1019,7 +1054,7 @@ extension DownloadManager {
 }
 
 /// Result of matching database rows to files on disk during `reload()`.
-private struct ReconcilePlan: Sendable {
+struct ReconcilePlan: Sendable {
     struct Orphan: Sendable {
         let videoId: String
         let url: URL
@@ -1038,7 +1073,10 @@ enum DownloadError: Error, LocalizedError {
     case invalidAudio(String)
 
     var errorDescription: String? {
-        "The stream URL returned by the server was invalid"
+        switch self {
+        case .invalidStreamURL: "The stream URL returned by the server was invalid"
+        case .invalidAudio: "The downloaded file isn't playable audio. Try again."
+        }
     }
 }
 

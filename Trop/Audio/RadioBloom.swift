@@ -165,40 +165,55 @@ struct RadioBloomOverlay: View {
     // MARK: - Script
 
     private func bloom() async {
-        let np = NowPlaying.shared
         let id = event.id
-        orbCovers = []
-        orbStage = 0
-        badge = nil
-        withAnimation(.spring(duration: 0.35, bounce: 0.3)) { replacesPlayButton = true }
-        if !reduceMotion { withAnimation(.easeOut(duration: 0.2)) { ringsStart = .now } }
-        defer {
-            // A newer bloom owns the antenna; it resets it itself.
-            if np.radioBloom.id == id {
-                withAnimation(.easeInOut(duration: 0.3)) {
-                    replacesPlayButton = false
-                    ringsStart = nil
-                }
-            }
-        }
+        startRipple()
+        defer { endRipple(id: id) }
 
-        // Ripples while the radio loads, at least briefly, for 20 s at most.
-        let started = ContinuousClock.now
-        while np.radioBloom.id == id, np.radioBloom.isLoading || ContinuousClock.now - started < Self.minimumRipple {
-            guard ContinuousClock.now - started < .seconds(20) else { return }
-            try? await Task.sleep(for: .milliseconds(100))
-            if Task.isCancelled { return }
-        }
-        let result = np.radioBloom
+        guard await waitForRadio(id: id) else { return }
+        let result = NowPlaying.shared.radioBloom
         guard result.id == id, result.addedCount > 0 else { return }
 
         if reduceMotion {
             try? await showBadge(result.addedCount)
             return
         }
+        await flyCovers(result)
+    }
+
+    private func startRipple() {
+        orbCovers = []
+        orbStage = 0
+        badge = nil
+        withAnimation(.spring(duration: 0.35, bounce: 0.3)) { replacesPlayButton = true }
+        if !reduceMotion { withAnimation(.easeOut(duration: 0.2)) { ringsStart = .now } }
+    }
+
+    private func endRipple(id: Int) {
+        // A newer bloom owns the antenna; it resets it itself.
+        guard NowPlaying.shared.radioBloom.id == id else { return }
+        withAnimation(.easeInOut(duration: 0.3)) {
+            replacesPlayButton = false
+            ringsStart = nil
+        }
+    }
+
+    /// Ripples while the radio loads, at least briefly, for 20 s at most.
+    /// False when it timed out or the bloom was cancelled.
+    private func waitForRadio(id: Int) async -> Bool {
+        let np = NowPlaying.shared
+        let started = ContinuousClock.now
+        while np.radioBloom.id == id, np.radioBloom.isLoading || ContinuousClock.now - started < Self.minimumRipple {
+            guard ContinuousClock.now - started < .seconds(20) else { return false }
+            try? await Task.sleep(for: .milliseconds(100))
+            if Task.isCancelled { return false }
+        }
+        return true
+    }
+
+    /// Out of the cover, around its edges, then down into the queue button.
+    private func flyCovers(_ result: RadioBloomEvent) async {
         withAnimation(.easeOut(duration: 0.3)) { ringsStart = nil }
         orbCovers = result.covers
-        // Out of the cover, around its edges, then down into the queue button.
         try? await Task.sleep(for: .milliseconds(30))
         withAnimation(.spring(duration: 0.45, bounce: 0.35)) { orbStage = 1 }
         do {

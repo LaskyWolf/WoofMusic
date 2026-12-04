@@ -60,6 +60,8 @@ struct GlyphScript {
     }
 
     let keys: [Key]
+    /// The point it grows and turns around.
+    var anchor = UnitPoint.center
     var rings: [Ring] = []
     var bits: [Bit] = []
     var ringSize: CGFloat = 28
@@ -150,6 +152,12 @@ extension GlyphScript {
         keys: [Key(0, s: 0.78), Key(0.16, s: 1.14), Key(0.32, s: 1)],
         bits: burst(3, color: .white, spread: 44, reach: 26, delay: 0.1, stagger: 0.05, life: 0.45, size: 3.5)
     )
+    /// Swings from its top, like a hanging bell.
+    static let bellRing = GlyphScript(
+        keys: [Key(0, r: 0), Key(0.12, r: 24), Key(0.26, r: -20), Key(0.4, r: 14), Key(0.54, r: -9), Key(0.68, r: 4), Key(0.86, r: 0)],
+        anchor: .top,
+        rings: [Ring(color: .gray), Ring(color: .gray, delay: 0.2)]
+    )
     static let glassesOn = GlyphScript(
         keys: [Key(0, r: -8, y: -12), Key(0.24, r: 3, y: 2), Key(0.44)],
         bits: burst(2, spread: 180, reach: 12, delay: 0.26, life: 0.3, size: 2.5)
@@ -159,22 +167,6 @@ extension GlyphScript {
     static let plusTurn = GlyphScript(keys: [Key(0, s: 0.8, r: 0), Key(0.22, s: 1.2, r: 100), Key(0.4, s: 1, r: 90)])
     static let crossSwap = GlyphScript(keys: [Key(0, sx: 1, sy: -1), Key(0.24, s: 1.12), Key(0.42, s: 1)])
     static let pop = GlyphScript(keys: [Key(0, s: 0.8), Key(0.14, s: 1.16), Key(0.3, s: 1)])
-
-    static func selfCheck() {
-        let all: [GlyphScript] = [
-            .pauseStamp(size: 42), .playShoot(size: 17), .repeatTurn, .repeatOneTurn, .stackIn, .volumePulse, .routeShift,
-            .arrowDrop, .downloadDone, .pinStick, .followArtist, .bookmarkDrop, .playAll, .spinBack, .deflate, .clockBack,
-            .bubblePop, .glassesOn, .glassesOff, .crossSwap, .pop
-        ]
-        // Every movement has to land where the icon rests, or it jumps at the end.
-        for script in all {
-            let end = script.pose(at: script.duration)
-            assert(end.scaleX == 1 && end.scaleY == 1 && end.x == 0 && end.y == 0 && end.opacity == 1)
-            assert(end.rotation.truncatingRemainder(dividingBy: 360) == 0)
-        }
-        let halfway = GlyphScript(keys: [.init(0, s: 0), .init(1, s: 2)]).pose(at: 0.5)
-        assert(halfway.scaleX == 1)
-    }
 }
 
 private struct GlyphRun: Equatable {
@@ -197,8 +189,8 @@ private struct GlyphRunner<Trigger: Equatable>: ViewModifier {
             let time = run.map { context.date.timeIntervalSince($0.start) } ?? 0
             let pose = run?.script.pose(at: time) ?? GlyphPose()
             content
-                .scaleEffect(x: pose.scaleX, y: pose.scaleY)
-                .rotationEffect(.degrees(pose.rotation))
+                .scaleEffect(x: pose.scaleX, y: pose.scaleY, anchor: run?.script.anchor ?? .center)
+                .rotationEffect(.degrees(pose.rotation), anchor: run?.script.anchor ?? .center)
                 .offset(x: pose.x, y: pose.y)
                 .opacity(pose.opacity)
                 .overlay {
