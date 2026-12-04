@@ -143,31 +143,20 @@ final class HistoryViewModel {
             return []
         }
 
-        var sections: [(title: String, songs: [SongItem])] = []
+        return shelfList.compactMap(historySection)
+    }
 
-        for shelfDict in shelfList {
-            guard let shelf = shelfDict["musicShelfRenderer"] as? [String: Any] else {
-                Log.historyView.debug("Skipping non-musicShelfRenderer: \(shelfDict.keys.sorted())")
-                continue
-            }
-
-            let title = extractShelfTitle(shelf) ?? "Unknown"
-            guard let items = shelf["contents"] as? [[String: Any]] else { continue }
-
-            var songs: [SongItem] = []
-            for itemDict in items {
-                guard let renderer = itemDict["musicResponsiveListItemRenderer"] as? [String: Any] else { continue }
-                if let song = SongItem.from(renderer) {
-                    songs.append(song)
-                }
-            }
-
-            if !songs.isEmpty {
-                sections.append((title, songs))
-            }
+    /// One dated shelf ("Today", "Yesterday") with its songs; nil when it has none.
+    private nonisolated static func historySection(_ shelfDict: [String: Any]) -> (title: String, songs: [SongItem])? {
+        guard let shelf = shelfDict["musicShelfRenderer"] as? [String: Any] else {
+            Log.historyView.debug("Skipping non-musicShelfRenderer: \(shelfDict.keys.sorted())")
+            return nil
         }
-
-        return sections
+        let items = shelf["contents"] as? [[String: Any]] ?? []
+        let songs = items.compactMap { item in
+            (item["musicResponsiveListItemRenderer"] as? [String: Any]).flatMap { SongItem.from($0) }
+        }
+        return songs.isEmpty ? nil : (extractShelfTitle(shelf) ?? "Unknown", songs)
     }
 
     private nonisolated static func extractShelfTitle(_ shelf: [String: Any]) -> String? {

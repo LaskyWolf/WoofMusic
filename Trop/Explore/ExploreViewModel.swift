@@ -74,35 +74,48 @@ final class ExploreViewModel {
             sections = HomePageParser.parseExploreSections(from: json)
             newReleases = Self.applyNewReleaseDetails(from: json, to: &sections)
             await applyRegionalTrending(region: region)
-            if let chosen = selectedMood {
-                selectedMood = moods.first { $0.title == chosen.title }
-                if selectedMood == nil { moodSections = nil }
-            }
-            if let family = selectedFamily, !moods.contains(where: { MoodFamily.family(of: $0.title) == family }) {
-                selectedFamily = nil
-            }
-            let moodCount = sections.reduce(0) { $0 + $1.moods.count }
-            Log.explore.debug(
-                "Explore loaded: " +
-                sections.map { "\($0.title)(\($0.kind)):\($0.items.count)" }.joined(separator: ", ") +
-                " moods=\(moodCount)"
-            )
+            keepSelectionsInFeed()
+            logLoaded()
             phase = sections.isEmpty ? .empty : .loaded
             hasLoaded = phase == .loaded
         } catch {
-            if error.isCancellation {
-                // Back to idle so the next appear can start the load again.
-                if phase == .loading { phase = .idle }
-                return
-            }
-            if error is URLError {
-                Log.explore.notice("Explore fetch failed: \(error)")
-            } else {
-                Log.explore.error("Explore fetch failed: \(error)")
-            }
-            self.error = error
-            phase = .failed
+            fetchFailed(error)
         }
+    }
+
+    /// Drops the chosen mood or family when the new feed no longer has it.
+    private func keepSelectionsInFeed() {
+        if let chosen = selectedMood {
+            selectedMood = moods.first { $0.title == chosen.title }
+            if selectedMood == nil { moodSections = nil }
+        }
+        if let family = selectedFamily, !moods.contains(where: { MoodFamily.family(of: $0.title) == family }) {
+            selectedFamily = nil
+        }
+    }
+
+    private func logLoaded() {
+        let moodCount = sections.reduce(0) { $0 + $1.moods.count }
+        Log.explore.debug(
+            "Explore loaded: " +
+            sections.map { "\($0.title)(\($0.kind)):\($0.items.count)" }.joined(separator: ", ") +
+            " moods=\(moodCount)"
+        )
+    }
+
+    private func fetchFailed(_ error: Error) {
+        if error.isCancellation {
+            // Back to idle so the next appear can start the load again.
+            if phase == .loading { phase = .idle }
+            return
+        }
+        if error is URLError {
+            Log.explore.notice("Explore fetch failed: \(error)")
+        } else {
+            Log.explore.error("Explore fetch failed: \(error)")
+        }
+        self.error = error
+        phase = .failed
     }
 
     /// Swaps the Trending shelf for the region's chart tracks. The explore
