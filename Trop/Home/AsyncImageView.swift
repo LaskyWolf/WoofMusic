@@ -145,14 +145,15 @@ struct AsyncImageView: View {
 }
 
 // Compiled once: `normalizeThumbnailURL` runs on every image render.
-private let thumbnailCropSuffixRegex = try? NSRegularExpression(pattern: "(?<=[sh]\\d+)-c")
+/// ICU rejects a lookbehind of unbounded length, so the size is captured and put back.
+private let thumbnailCropSuffixRegex = try? NSRegularExpression(pattern: "([sh]\\d+)-c")
 private let thumbnailSizeRegex = try? NSRegularExpression(pattern: "w(\\d+)-h(\\d+)")
 
 func normalizeThumbnailURL(_ urlString: String, pixels: Int) -> String {
     var url = urlString
 
     if let regex = thumbnailCropSuffixRegex {
-        url = regex.stringByReplacingMatches(in: url, range: NSRange(url.startIndex..., in: url), withTemplate: "")
+        url = regex.stringByReplacingMatches(in: url, range: NSRange(url.startIndex..., in: url), withTemplate: "$1")
     }
 
     if url.contains("googleusercontent.com") || url.contains("ggpht.com") {

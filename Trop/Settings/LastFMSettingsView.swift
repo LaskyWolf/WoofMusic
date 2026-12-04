@@ -156,7 +156,10 @@ struct LastFMSettingsView: View {
             Text("Scrobble Configuration")
         } footer: {
             // swiftlint:disable:next line_length
-            Text("Scrobble after \(Int(scrobbleDelayPercent*100))% of track or \(DurationFormat.shortDuration(scrobbleDelaySeconds)), whichever comes first. Tracks shorter than \(DurationFormat.shortDuration(minDuration)) are ignored.")
+            Text("""
+                Scrobble after \(Int(scrobbleDelayPercent*100))% of track or \(DurationFormat.shortDuration(scrobbleDelaySeconds)), \
+                whichever comes first. Tracks shorter than \(DurationFormat.shortDuration(minDuration)) are ignored.
+                """)
         }
     }
 
