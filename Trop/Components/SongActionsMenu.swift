@@ -756,47 +756,7 @@ struct AddSongToPlaylistSheet: View {
     var body: some View {
         NavigationStack {
             Group {
-                if isLoading {
-                    // Same rows and insets as the playlist list below.
-                    VStack(spacing: 0) {
-                        ForEach(0..<6, id: \.self) { _ in
-                            ShimmerMediaRow()
-                                .padding(.horizontal, 16)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                } else if playlists.isEmpty {
-                    ContentUnavailableView(
-                        "No Playlists",
-                        systemImage: "music.note.list",
-                        description: Text("Create one below to start collecting songs.")
-                    )
-                } else {
-                    List(playlists, id: \.id) { playlist in
-                        let isAdded = addedTo.contains(playlist.id)
-                        Button {
-                            addTo(playlist)
-                        } label: {
-                            HStack(spacing: 12) {
-                                MediaListRow(
-                                    url: playlist.thumbnailUrl,
-                                    title: playlist.name,
-                                    subtitle: (songCounts[playlist.id] ?? playlist.remoteSongCount).map { "\($0) songs" }
-                                )
-                                if isAdded {
-                                    Image(systemName: "checkmark")
-                                        .fontWeight(.semibold)
-                                        .foregroundStyle(.green)
-                                }
-                            }
-                        }
-                        .accessibilityAddTraits(isAdded ? .isSelected : [])
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-                    }
-                    .listStyle(.plain)
-                }
+                content
             }
             .navigationTitle("Add to Playlist")
             .navigationBarTitleDisplayMode(.inline)
@@ -820,15 +780,66 @@ struct AddSongToPlaylistSheet: View {
                 placeholder: "Playlist name",
                 text: $newPlaylistTitle,
                 okTitle: "Create",
-                message: Text(songs.count == 1
-                    ? "Adds “\(songs[0].title)” once created."
-                    : "Adds \(songs.count) songs once created.")
+                message: newPlaylistMessage
             ) {
                 Task { await createAndAdd() }
             }
             .task { await loadPlaylists() }
         }
         .appSheetChrome()
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if isLoading {
+            // Same rows and insets as the playlist list below.
+            VStack(spacing: 0) {
+                ForEach(0..<6, id: \.self) { _ in
+                    ShimmerMediaRow()
+                        .padding(.horizontal, 16)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        } else if playlists.isEmpty {
+            ContentUnavailableView(
+                "No Playlists",
+                systemImage: "music.note.list",
+                description: Text("Create one below to start collecting songs.")
+            )
+        } else {
+            List(playlists, id: \.id) { playlist in
+                playlistRow(playlist)
+            }
+            .listStyle(.plain)
+        }
+    }
+
+    private func playlistRow(_ playlist: PlaylistEntity) -> some View {
+        let isAdded = addedTo.contains(playlist.id)
+        return Button {
+            addTo(playlist)
+        } label: {
+            HStack(spacing: 12) {
+                MediaListRow(
+                    url: playlist.thumbnailUrl,
+                    title: playlist.name,
+                    subtitle: (songCounts[playlist.id] ?? playlist.remoteSongCount).map { "\($0) songs" }
+                )
+                if isAdded {
+                    Image(systemName: "checkmark")
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.green)
+                }
+            }
+        }
+        .accessibilityAddTraits(isAdded ? .isSelected : [])
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+    }
+
+    private var newPlaylistMessage: Text {
+        songs.count == 1 ? Text("Adds “\(songs[0].title)” once created.") : Text("Adds \(songs.count) songs once created.")
     }
 
     private func loadPlaylists() async {
