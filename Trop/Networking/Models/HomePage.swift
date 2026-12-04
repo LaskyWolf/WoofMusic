@@ -107,3 +107,97 @@ enum HomeSection: Identifiable {
         }
     }
 }
+
+extension HomeSection {
+    /// The same section with other items.
+    func with(items: [YTItem]) -> HomeSection {
+        switch self {
+        case .quickPicks: return .quickPicks(items: items)
+        case .keepListening: return .keepListening(items: items)
+        case .forgottenFavorites: return .forgottenFavorites(items: items)
+        case .homePageSection(var section, let index):
+            section.items = items
+            return .homePageSection(section, index: index)
+        case .similarRecommendation(_, let title): return .similarRecommendation(items: items, title: title)
+        case .dailyDiscover: return .dailyDiscover(items: items)
+        case .fromTheCommunity: return .fromTheCommunity(items: items)
+        }
+    }
+
+    /// Higher sits higher on Home. Keep Listening is a small strip that sits directly above Quick Picks.
+    var weight: Int {
+        switch self {
+        case .keepListening: return 110
+        case .quickPicks: return 100
+        case .dailyDiscover: return 70
+        case .forgottenFavorites: return 60
+        case .homePageSection(_, let index): return 40 - index
+        case .similarRecommendation: return 35
+        case .fromTheCommunity: return 25
+        }
+    }
+}
+
+/// How Home turns YouTube's shelves and the app's own sections into one ordered page.
+enum HomeSections {
+    /// YouTube's Quick Picks, Listen Again and Forgotten Favorites shelves become the app's own kinds.
+    static func fromServer(_ section: HomePage.Section, index: Int, showQuickPicks: Bool) -> HomeSection {
+        let title = section.title.lowercased()
+        if title.contains("quick pick") {
+            return .quickPicks(items: showQuickPicks ? section.items : [])
+        }
+        if title.contains("listen again") || title.contains("keep listening") {
+            return .keepListening(items: section.items)
+        }
+        if title.contains("forgotten") || title.contains("favorite") {
+            return .forgottenFavorites(items: section.items)
+        }
+        return .homePageSection(section, index: index)
+    }
+
+    /// Lowercased fragments of YouTube shelf titles Home doesn't show: videos aren't supported,
+    /// and the others repeat Library, Explore or local sections. "daily discover" only matches
+    /// YouTube's shelf: the app's own Daily Discover is a `.dailyDiscover` section.
+    static let hiddenServerShelfFragments = [
+        "from your library", "your playlist", "daily discover", "shorts", "new release"
+    ]
+
+    static func isHiddenServerShelf(_ title: String) -> Bool {
+        let title = title.lowercased()
+        return hiddenServerShelfFragments.contains { title.contains($0) }
+    }
+
+    /// Drops hidden and empty sections, keeps the fuller of two with the same id, and sorts
+    /// by weight. Quick Picks stays while empty: pinned songs fill it; turned off, it goes.
+    static func ordered(_ sections: [HomeSection], hideExplicit: Bool, showQuickPicks: Bool) -> [HomeSection] {
+        var byId: [String: HomeSection] = [:]
+        var firstSeenIds: [String] = []
+        for section in sections {
+            if case .homePageSection(let data, _) = section, isHiddenServerShelf(data.title) { continue }
+            let shown = hideExplicit ? section.with(items: section.items.filter { !$0.isExplicit }) : section
+            if case .quickPicks = shown { guard showQuickPicks else { continue } } else if shown.items.isEmpty { continue }
+            if let existing = byId[shown.id] {
+                if shown.items.count > existing.items.count { byId[shown.id] = shown }
+            } else {
+                byId[shown.id] = shown
+                firstSeenIds.append(shown.id)
+            }
+        }
+        // Equal weights keep first-seen order; dictionary order changes between runs.
+        return firstSeenIds.compactMap { byId[$0] }
+            .enumerated()
+            .sorted { a, b in a.element.weight != b.element.weight ? a.element.weight > b.element.weight : a.offset < b.offset }
+            .map(\.element)
+    }
+}
+
+extension YTItem {
+    /// Explicit songs and albums; other items carry no such mark.
+    var isExplicit: Bool {
+        switch self {
+        case .song(let song): song.isExplicit
+        case .album(let album): album.isExplicit
+        default: false
+        }
+    }
+}
