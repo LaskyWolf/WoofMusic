@@ -461,11 +461,7 @@ final class Crossfade {
         // mix (no common beat) and a tape stop (the outgoing song slows, so its position stops counting).
         let locked = mix.isBeatMatched && plan.style != .tapeStop
         let loop = plan.style == .loop ? MixPlanner.loopBar(for: mix) : nil
-        if let loop {
-            player.deck(outgoing, set: "ab-loop-a", PlayerController.fmt(loop.bar.lowerBound))
-            player.deck(outgoing, set: "ab-loop-b", PlayerController.fmt(loop.bar.upperBound))
-            player.deck(outgoing, set: "ab-loop-count", "\(loop.repeats)")
-        }
+        if let loop { startLoop(loop, on: outgoing) }
         let start = Date()
         var bassSwapped = false
         var lastSpeed = mix.speed
@@ -476,7 +472,7 @@ final class Crossfade {
         while !Task.isCancelled {
             // mpv dropped the effect filters mid-song: without them the dry
             // cut and sweeps go nowhere, so the mix carries on by volume alone.
-            if ![.blend, .loop, .tapeStop].contains(style), !player.hasEffectFilters {
+            if style.needsEffectFilters, !player.hasEffectFilters {
                 Log.player.warning("AutoMix style \(style.rawValue) lost its filters mid-mix; finishing as a blend")
                 style = .blend
             }
@@ -496,15 +492,9 @@ final class Crossfade {
             }
             if !promoted, t >= 0.5 { promote() }
 
-            // Beat lock: where the incoming song should be if its beats sit
-            // on the outgoing beats, and a small speed change to get there.
             if locked, let positions, let outPosition, Date().timeIntervalSince(lastLockUpdate) >= 0.25 {
                 lastLockUpdate = Date()
-                let speed = MixFrame.lockedSpeed(mix, outgoing: outPosition, incoming: positions.incoming)
-                if abs(speed - lastSpeed) > 0.0005 {
-                    player.deck(incoming, set: "speed", PlayerController.fmt(speed))
-                    lastSpeed = speed
-                }
+                lastSpeed = lockBeat(mix, outgoing: outPosition, incoming: positions.incoming, deck: incoming, speed: lastSpeed)
             }
 
             // Safety net if positions stop moving for another reason.
@@ -517,6 +507,22 @@ final class Crossfade {
             guard !Task.isCancelled else { return }
         }
         complete(speed: lastSpeed)
+    }
+
+    /// Loops the outgoing song's last whole bar while the next song comes in.
+    private func startLoop(_ loop: (bar: Range<Double>, repeats: Int), on outgoing: MpvDeck) {
+        player.deck(outgoing, set: "ab-loop-a", PlayerController.fmt(loop.bar.lowerBound))
+        player.deck(outgoing, set: "ab-loop-b", PlayerController.fmt(loop.bar.upperBound))
+        player.deck(outgoing, set: "ab-loop-count", "\(loop.repeats)")
+    }
+
+    /// Beat lock: where the incoming song should be if its beats sit on the outgoing beats,
+    /// and a small speed change to get there. Returns the speed now set.
+    private func lockBeat(_ mix: MixPlanner.Mix, outgoing: Double, incoming: Double, deck: MpvDeck, speed: Double) -> Double {
+        let locked = MixFrame.lockedSpeed(mix, outgoing: outgoing, incoming: incoming)
+        guard abs(locked - speed) > 0.0005 else { return speed }
+        player.deck(deck, set: "speed", PlayerController.fmt(locked))
+        return locked
     }
 
     /// Cuts the outgoing song and closes its sends, so only the echo or reverb is left, and waits for it.

@@ -170,4 +170,8 @@ final class MixPlannerTests: XCTestCase {
         farKey.key = gMajor
         precondition(MixPlanner.autoMix(duration: 200, tail: keyed, tailStart: 140, head: farKey)?.keysCompatible == true, "Neighbour keys")
     }
+
+    func testStylesThatNeedEffectFilters() {
+        XCTAssertEqual(MixPlanner.Style.allCases.filter { !$0.needsEffectFilters }, [.blend, .loop, .tapeStop])
+    }
 }

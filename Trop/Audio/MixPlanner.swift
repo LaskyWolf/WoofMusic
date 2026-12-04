@@ -181,7 +181,7 @@ enum MixPlanner {
     // MARK: AutoMix styles
 
     /// How an AutoMix lets the outgoing song go, on top of the bass swap.
-    enum Style: String {
+    enum Style: String, CaseIterable {
         /// Volume fades only: no effect filters.
         case blend
         /// The outgoing song thins out through a rising high-pass while the
@@ -203,6 +203,9 @@ enum MixPlanner {
         /// The outgoing song slows to a stop like a switched-off turntable, and the incoming song
         /// starts on the halfway bar.
         case tapeStop = "tape stop"
+
+        /// False for styles that work by volume, looping and speed alone, without mpv's effect filters.
+        var needsEffectFilters: Bool { ![.blend, .loop, .tapeStop].contains(self) }
     }
 
     /// Echo repeats, and how far off the outgoing beat the echo built for
