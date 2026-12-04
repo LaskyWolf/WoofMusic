@@ -90,49 +90,19 @@ struct TabHeaderView<Filters: View>: View {
             if let onAdd {
                 Button(action: onAdd) {
                     Image(systemName: "plus")
-                        .font(.title3)
                         .foregroundStyle(.secondary)
-                        .frame(width: 36, height: 36)
-                        .tapArea(outset: 4)
+                        .headerIcon()
                 }
                 .buttonStyle(IconPressStyle(motion: .plusTurn))
                 .accessibilityLabel("New Playlist")
             }
-
-            if let incognito {
-                Button { incognito.wrappedValue.toggle() } label: {
-                    Image(systemName: "eyeglasses")
-                        .font(.title3)
-                        .glyphMotion(incognito.wrappedValue ? .glassesOn : .glassesOff, trigger: incognito.wrappedValue)
-                        .foregroundStyle(incognito.wrappedValue ? AnyShapeStyle(settings.accentColor) : AnyShapeStyle(.secondary))
-                        .frame(width: 36, height: 36)
-                        .tapArea(outset: 4)
-                }
-                .buttonStyle(IconPressStyle())
-                .accessibilityLabel(incognito.wrappedValue ? "Turn Off Incognito" : "Turn On Incognito")
-                .sensoryFeedback(.selection, trigger: incognito.wrappedValue)
-            }
-
-            if account.isLoggedIn {
-                Button { path.append(DetailRoute.activity) } label: {
-                    Image(systemName: "bell")
-                        .font(.title3)
-                        .glyphMotion(.bellRing, trigger: activity.arrivals)
-                        .foregroundStyle(.secondary)
-                        .frame(width: 36, height: 36)
-                        .overlay(alignment: .topTrailing) { unseenBadge.animation(.snappy, value: activity.unseen) }
-                        .tapArea(outset: 4)
-                }
-                .buttonStyle(IconPressStyle())
-                .accessibilityLabel(activity.unseen > 0 ? "Notifications, \(activity.unseen) new" : "Notifications")
-            }
+            if let incognito { incognitoButton(incognito) }
+            if account.isLoggedIn { notificationsButton }
 
             Button { path.append(DetailRoute.history) } label: {
                 Image(systemName: "clock.arrow.circlepath")
-                    .font(.title3)
                     .foregroundStyle(.secondary)
-                    .frame(width: 36, height: 36)
-                    .tapArea(outset: 4)
+                    .headerIcon()
             }
             .buttonStyle(IconPressStyle(motion: .clockBack))
             .accessibilityLabel("History")
@@ -144,6 +114,30 @@ struct TabHeaderView<Filters: View>: View {
             )
             .accessibilityLabel("Account")
         }
+    }
+
+    private func incognitoButton(_ incognito: Binding<Bool>) -> some View {
+        Button { incognito.wrappedValue.toggle() } label: {
+            Image(systemName: "eyeglasses")
+                .glyphMotion(incognito.wrappedValue ? .glassesOn : .glassesOff, trigger: incognito.wrappedValue)
+                .foregroundStyle(incognito.wrappedValue ? AnyShapeStyle(settings.accentColor) : AnyShapeStyle(.secondary))
+                .headerIcon()
+        }
+        .buttonStyle(IconPressStyle())
+        .accessibilityLabel(incognito.wrappedValue ? "Turn Off Incognito" : "Turn On Incognito")
+        .sensoryFeedback(.selection, trigger: incognito.wrappedValue)
+    }
+
+    /// Rings when activity arrives, with a badge for the unseen count.
+    private var notificationsButton: some View {
+        Button { path.append(DetailRoute.activity) } label: {
+            Image(systemName: "bell")
+                .glyphMotion(.bellRing, trigger: activity.arrivals)
+                .foregroundStyle(.secondary)
+                .headerIcon { unseenBadge.animation(.snappy, value: activity.unseen) }
+        }
+        .buttonStyle(IconPressStyle())
+        .accessibilityLabel(activity.unseen > 0 ? "Notifications, \(activity.unseen) new" : "Notifications")
     }
 
     private var offlineTransition: AnyTransition {
@@ -207,5 +201,15 @@ extension View {
                     .allowsHitTesting(false)
                 }
         }
+    }
+}
+
+private extension View {
+    /// A 36 pt header icon that takes taps on 44 pt, with an optional badge at its top corner.
+    func headerIcon(@ViewBuilder badge: () -> some View = { EmptyView() }) -> some View {
+        font(.title3)
+            .frame(width: 36, height: 36)
+            .overlay(alignment: .topTrailing, content: badge)
+            .tapArea(outset: 4)
     }
 }
