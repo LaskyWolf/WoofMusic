@@ -198,16 +198,7 @@ final class Devices {
     }
 
     private func update() {
-        let account = SyncAccount.shared
-        let newCode = account.isLost ? nil : account.code
-        if newCode != code {
-            leave()
-            code = newCode
-            sent = [:]
-            moves = []
-            SessionSync.shared.use(newCode)
-            checkConnection()
-        }
+        followAccount()
         if networkChanges != Connectivity.shared.changes {
             networkChanges = Connectivity.shared.changes
             checkConnection()
@@ -217,20 +208,38 @@ final class Devices {
             leaveSoon()
             return
         }
+        stayConnected()
+    }
+
+    /// A new sync code (or none) starts over: the old room is left and nothing sent counts.
+    private func followAccount() {
+        let account = SyncAccount.shared
+        let newCode = account.isLost ? nil : account.code
+        guard newCode != code else { return }
+        leave()
+        code = newCode
+        sent = [:]
+        moves = []
+        SessionSync.shared.use(newCode)
+        checkConnection()
+    }
+
+    /// Calls off a pending leave and keeps the one-second tick running.
+    private func stayConnected() {
         if leaving != nil {
             leaving?.cancel()
             leaving = nil
             endBackgroundTime()
         }
-        if ticking == nil {
-            ticking = Task {
-                while !Task.isCancelled {
-                    tick()
-                    try? await Task.sleep(for: .seconds(1))
-                }
-            }
-        } else {
+        guard ticking == nil else {
             tick()
+            return
+        }
+        ticking = Task {
+            while !Task.isCancelled {
+                tick()
+                try? await Task.sleep(for: .seconds(1))
+            }
         }
     }
 
