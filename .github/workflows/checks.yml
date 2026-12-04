@@ -2,6 +2,10 @@ name: Checks
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS runner label (Intel ones help when arm64 runners are busy)
+        default: macos-latest
   pull_request:
     paths:
       - ".github/workflows/checks.yml"
@@ -22,7 +26,7 @@ concurrency:
 jobs:
   checks:
     name: Checks
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6.0.2
