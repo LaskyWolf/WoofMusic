@@ -39,6 +39,7 @@ let package = Package(
                 "Trop/Audio/PlayQueue.swift",
                 "Trop/Audio/TrackAnalyzer.swift",
                 "Trop/Auth/ProfileStorage.swift",
+                "Trop/Components/GlyphMotion.swift",
                 "Trop/Detail/AlbumPageParser.swift",
                 "Trop/Detail/ArtistPageParser.swift",
                 "Trop/Detail/DetailModels.swift",

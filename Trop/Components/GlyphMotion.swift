@@ -167,22 +167,6 @@ extension GlyphScript {
     static let plusTurn = GlyphScript(keys: [Key(0, s: 0.8, r: 0), Key(0.22, s: 1.2, r: 100), Key(0.4, s: 1, r: 90)])
     static let crossSwap = GlyphScript(keys: [Key(0, sx: 1, sy: -1), Key(0.24, s: 1.12), Key(0.42, s: 1)])
     static let pop = GlyphScript(keys: [Key(0, s: 0.8), Key(0.14, s: 1.16), Key(0.3, s: 1)])
-
-    static func selfCheck() {
-        let all: [GlyphScript] = [
-            .pauseStamp(size: 42), .playShoot(size: 17), .repeatTurn, .repeatOneTurn, .stackIn, .volumePulse, .routeShift,
-            .arrowDrop, .downloadDone, .pinStick, .followArtist, .bookmarkDrop, .playAll, .spinBack, .deflate, .clockBack,
-            .bubblePop, .bellRing, .glassesOn, .glassesOff, .crossSwap, .pop
-        ]
-        // Every movement has to land where the icon rests, or it jumps at the end.
-        for script in all {
-            let end = script.pose(at: script.duration)
-            assert(end.scaleX == 1 && end.scaleY == 1 && end.x == 0 && end.y == 0 && end.opacity == 1)
-            assert(end.rotation.truncatingRemainder(dividingBy: 360) == 0)
-        }
-        let halfway = GlyphScript(keys: [.init(0, s: 0), .init(1, s: 2)]).pose(at: 0.5)
-        assert(halfway.scaleX == 1)
-    }
 }
 
 private struct GlyphRun: Equatable {

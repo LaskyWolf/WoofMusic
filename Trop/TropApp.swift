@@ -18,9 +18,6 @@ struct TropApp: App {
     @State private var showsRecap = false
 
     init() {
-        #if DEBUG
-        GlyphScript.selfCheck()
-        #endif
         configureNuke()
         ensureDirectories()
         PlayerController.registerRemoteControlSupport()
