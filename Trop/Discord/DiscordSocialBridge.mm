@@ -34,14 +34,13 @@ static discordpp::ActivityTypes DiscordActivityType(NSInteger activityType) {
 }
 
 /// Adds the images and their texts. Without any image the activity gets no assets.
-static void SetDiscordAssets(discordpp::Activity &activity, NSString *largeImage, NSString *largeText,
-                             NSString *smallImage, NSString *smallText) {
-    if (!largeImage.length && !smallImage.length) return;
+static void SetDiscordAssets(discordpp::Activity &activity, DiscordSocialActivity *info) {
+    if (!info.largeImage.length && !info.smallImage.length) return;
     discordpp::ActivityAssets assets;
-    if (largeImage.length) assets.SetLargeImage(largeImage.UTF8String);
-    if (largeText.length) assets.SetLargeText(largeText.UTF8String);
-    if (smallImage.length) assets.SetSmallImage(smallImage.UTF8String);
-    if (smallText.length) assets.SetSmallText(smallText.UTF8String);
+    if (info.largeImage.length) assets.SetLargeImage(info.largeImage.UTF8String);
+    if (info.largeText.length) assets.SetLargeText(info.largeText.UTF8String);
+    if (info.smallImage.length) assets.SetSmallImage(info.smallImage.UTF8String);
+    if (info.smallText.length) assets.SetSmallText(info.smallText.UTF8String);
     activity.SetAssets(assets);
 }
 
@@ -258,27 +257,17 @@ static void SetDiscordTimestamps(discordpp::Activity &activity, long long startT
     });
 }
 
-- (void)updateActivityWithName:(NSString *)name
-                 activityType:(NSInteger)activityType
-                       details:(NSString *)details
-                          state:(NSString *)state
-                    startTimeMs:(long long)startTimeMs
-                      endTimeMs:(long long)endTimeMs
-                    largeImage:(NSString *)largeImage
-                     largeText:(NSString *)largeText
-                    smallImage:(NSString *)smallImage
-                     smallText:(NSString *)smallText
-                       buttons:(NSArray<NSDictionary<NSString *, NSString *> *> *)buttons {
+- (void)sendActivity:(DiscordSocialActivity *)info {
     if (!_client) return;
     discordpp::Activity activity;
-    activity.SetType(DiscordActivityType(activityType));
-    NSLog(@"[DiscordSocialSDK] sending activity type=%ld", (long)activityType);
-    activity.SetName(name.UTF8String ?: "Trop");
-    if (details.length) activity.SetDetails(details.UTF8String);
-    if (state.length) activity.SetState(state.UTF8String);
-    SetDiscordAssets(activity, largeImage, largeText, smallImage, smallText);
-    AddDiscordButtons(activity, buttons);
-    SetDiscordTimestamps(activity, startTimeMs, endTimeMs);
+    activity.SetType(DiscordActivityType(info.activityType));
+    NSLog(@"[DiscordSocialSDK] sending activity type=%ld", (long)info.activityType);
+    activity.SetName(info.name.UTF8String ?: "Trop");
+    if (info.details.length) activity.SetDetails(info.details.UTF8String);
+    if (info.state.length) activity.SetState(info.state.UTF8String);
+    SetDiscordAssets(activity, info);
+    AddDiscordButtons(activity, info.buttons);
+    SetDiscordTimestamps(activity, info.startTimeMs, info.endTimeMs);
     _client->UpdateRichPresence(std::move(activity), [](discordpp::ClientResult result) {
         if (!result.Successful()) NSLog(@"[DiscordSocialSDK] presence failed: %@", DiscordString(result.ToString()));
     });
@@ -330,17 +319,7 @@ static void SetDiscordTimestamps(discordpp::Activity &activity, long long startT
 
 - (void)connectWithAccessToken:(NSString *)accessToken {}
 
-- (void)updateActivityWithName:(NSString *)name
-                 activityType:(NSInteger)activityType
-                       details:(NSString *)details
-                          state:(NSString *)state
-                    startTimeMs:(long long)startTimeMs
-                      endTimeMs:(long long)endTimeMs
-                    largeImage:(NSString *)largeImage
-                     largeText:(NSString *)largeText
-                    smallImage:(NSString *)smallImage
-                     smallText:(NSString *)smallText
-                       buttons:(NSArray<NSDictionary<NSString *, NSString *> *> *)buttons {}
+- (void)sendActivity:(DiscordSocialActivity *)activity {}
 
 - (void)clearActivity {}
 
@@ -349,3 +328,17 @@ static void SetDiscordTimestamps(discordpp::Activity &activity, long long startT
 @end
 
 #endif
+
+#import "DiscordSocialBridge.h"
+
+@implementation DiscordSocialActivity
+
+- (instancetype)init {
+    if ((self = [super init])) {
+        _name = @"";
+        _buttons = @[];
+    }
+    return self;
+}
+
+@end

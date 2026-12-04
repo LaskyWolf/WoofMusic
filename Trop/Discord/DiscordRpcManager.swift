@@ -218,19 +218,19 @@ final class DiscordRpcManager: NSObject {
                 + "type=\(payloadNoImages.type) hasLarge=\(activity.largeImage != nil) "
                 + "hasSmall=\(activity.smallImage != nil) buttons=\(buttons.count)"
         )
-        socialSDK.updateActivity(
-                withName: payloadNoImages.name,
-                activityType: activity.activityType,
-                details: payloadNoImages.details,
-                state: payloadNoImages.state,
-                startTimeMs: payloadNoImages.startMs ?? 0,
-                endTimeMs: payloadNoImages.endMs ?? 0,
-                largeImage: activity.largeImage,
-                largeText: activity.largeText,
-                smallImage: activity.smallImage,
-                smallText: activity.smallText,
-                buttons: buttons.map { ["label": $0.0, "url": $0.1] }
-        )
+        let sdkActivity = DiscordSocialActivity()
+        sdkActivity.name = payloadNoImages.name
+        sdkActivity.activityType = activity.activityType
+        sdkActivity.details = payloadNoImages.details
+        sdkActivity.state = payloadNoImages.state
+        sdkActivity.startTimeMs = payloadNoImages.startMs ?? 0
+        sdkActivity.endTimeMs = payloadNoImages.endMs ?? 0
+        sdkActivity.largeImage = activity.largeImage
+        sdkActivity.largeText = activity.largeText
+        sdkActivity.smallImage = activity.smallImage
+        sdkActivity.smallText = activity.smallText
+        sdkActivity.buttons = buttons.map { ["label": $0.0, "url": $0.1] }
+        socialSDK.send(sdkActivity)
 
     }
 
