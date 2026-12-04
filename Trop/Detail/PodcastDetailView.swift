@@ -168,6 +168,19 @@ struct PodcastDetailView: View {
     /// More options, subscribe, and play or resume.
     @ViewBuilder
     private func headerButtons(for podcast: PodcastDetailInfo) -> some View {
+        optionsMenu(for: podcast)
+        subscribeButton
+
+        if !podcast.episodes.isEmpty {
+            Button(action: { playOrResume(podcast) }, label: {
+                HeaderRoundIcon(systemImage: "play.fill", primary: SettingsStore.shared.accentColor)
+            })
+            .buttonStyle(IconPressStyle(motion: .playAll))
+            .accessibilityLabel("Play")
+        }
+    }
+
+    private func optionsMenu(for podcast: PodcastDetailInfo) -> some View {
         Menu {
             Button(
                 viewModel.isSubscribed ? "Unsubscribe" : "Subscribe",
@@ -189,7 +202,9 @@ struct PodcastDetailView: View {
         }
         .menuOrder(.fixed)
         .bouncesOnTap()
+    }
 
+    private var subscribeButton: some View {
         Button(action: {
             tappedSubscribe = true
             Task { await viewModel.toggleSubscribe() }
@@ -202,14 +217,6 @@ struct PodcastDetailView: View {
             )
         })
         .accessibilityLabel(viewModel.isSubscribed ? "Unsubscribe from podcast" : "Subscribe to podcast")
-
-        if !podcast.episodes.isEmpty {
-            Button(action: { playOrResume(podcast) }, label: {
-                HeaderRoundIcon(systemImage: "play.fill", primary: SettingsStore.shared.accentColor)
-            })
-            .buttonStyle(IconPressStyle(motion: .playAll))
-            .accessibilityLabel("Play")
-        }
     }
 
     private func kindLine(for podcast: PodcastDetailInfo) -> String {
