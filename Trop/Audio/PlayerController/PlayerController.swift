@@ -1006,49 +1006,13 @@ extension PlayerController {
 
     fileprivate func setupRemoteCommands() {
         let center = MPRemoteCommandCenter.shared()
+        Self.handle(center.playCommand, "play") { [weak self] in self?.setPaused(false) }
+        Self.handle(center.pauseCommand, "pause") { [weak self] in self?.setPaused(true) }
+        Self.handle(center.togglePlayPauseCommand, "togglePlayPause") { [weak self] in self?.togglePlayPause() }
+        Self.handle(center.nextTrackCommand, "next") { NowPlaying.shared.playNext() }
+        Self.handle(center.previousTrackCommand, "previous") { NowPlaying.shared.playPrevious() }
 
-        center.playCommand.removeTarget(nil)
-        center.pauseCommand.removeTarget(nil)
-        center.togglePlayPauseCommand.removeTarget(nil)
-        center.nextTrackCommand.removeTarget(nil)
-        center.previousTrackCommand.removeTarget(nil)
         center.changePlaybackPositionCommand.removeTarget(nil)
-
-        center.playCommand.isEnabled = true
-        center.playCommand.addTarget { [weak self] _ in
-            Log.player.info("REMOTE_COMMAND play fired")
-            Task { @MainActor [weak self] in self?.setPaused(false) }
-            return .success
-        }
-
-        center.pauseCommand.isEnabled = true
-        center.pauseCommand.addTarget { [weak self] _ in
-            Log.player.info("REMOTE_COMMAND pause fired")
-            Task { @MainActor [weak self] in self?.setPaused(true) }
-            return .success
-        }
-
-        center.togglePlayPauseCommand.isEnabled = true
-        center.togglePlayPauseCommand.addTarget { [weak self] _ in
-            Log.player.info("REMOTE_COMMAND togglePlayPause fired")
-            Task { @MainActor [weak self] in self?.togglePlayPause() }
-            return .success
-        }
-
-        center.nextTrackCommand.isEnabled = true
-        center.nextTrackCommand.addTarget { _ in
-            Log.player.info("REMOTE_COMMAND next fired")
-            Task { @MainActor in NowPlaying.shared.playNext() }
-            return .success
-        }
-
-        center.previousTrackCommand.isEnabled = true
-        center.previousTrackCommand.addTarget { _ in
-            Log.player.info("REMOTE_COMMAND previous fired")
-            Task { @MainActor in NowPlaying.shared.playPrevious() }
-            return .success
-        }
-
         center.changePlaybackPositionCommand.isEnabled = true
         center.changePlaybackPositionCommand.addTarget { [weak self] event in
             guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
@@ -1057,7 +1021,22 @@ extension PlayerController {
             Task { @MainActor [weak self] in self?.seek(to: position) }
             return .success
         }
+        observeAppLifecycle()
+    }
 
+    /// Replaces the command's handler with `action`, run on the main actor.
+    private static func handle(_ command: MPRemoteCommand, _ name: String, action: @escaping @MainActor () -> Void) {
+        command.removeTarget(nil)
+        command.isEnabled = true
+        command.addTarget { _ in
+            Log.player.info("REMOTE_COMMAND \(name) fired")
+            Task { @MainActor in action() }
+            return .success
+        }
+    }
+
+    /// Keeps the lock screen and the audio session current across background and foreground.
+    private func observeAppLifecycle() {
         NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification,
             object: nil,
