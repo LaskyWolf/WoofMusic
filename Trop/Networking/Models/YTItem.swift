@@ -470,6 +470,28 @@ struct EpisodeItem {
             viewsText: viewsText
         )
     }
+
+    /// The length a played episode shows under its progress bar.
+    private static func progressDuration(_ renderer: [String: Any]) -> Int {
+        guard let progress = renderer["playbackProgress"] as? [String: Any],
+              let progressRenderer = progress["musicPlaybackProgressRenderer"] as? [String: Any],
+              let durationText = InnerTubeJSON.runsText(progressRenderer["durationText"] as? [String: Any]),
+              !durationText.isEmpty else { return 0 }
+        return DurationFormat.parseClock(durationText) ?? DurationFormat.parseSpoken(durationText) ?? 0
+    }
+
+    /// Subtitle runs carry "views • date" alongside the duration.
+    private static func subtitleDetails(_ renderer: [String: Any]) -> (views: String?, date: String?) {
+        let flexColumns = renderer["flexColumns"] as? [[String: Any]] ?? []
+        let texts = flexTextRuns(flexColumns, index: 1)
+            .compactMap { ($0["text"] as? String)?.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && $0 != "•" && !$0.contains(":") }
+        let isViews = { (text: String) in
+            let lower = text.lowercased()
+            return lower.contains("view") || lower.contains("listening") || lower.contains("download")
+        }
+        return (texts.first(where: isViews), texts.first { !isViews($0) })
+    }
 }
 
 // MARK: - Web URL
@@ -525,28 +547,6 @@ extension YTItem {
         case .podcast:
             return nil
         }
-    }
-
-    /// The length a played episode shows under its progress bar.
-    private static func progressDuration(_ renderer: [String: Any]) -> Int {
-        guard let progress = renderer["playbackProgress"] as? [String: Any],
-              let progressRenderer = progress["musicPlaybackProgressRenderer"] as? [String: Any],
-              let durationText = InnerTubeJSON.runsText(progressRenderer["durationText"] as? [String: Any]),
-              !durationText.isEmpty else { return 0 }
-        return DurationFormat.parseClock(durationText) ?? DurationFormat.parseSpoken(durationText) ?? 0
-    }
-
-    /// Subtitle runs carry "views • date" alongside the duration.
-    private static func subtitleDetails(_ renderer: [String: Any]) -> (views: String?, date: String?) {
-        let flexColumns = renderer["flexColumns"] as? [[String: Any]] ?? []
-        let texts = flexTextRuns(flexColumns, index: 1)
-            .compactMap { ($0["text"] as? String)?.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && $0 != "•" && !$0.contains(":") }
-        let isViews = { (text: String) in
-            let lower = text.lowercased()
-            return lower.contains("view") || lower.contains("listening") || lower.contains("download")
-        }
-        return (texts.first(where: isViews), texts.first { !isViews($0) })
     }
 }
 
