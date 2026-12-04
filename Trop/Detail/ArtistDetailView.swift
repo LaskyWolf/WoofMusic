@@ -208,18 +208,7 @@ struct ArtistDetailView: View {
                     .lineLimit(1)
             }
         } buttons: {
-            Button(action: {
-                tappedSubscribe = true
-                toggleSubscribe(artist)
-            }, label: {
-                HeaderRoundIcon(
-                    systemImage: artist.isSubscribed ? "person.fill.checkmark" : "person.badge.plus",
-                    tint: artist.isSubscribed ? SettingsStore.shared.accentColor : .primary,
-                    motion: tappedSubscribe ? (artist.isSubscribed ? .followArtist : .deflate) : nil,
-                    trigger: artist.isSubscribed
-                )
-            })
-            .accessibilityLabel(artist.isSubscribed ? "Unsubscribe" : "Subscribe")
+            subscribeButton(for: artist)
 
             // A profile with no songs has nothing to play.
             if !artist.songs.isEmpty {
@@ -237,6 +226,21 @@ struct ArtistDetailView: View {
             guard artist.hasMusic else { return }
             artistKind = await ArtistKindService.shared.kind(for: artist.name)
         }
+    }
+
+    private func subscribeButton(for artist: ArtistDetailInfo) -> some View {
+        Button(action: {
+            tappedSubscribe = true
+            toggleSubscribe(artist)
+        }, label: {
+            HeaderRoundIcon(
+                systemImage: artist.isSubscribed ? "person.fill.checkmark" : "person.badge.plus",
+                tint: artist.isSubscribed ? SettingsStore.shared.accentColor : .primary,
+                motion: tappedSubscribe ? (artist.isSubscribed ? .followArtist : .deflate) : nil,
+                trigger: artist.isSubscribed
+            )
+        })
+        .accessibilityLabel(artist.isSubscribed ? "Unsubscribe" : "Subscribe")
     }
 
     /// "Artist" (or its MusicBrainz kind) for a channel with music; a channel
