@@ -131,45 +131,14 @@ struct HomeScreenView: View {
         let mainSections = viewModel.homeSections.filter { !isInSideColumn($0) }
         return ScrollView {
             LazyVStack(spacing: 0) {
-                if viewModel.isChipLoading {
-                    // YouTube localises chip titles; "Podcast" matches English and Italian.
-                    ShimmerLoadingView(
-                        isChipFeed: true,
-                        isPodcastFeed: viewModel.selectedChip?.title.localizedCaseInsensitiveContains("podcast") == true
-                    )
-                } else {
-                    if sideSections.contains(where: { if case .keepListening = $0 { true } else { false } }) {
-                        VStack(spacing: 0) { MixesRow() }
-                    }
-                    // Keyed by section id, so a new section fades in instead of popping in.
-                    ForEach(mainSections) { section in
-                        VStack(spacing: 0) {
-                            sectionView(for: section)
-                            if case .keepListening = section { MixesRow() }
-                        }
-                        .transition(.opacity.combined(with: .offset(y: 24)))
-                        .onAppear { loadMoreWhenNearEnd(section) }
-                    }
-                }
+                feed(main: mainSections, hasSideKeepListening: sideSections.contains { if case .keepListening = $0 { true } else { false } })
 
                 if viewModel.isLoadingMore {
                     loadingMorePlaceholder
                         .transition(.opacity)
                 }
 
-                GeometryReader { _ in
-                    Color.clear
-                        .onAppear {
-                            let total = viewModel.homeSections.count
-                            if total > 0 {
-                                viewModel.loadMoreIfNeeded(
-                                    currentIndex: total - 1,
-                                    total: total
-                                )
-                            }
-                        }
-                }
-                .frame(height: 1)
+                endOfFeed
             }
             .animation(.smooth(duration: 0.4), value: viewModel.homeSections.map(\.id))
             .animation(.smooth(duration: 0.3), value: viewModel.isLoadingMore)
@@ -195,20 +164,52 @@ struct HomeScreenView: View {
             await reloadSpeedDial()
             await SyncBridge.checkAndSyncIfStale()
         }
-        .onChange(of: settings.hideExplicit) { _, _ in
-            viewModel.syncSettings()
+        .onChange(of: settings.hideExplicit) { _, _ in viewModel.syncSettings() }
+        .onChange(of: settings.showQuickPicks) { _, isOn in quickPicksToggled(isOn) }
+        .onChange(of: settings.quickPicksSize) { _, _ in Task { await viewModel.refresh() } }
+        .onChange(of: settings.contentCountry) { _, _ in Task { await viewModel.refresh() } }
+    }
+
+    /// The shimmer while a mood chip loads, else the sections, with the mixes under Keep Listening.
+    @ViewBuilder
+    private func feed(main mainSections: [HomeSection], hasSideKeepListening: Bool) -> some View {
+        if viewModel.isChipLoading {
+            // YouTube localises chip titles; "Podcast" matches English and Italian.
+            ShimmerLoadingView(
+                isChipFeed: true,
+                isPodcastFeed: viewModel.selectedChip?.title.localizedCaseInsensitiveContains("podcast") == true
+            )
+        } else {
+            if hasSideKeepListening {
+                VStack(spacing: 0) { MixesRow() }
+            }
+            // Keyed by section id, so a new section fades in instead of popping in.
+            ForEach(mainSections) { section in
+                VStack(spacing: 0) {
+                    sectionView(for: section)
+                    if case .keepListening = section { MixesRow() }
+                }
+                .transition(.opacity.combined(with: .offset(y: 24)))
+                .onAppear { loadMoreWhenNearEnd(section) }
+            }
         }
-        .onChange(of: settings.showQuickPicks) { _, isOn in
-            if !isOn { WidgetSync.shared.updateQuickPicks([], isEnabled: false) }
-            viewModel.syncSettings()
-            Task { await viewModel.refresh() }
+    }
+
+    /// Reaching the bottom loads the next page.
+    private var endOfFeed: some View {
+        GeometryReader { _ in
+            Color.clear.onAppear {
+                let total = viewModel.homeSections.count
+                if total > 0 { viewModel.loadMoreIfNeeded(currentIndex: total - 1, total: total) }
+            }
         }
-        .onChange(of: settings.quickPicksSize) { _, _ in
-            Task { await viewModel.refresh() }
-        }
-        .onChange(of: settings.contentCountry) { _, _ in
-            Task { await viewModel.refresh() }
-        }
+        .frame(height: 1)
+    }
+
+    private func quickPicksToggled(_ isOn: Bool) {
+        if !isOn { WidgetSync.shared.updateQuickPicks([], isEnabled: false) }
+        viewModel.syncSettings()
+        Task { await viewModel.refresh() }
     }
 
     /// Keep Listening and Quick Picks stay at the left in landscape, outside filtered feeds.
