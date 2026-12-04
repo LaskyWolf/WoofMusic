@@ -160,40 +160,12 @@ final class DownloadManager: ObservableObject {
         var rebuilt = plan.kept
         var orphans: [DownloadedTrackEntity] = []
         for orphan in plan.orphans {
-            let metadata = await songMetadata(for: orphan.videoId)
-            let entity = DownloadedTrackEntity(
-                id: orphan.videoId,
-                title: metadata?.title ?? DownloadFiles.displayTitle(fromFileName: orphan.url.lastPathComponent),
-                artist: metadata?.artistName ?? "",
-                duration: metadata?.duration ?? 0,
-                thumbnailUrl: metadata?.thumbnailUrl,
-                localPath: storedPath(for: orphan.url),
-                downloadedAt: orphan.modified ?? Date()
-            )
+            let entity = await adoptedEntity(for: orphan)
             orphans.append(entity)
             rebuilt[entity.id] = entity
-            Log.downloadManager.notice("Recovered orphaned download \(orphan.videoId) from \(orphan.url.lastPathComponent)")
         }
-
         let missing = plan.missing
-        let pathFixes = plan.pathFixes
-        if !missing.isEmpty || !pathFixes.isEmpty || !orphans.isEmpty {
-            try? await DatabaseService.shared.write { db in
-                for track in missing {
-                    _ = try track.delete(db)
-                }
-                // UPDATE, not save: a row deleted meanwhile must stay deleted.
-                for track in pathFixes {
-                    try db.execute(
-                        sql: "UPDATE downloaded_track SET local_path = ? WHERE id = ?",
-                        arguments: [track.localPath, track.id]
-                    )
-                }
-                for track in orphans {
-                    try track.insert(db, onConflict: .replace)
-                }
-            }
-        }
+        await persistReconciliation(missing: missing, pathFixes: plan.pathFixes, orphans: orphans)
 
         // Keep downloads registered or deleted while this reload was suspended.
         for (id, track) in tracksById where before[id] != track {
@@ -207,6 +179,45 @@ final class DownloadManager: ObservableObject {
         apply(rebuilt)
         isLoaded = true
         loadCovers()
+    }
+
+    /// A library row for a file found in Downloads without one.
+    private func adoptedEntity(for orphan: ReconcilePlan.Orphan) async -> DownloadedTrackEntity {
+        let metadata = await songMetadata(for: orphan.videoId)
+        Log.downloadManager.notice("Recovered orphaned download \(orphan.videoId) from \(orphan.url.lastPathComponent)")
+        return DownloadedTrackEntity(
+            id: orphan.videoId,
+            title: metadata?.title ?? DownloadFiles.displayTitle(fromFileName: orphan.url.lastPathComponent),
+            artist: metadata?.artistName ?? "",
+            duration: metadata?.duration ?? 0,
+            thumbnailUrl: metadata?.thumbnailUrl,
+            localPath: storedPath(for: orphan.url),
+            downloadedAt: orphan.modified ?? Date()
+        )
+    }
+
+    /// Writes what a reload found: vanished rows deleted, moved paths fixed, orphans added.
+    private func persistReconciliation(
+        missing: [DownloadedTrackEntity],
+        pathFixes: [DownloadedTrackEntity],
+        orphans: [DownloadedTrackEntity]
+    ) async {
+        guard !missing.isEmpty || !pathFixes.isEmpty || !orphans.isEmpty else { return }
+        try? await DatabaseService.shared.write { db in
+            for track in missing {
+                _ = try track.delete(db)
+            }
+            // UPDATE, not save: a row deleted meanwhile must stay deleted.
+            for track in pathFixes {
+                try db.execute(
+                    sql: "UPDATE downloaded_track SET local_path = ? WHERE id = ?",
+                    arguments: [track.localPath, track.id]
+                )
+            }
+            for track in orphans {
+                try track.insert(db, onConflict: .replace)
+            }
+        }
     }
 
     /// Matches database rows to files in `downloadsDir`. Touches only the
@@ -348,19 +359,29 @@ extension DownloadManager {
         lastReportedProgress.removeValue(forKey: videoId)
         downloads[videoId] = .downloading(0)
 
-        if await completeIfSaved(song) { return }
-
-        if SettingsStore.shared.wifiOnlyDownloads, !isOnWiFi {
-            downloads[videoId] = .failed("Wi-Fi Only is enabled and you are not on Wi-Fi.")
-            return
-        }
+        guard await mayStart(song) else { return }
 
         // Queued downloads stay at progress 0 until a slot frees up.
         // False when cancelled while queued; delete already reset the state.
         guard await acquireDownloadSlot(for: videoId) else { return }
         defer { releaseDownloadSlot() }
-        if downloadTokens[videoId] != token { return }
+        guard downloadTokens[videoId] == token else { return }
+        await transfer(song, token: token)
+    }
 
+    /// False when the song is already saved (and marked done) or Wi-Fi Only blocks it.
+    private func mayStart(_ song: SongItem) async -> Bool {
+        if await completeIfSaved(song) { return false }
+        if SettingsStore.shared.wifiOnlyDownloads, !isOnWiFi {
+            downloads[song.videoId] = .failed("Wi-Fi Only is enabled and you are not on Wi-Fi.")
+            return false
+        }
+        return true
+    }
+
+    /// Fetches the audio and registers the file, finishing in the background if the app is left.
+    private func transfer(_ song: SongItem, token: UUID) async {
+        let videoId = song.videoId
         var bgTask: UIBackgroundTaskIdentifier = .invalid
         bgTask = UIApplication.shared.beginBackgroundTask(withName: "trop-download-\(videoId)") {
             UIApplication.shared.endBackgroundTask(bgTask)
