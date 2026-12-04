@@ -122,18 +122,11 @@ actor PersonalizationService {
         var seenIds = Set<String>()
         var discovered: [YTItem] = []
 
-        for song in seeds {
-            guard discovered.count < 10 else { break }
+        for song in seeds where discovered.count < 10 {
             // One radio fills the 10 items; the automix call would only add more.
-            guard let radio = try? await fetchRadio(videoId: song.id, options: .default, includeAutomix: false),
-                  !radio.songs.isEmpty else { continue }
-            let related = radio.songs.map { YTItem.song($0) }
-            for item in related {
-                if let videoId = item.videoId, !seenIds.contains(videoId) {
-                    seenIds.insert(videoId)
-                    discovered.append(item)
-                }
-                if discovered.count >= 10 { break }
+            guard let radio = try? await fetchRadio(videoId: song.id, options: .default, includeAutomix: false) else { continue }
+            for related in radio.songs where discovered.count < 10 && seenIds.insert(related.videoId).inserted {
+                discovered.append(.song(related))
             }
         }
 
