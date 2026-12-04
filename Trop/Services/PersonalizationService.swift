@@ -32,23 +32,14 @@ actor PersonalizationService {
     }
 
     func buildKeepListening() async -> HomeSection {
-        var items: [YTItem] = []
-        var recentSongs: [SongEntity] = []
-
         // A year back: the newest plays still come first, and someone returning
         // after a month away keeps the section.
-        recentSongs = await keepListeningRows("recent songs") { try await db.fetchRecentSongs(days: 365, limit: 6) }
-        for song in recentSongs where items.count < 8 {
-            items.append(.song(SongItem(entity: song)))
-        }
-
-        for album in await keepListeningRows("albums", { try await db.fetchAlbums(limit: 4) }) where items.count < 12 {
-            items.append(.album(AlbumItem(entity: album)))
-        }
-
-        for artist in await keepListeningRows("artists", { try await db.fetchArtists(limit: 4) }) where items.count < 16 {
-            items.append(.artist(ArtistItem(entity: artist)))
-        }
+        let recentSongs = await keepListeningRows("recent songs") { try await db.fetchRecentSongs(days: 365, limit: 6) }
+        var items = recentSongs.prefix(8).map { YTItem.song(SongItem(entity: $0)) }
+        let albums = await keepListeningRows("albums") { try await db.fetchAlbums(limit: 4) }
+        items += albums.prefix(max(0, 12 - items.count)).map { .album(AlbumItem(entity: $0)) }
+        let artists = await keepListeningRows("artists") { try await db.fetchArtists(limit: 4) }
+        items += artists.prefix(max(0, 16 - items.count)).map { .artist(ArtistItem(entity: $0)) }
 
         if items.isEmpty { Log.homeViewModel.notice("Keep Listening has no plays, albums or artists to show") }
 

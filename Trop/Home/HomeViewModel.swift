@@ -69,26 +69,16 @@ final class HomeViewModel {
             async let kl: HomeSection = await personalization.buildKeepListening()
             async let ff: HomeSection = await personalization.buildForgottenFavorites()
             let (qpResult, klResult, ffResult) = await (qp, kl, ff)
-            var local: [HomeSection] = []
-            if !qpResult.items.isEmpty { local.append(qpResult) }
-            if !klResult.items.isEmpty { local.append(klResult) }
-            if !ffResult.items.isEmpty { local.append(ffResult) }
+            let local = [qpResult, klResult, ffResult].filter { !$0.items.isEmpty }
             self.cachedLocalSections = local
             self.mergeSections()
             await self.personalization.drainEnrichments()
+            // Enrichment filled in titles: rebuild the two sections that show them.
             let refreshed = await (
                 self.personalization.buildForgottenFavorites(),
                 self.personalization.buildKeepListening()
             )
-            var merged = local
-            merged.removeAll { section in
-                switch section {
-                case .forgottenFavorites, .keepListening: return true
-                default: return false
-                }
-            }
-            if !refreshed.0.items.isEmpty { merged.append(refreshed.0) }
-            if !refreshed.1.items.isEmpty { merged.append(refreshed.1) }
+            let merged = local.filter { !$0.showsEnrichedSongs } + [refreshed.0, refreshed.1].filter { !$0.items.isEmpty }
             self.cachedLocalSections = merged
             self.mergeSections()
         }

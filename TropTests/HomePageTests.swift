@@ -63,4 +63,10 @@ final class HomePageTests: XCTestCase {
         XCTAssertEqual(replaced.displayTitle, "Mixed")
         XCTAssertEqual(replaced.items.count, 2)
     }
+
+    func testOnlyLibrarySectionsWaitForEnrichedTitles() {
+        XCTAssertTrue(HomeSection.keepListening(items: []).showsEnrichedSongs)
+        XCTAssertTrue(HomeSection.forgottenFavorites(items: []).showsEnrichedSongs)
+        XCTAssertFalse(HomeSection.quickPicks(items: []).showsEnrichedSongs)
+    }
 }

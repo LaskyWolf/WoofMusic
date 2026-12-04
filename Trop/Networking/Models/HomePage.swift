@@ -124,6 +124,14 @@ extension HomeSection {
         }
     }
 
+    /// Sections built from library songs whose titles a background fetch may fill in later.
+    var showsEnrichedSongs: Bool {
+        switch self {
+        case .forgottenFavorites, .keepListening: return true
+        default: return false
+        }
+    }
+
     /// Higher sits higher on Home. Keep Listening is a small strip that sits directly above Quick Picks.
     var weight: Int {
         switch self {
