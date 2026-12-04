@@ -40,28 +40,10 @@ struct ProgressBar: View {
                     .frame(width: elapsedWidth, height: trackHeight)
             }
             .padding(.horizontal, trackInset)
-            .animation(.easeInOut(duration: reduceMotion ? 0.12 : (isScrubbing ? 0.4 : 0.3)), value: isScrubbing)
+            .animation(.easeInOut(duration: resizeDuration), value: isScrubbing)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .updating($isScrubbing) { _, active, _ in active = true }
-                    .onChanged { value in
-                        // Tell the parent once per drag, then just move the bar.
-                        if !didStartEditing {
-                            didStartEditing = true
-                            Haptics.selection()
-                            onEditingChanged(true)
-                        }
-                        let percent = width > 0 ? max(0, min(1, value.location.x / width)) : 0
-                        progress = Float(percent)
-                    }
-                    .onEnded { _ in
-                        didStartEditing = false
-                        Haptics.selection()
-                        onEditingChanged(false)
-                    }
-            )
+            .gesture(scrub(width: width))
             .onChange(of: isScrubbing) { _, scrubbing in
                 // A cancelled drag (e.g. the sheet takes over the touch) never
                 // calls onEnded; finish the edit here so the bar doesn't freeze.
@@ -80,6 +62,31 @@ struct ProgressBar: View {
             progress = min(1, max(0, progress + (direction == .increment ? 0.05 : -0.05)))
             onEditingChanged(false)
         }
+    }
+
+    private var resizeDuration: Double {
+        if reduceMotion { return 0.12 }
+        return isScrubbing ? 0.4 : 0.3
+    }
+
+    private func scrub(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .updating($isScrubbing) { _, active, _ in active = true }
+            .onChanged { value in
+                // Tell the parent once per drag, then just move the bar.
+                if !didStartEditing {
+                    didStartEditing = true
+                    Haptics.selection()
+                    onEditingChanged(true)
+                }
+                let percent = width > 0 ? max(0, min(1, value.location.x / width)) : 0
+                progress = Float(percent)
+            }
+            .onEnded { _ in
+                didStartEditing = false
+                Haptics.selection()
+                onEditingChanged(false)
+            }
     }
 }
 
