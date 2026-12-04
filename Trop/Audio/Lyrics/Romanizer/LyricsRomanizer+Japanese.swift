@@ -17,18 +17,14 @@ extension LyricsRomanizer {
         var lastVowel: Character?
         var i = 0
 
-        func appendReading(_ romaji: String) {
+        func append(_ romaji: String) {
             out += romaji
-            if let v = romaji.last, "aeiou".contains(v) {
-                lastVowel = v
-            }
+            lastVowel = trailingVowel(romaji) ?? lastVowel
         }
 
         while i < chars.count {
-            let raw = chars[i]
-
             // Long-vowel mark extends the previous vowel.
-            if raw == "ー" {
+            if chars[i] == "ー" {
                 if let v = lastVowel { out.append(v) }
                 i += 1
                 continue
@@ -36,27 +32,24 @@ extension LyricsRomanizer {
 
             // Sokuon doubles the next consonant (one extra copy — the
             // following reading supplies its own).
-            if raw == "っ" || katakanaToHiragana(raw) == "っ" {
-                if let next = reading(in: normalized, at: i + 1), let first = next.romaji.first {
-                    appendReading(String(first))
+            if normalized[i] == "っ" {
+                if let first = reading(in: normalized, at: i + 1)?.romaji.first {
+                    append(String(first))
                 }
                 i += 1
                 continue
             }
 
-            if let r = reading(in: normalized, at: i) {
-                appendReading(r.romaji)
-                i += r.length
-                continue
-            }
-
-            out.append(raw)
-            if let v = raw.lowercased().last, "aeiou".contains(v) {
-                lastVowel = v
-            }
-            i += 1
+            let r = reading(in: normalized, at: i)
+            append(r?.romaji ?? String(chars[i]))
+            i += r?.length ?? 1
         }
         return out
+    }
+
+    private static func trailingVowel(_ s: String) -> Character? {
+        guard let v = s.lowercased().last, "aeiou".contains(v) else { return nil }
+        return v
     }
 
     private static let hiraganaReadings: [Character: String] = [

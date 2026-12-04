@@ -25,11 +25,6 @@ extension LyricsRomanizer {
         /// its seat (شُكْرًا → "shukran", not "shukrana").
         var previousHadTanwin = false
 
-        func endsVowel(_ character: String?) -> Bool {
-            guard let last = character?.last else { return false }
-            return "aeiou".contains(last)
-        }
-
         while i < scalars.count {
             let value = scalars[i].value
 
@@ -40,96 +35,152 @@ extension LyricsRomanizer {
                 continue
             }
 
-            var j = i + 1
-            var haraka: String?
-            var shadda = false
-            while j < scalars.count, isArabicPoint(scalars[j].value) {
-                hasAnyPoints = true
-                switch scalars[j].value {
-                case 0x064B: haraka = "an"                  // fathatan
-                case 0x064C: haraka = "un"                  // dammatan
-                case 0x064D: haraka = "in"                  // kasratan
-                case 0x064E: haraka = "a"                   // fatha
-                case 0x064F: haraka = "u"                   // damma
-                case 0x0650: haraka = "i"                   // kasra
-                case 0x0651: shadda = true                  // shadda
-                case 0x0670: haraka = "a"                   // superscript alef
-                default: break                              // sukun etc.
-                }
-                j += 1
-            }
+            let points = arabicPoints(scalars, from: i + 1)
+            if points.end > i + 1 { hasAnyPoints = true }
 
-            // Bare alif right after a tanwin only seats the mark.
-            if value == 0x0627 && haraka == nil && previousHadTanwin {
+            if isSilentArabicMater(value, points, afterTanwin: previousHadTanwin, previous: phonemes.last?.text) {
                 previousHadTanwin = false
-                i = j
+                i = points.end
+                continue
+            }
+            if isAssimilatedArticleLam(scalars, i, points, hasAnyPoints: hasAnyPoints) {
+                i = points.end
                 continue
             }
 
-            // Silent lengthening matres: bare waw after a "u" phoneme and
-            // bare yāʾ after an "i" phoneme just prolong the vowel.
-            func lengtheningMatre(_ code: UInt32, _ suffix: String) -> Bool {
-                haraka == nil && !shadda && value == code
-                    && phonemes.last?.text.hasSuffix(suffix) == true
-            }
-            if lengtheningMatre(0x0648, "u") || lengtheningMatre(0x064A, "i") {
-                previousHadTanwin = false
-                i = j
-                continue
-            }
-
-            var sound = arabicSound(value)
-
-            // Sun-letter assimilation: the article's lām is silent before
-            // a sun letter (الشمس → ash-shams). Pointed text demands a
-            // shadda on the sun letter; unpointed lyrics accept an
-            // alif+lām prefix as proof of the article.
-            if value == 0x0644 && haraka == nil && !shadda,
-               j < scalars.count, isArabicBase(scalars[j].value),
-               isSunLetter(scalars[j].value) {
-                let pointedAssimilation = nextHasShadda(scalars, j)
-                let articlePrefix = i > 0
-                    && scalars[i - 1].value == 0x0627
-                    && isFirstBase(scalars, i - 1)
-                if pointedAssimilation || (!hasAnyPoints && articlePrefix) {
-                    i = j
-                    continue
-                }
-            }
-
-            // Word-final ta marbuta sounds "a"; alif carries a lengthening.
-            if value == 0x0629 {
-                var k = j
-                while k < scalars.count, isArabicPoint(scalars[k].value) { k += 1 }
-                sound = (k < scalars.count && (isArabicBase(scalars[k].value) || scalars[k].value == 0x0640)) ? "t" : "a"
-            }
-            if value == 0x0622 { haraka = haraka ?? "" }    // already "aa"
-
-            // Unpointed matres carry vowels: ا أ إ آ ى ٱ map to vowel strings
-            // in arabicConsonants; و and ي inflect by position.
-            if haraka == nil && !shadda && !endsVowel(sound) {
-                if value == 0x0648 {
-                    sound = isFirstBase(scalars, i) ? "w" : "u"
-                } else if value == 0x064A {
-                    sound = isFirstBase(scalars, i) ? "y" : "i"
-                }
-            }
-
-            let isVowelPhoneme = haraka != nil || shadda || endsVowel(sound)
-            let emitted = sound + (haraka ?? "")
-            let doubled = shadda && !sound.isEmpty ? sound + emitted : emitted
-            phonemes.append((doubled, isVowelPhoneme))
+            let letter = arabicLetter(scalars, i, points)
+            phonemes.append(arabicPhoneme(letter.sound, haraka: letter.haraka, shadda: points.shadda))
             startsWord.append(pendingWordStart)
             pendingWordStart = false
 
-            previousHadTanwin = haraka == "an" || haraka == "un" || haraka == "in"
-            i = j
+            previousHadTanwin = arabicTanwin.contains(letter.haraka ?? "")
+            i = points.end
         }
 
         let finalPhonemes = hasAnyPoints
             ? phonemes
             : insertEpenthetic(in: phonemes, vowel: "a", startsWord: startsWord)
         return finalPhonemes.map(\.text).joined()
+    }
+
+    /// The points attached to a base letter.
+    private struct ArabicPoints {
+        /// Index of the first scalar after the points.
+        var end: Int
+        var haraka: String?
+        var shadda = false
+    }
+
+    private static let arabicHarakat: [UInt32: String] = [
+        0x064B: "an",                                 // fathatan
+        0x064C: "un",                                 // dammatan
+        0x064D: "in",                                 // kasratan
+        0x064E: "a",                                  // fatha
+        0x064F: "u",                                  // damma
+        0x0650: "i",                                  // kasra
+        0x0670: "a"                                   // superscript alef
+    ]
+
+    private static let arabicTanwin: Set<String> = ["an", "un", "in"]
+
+    private static func arabicPoints(_ scalars: [Unicode.Scalar], from start: Int) -> ArabicPoints {
+        var points = ArabicPoints(end: start)
+        while points.end < scalars.count, isArabicPoint(scalars[points.end].value) {
+            let value = scalars[points.end].value
+            if value == 0x0651 { points.shadda = true }  // shadda
+            // Sukun and other points leave the haraka unchanged.
+            points.haraka = arabicHarakat[value] ?? points.haraka
+            points.end += 1
+        }
+        return points
+    }
+
+    /// Bare waw / yāʾ and the vowel they prolong.
+    private static let arabicLengtheningMatres: [UInt32: String] = [0x0648: "u", 0x064A: "i"]
+
+    /// Letters that add no sound of their own.
+    private static func isSilentArabicMater(
+        _ value: UInt32,
+        _ points: ArabicPoints,
+        afterTanwin: Bool,
+        previous: String?
+    ) -> Bool {
+        guard points.haraka == nil else { return false }
+        // Bare alif right after a tanwin only seats the mark.
+        if value == 0x0627 && afterTanwin { return true }
+        // Silent lengthening matres: bare waw after a "u" phoneme and
+        // bare yāʾ after an "i" phoneme just prolong the vowel.
+        guard !points.shadda, let vowel = arabicLengtheningMatres[value] else { return false }
+        return previous?.hasSuffix(vowel) == true
+    }
+
+    /// Sun-letter assimilation: the article's lām is silent before
+    /// a sun letter (الشمس → ash-shams). Pointed text demands a
+    /// shadda on the sun letter; unpointed lyrics accept an
+    /// alif+lām prefix as proof of the article.
+    private static func isAssimilatedArticleLam(
+        _ scalars: [Unicode.Scalar],
+        _ i: Int,
+        _ points: ArabicPoints,
+        hasAnyPoints: Bool
+    ) -> Bool {
+        let j = points.end
+        guard scalars[i].value == 0x0644, points.haraka == nil, !points.shadda,
+              j < scalars.count, isArabicBase(scalars[j].value),
+              isSunLetter(scalars[j].value) else { return false }
+        let pointedAssimilation = nextHasShadda(scalars, j)
+        let articlePrefix = i > 0
+            && scalars[i - 1].value == 0x0627
+            && isFirstBase(scalars, i - 1)
+        return pointedAssimilation || (!hasAnyPoints && articlePrefix)
+    }
+
+    /// Unpointed و / ي: consonant word-initially, vowel elsewhere.
+    private static let arabicPositionalMatres: [UInt32: (initial: String, medial: String)] = [
+        0x0648: ("w", "u"),
+        0x064A: ("y", "i")
+    ]
+
+    /// The letter's sound and the vowel it carries.
+    private static func arabicLetter(
+        _ scalars: [Unicode.Scalar],
+        _ i: Int,
+        _ points: ArabicPoints
+    ) -> (sound: String, haraka: String?) {
+        let value = scalars[i].value
+        var sound = arabicSound(value)
+        var haraka = points.haraka
+
+        // Word-final ta marbuta sounds "a"; alif carries a lengthening.
+        if value == 0x0629 { sound = taMarbutaSound(scalars, after: points.end) }
+        if value == 0x0622 { haraka = haraka ?? "" }    // already "aa"
+
+        // Unpointed matres carry vowels: ا أ إ آ ى ٱ map to vowel strings
+        // in arabicConsonants; و and ي inflect by position.
+        if haraka == nil, !points.shadda, !arabicEndsVowel(sound),
+           let forms = arabicPositionalMatres[value] {
+            sound = isFirstBase(scalars, i) ? forms.initial : forms.medial
+        }
+        return (sound, haraka)
+    }
+
+    private static func taMarbutaSound(_ scalars: [Unicode.Scalar], after start: Int) -> String {
+        var k = start
+        while k < scalars.count, isArabicPoint(scalars[k].value) { k += 1 }
+        return (k < scalars.count && (isArabicBase(scalars[k].value) || scalars[k].value == 0x0640)) ? "t" : "a"
+    }
+
+    /// Shadda doubles the consonant.
+    private static func arabicPhoneme(_ sound: String, haraka: String?, shadda: Bool) -> Phoneme {
+        let isVowel = haraka != nil || shadda || arabicEndsVowel(sound)
+        let emitted = sound + (haraka ?? "")
+        let doubled = shadda && !sound.isEmpty ? sound + emitted : emitted
+        return (doubled, isVowel)
+    }
+
+    private static func arabicEndsVowel(_ sound: String) -> Bool {
+        guard let last = sound.last else { return false }
+        return "aeiou".contains(last)
     }
 
     /// Whether the base letter at `index` is the word's first — a preceding
