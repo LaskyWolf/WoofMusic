@@ -2,9 +2,9 @@
 
 WoofMusic iOS is rewritten feature by feature into the shared `Core/` + `UI/` layout of `WoofMusicDesktop/docs/STRUCTURE.md`, with WoofPlay as the style target. Users update from 2.x to the rebuilt app without losing data or settings.
 
-Status: plan only. Feature scope is decided (all kept except CarPlay). Work starts when `release/2.0` is merged into `main`.
+Status: approved. Feature scope is decided (all kept except CarPlay). Work happens on `rebuild/main`.
 
-Numbers below were measured on `release/2.0` at `a2e8491` (`git blame` against `upstream/main` for the Trop share). Targets are estimates.
+Numbers below were measured on `release/2.0` at `a2e8491` (now in `main` as `7cf15c0`) (`git blame` against `upstream/main` for the Trop share). Targets are estimates.
 
 ## 1. Approach
 
@@ -90,14 +90,14 @@ A user who updates must keep their library, downloads, history, sign-ins, settin
 - `DatabaseMigrations.swift` moves to `Core/Data/` unchanged. New schema changes are new migrations `v13`, `v14`, … at the end.
 - Tables: `song`, `artist`, `album`, `playlist`, `playlist_song_map`, `event`, `play_count`, `format`, `episode`, `podcast`, `podcast_episode_map`, `downloaded_track`, `speed_dial`, `album_song`, `deleted_play`. The Swift type for `event` is `PlayEvent`; the table name stays `event`.
 - Entities may be rewritten, but column names and value encodings (dates as GRDB text, booleans as integers) must stay.
-- Guard (slice S0): a test runs all migrations on an empty database and compares `sqlite_master` with a committed snapshot.
+- Guard: `scripts/check_compat.py` hashes `DatabaseMigrations.swift` up to the end of `v12` and checks that `DatabaseService` registers `v1`…`v12` in order. `TropAppTests/DatabaseServiceTests` runs the migrations on an empty database.
 
 ### 4.2 UserDefaults
 
 - `UserDefaults.standard` holds device-wide keys; each extra profile has a suite `profile.<uuid>` (`ProfileStorage.defaults`).
 - Keys measured today: 55 `settings.*` keys in `SettingsStore`, 14 `discord*` keys, 7 `shareCard.*`, `lastfm*`/`scrobble*`, `listenBrainz.userName`, `profile.activeStorage`, `profile.storageOwners`, `profile.currentAccount`, `nowPlaying.queue`/`queueIndex`/`repeat`/`shuffle`/`playNextEnd`, `Search.history`/`historyNewestFirst`/`sort`, `episode.positions.v1`, `playback.podcastSpeeds`, `activity.*`, `devices.id`, `devices.hiddenSession`, `playSync.state`, `settingsSync.state`, `crateDig.best`, `sleepTimerLastMinutes`, `welcome.isDone`, `recap.dismissedMonth`, `artistKindCache.v2`, `playlistHeaderCache`, `lyricsProviderOrder` (JSON data).
 - Rule: every key keeps its name and value type. A key of a dropped feature is left in place, not deleted, so a downgrade still works.
-- Guard (slice S0): a test lists every key string the app reads and compares it with a committed list. A removed key must be removed from the list on purpose.
+- Guard: `scripts/check_compat.py` checks that every name in `scripts/compat_names.txt` (UserDefaults keys, keychain services and accounts, blob keys, file names, app group) is still a string literal in the app. A removed name must be removed from the list on purpose.
 
 ### 4.3 Keychain
 
@@ -138,7 +138,7 @@ Specified in `docs/settings-sync.md`, `docs/play-sync.md`, `docs/devices.md`, ch
 
 The Rust files have the same names in snake_case (`MixPlanner.swift` ↔ `mix_planner.rs`). The crate has 358 tests. Where Swift and Rust disagree, today's Swift behaviour wins for iOS, and the difference is noted in the slice's PR.
 
-Shared fixtures: Swift tests read the JSON in `WoofMusicDesktop/crates/fixtures/` (copied into `TropTests/Fixtures/` by slice S0, since CI checks out only this repo). Same input, same expected output on both platforms.
+Shared fixtures: Swift tests read the JSON in `WoofMusicDesktop/crates/fixtures/`, copied into `TropTests/Fixtures/` by the first slice that uses them, since CI checks out only this repo. Same input, same expected output on both platforms.
 
 ## 6. Slices
 
@@ -152,7 +152,7 @@ Each slice is one feature, one PR into the rebuild branch, and can be done by on
 
 | # | Slice | Depends on | Check |
 |---|---|---|---|
-| S0 | Contract guards: schema snapshot, defaults key list, keychain names, fixtures copy | — | `swift test`, app tests |
+| S0 | Compatibility guard: `scripts/check_compat.py` in `checks.yml` | — | runs on Linux; fails on a renamed key or changed migration |
 | S1 | Folder move only: files to `Core/`/`UI/` per the CSV, no code changes | S0 | CI build |
 | S2 | Data + Network + Utilities; drop `Marquee` package | S1 | parser tests on fixtures, schema snapshot |
 | S3 | Design + App shell (tabs, router, deep links) | S2 | app tests, `check_player_surface.py` screenshots |
@@ -199,8 +199,7 @@ Device upgrade checklist (S23):
 
 ## 8. Branches
 
-- `release/2.0` is 136 commits ahead of `main` and is still in progress in the main checkout. The rebuild starts after it merges into `main`; `STRUCTURE.md` sets the same order for the folder move.
-- The rebuild branch is `rebuild/main`, cut from `main` after that merge. Slices are PRs into `rebuild/main`.
+- The rebuild branch is `rebuild/main`, cut from `main` at `7cf15c0` (the `release/2.0` merge). Slices are PRs into `rebuild/main`.
 - Fixes on `main` during the rebuild: merge `main` into `rebuild/main` before each slice. A fix in a file the rebuild already deleted is re-applied by hand in the new file and listed in the slice PR.
 - `rebuild/main` merges into `main` once S23 passes, as release 3.0.
 - Until then `main` keeps shipping 2.x builds.
