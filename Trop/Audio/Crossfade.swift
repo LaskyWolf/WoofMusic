@@ -293,10 +293,8 @@ final class Crossfade {
         let resolveStart = Date()
         guard let source = await Self.source(for: next), let outURL = player.activePath else {
             if token == planToken {
-                record("Transition to \(next)", outcome: "failed: next song could not be resolved")
-                Log.player.warning("Transition plan failed: no source for the next song; the song ends normally")
-                failedFor = current
-                phase = .idle
+                failPlan(for: current, to: next, outcome: "next song could not be resolved",
+                         log: "no source for the next song")
             }
             return
         }
@@ -329,44 +327,16 @@ final class Crossfade {
             head: inInfo
         )
         if mix.fadeStart < now + Self.minLead {
-            record("Transition to \(next)", outcome: "failed: finished too late (resolve \(resolveSeconds)s, analysis \(analysisSeconds)s), \(Int(duration - now))s left")
-            Log.player.warning("Transition plan too late: \(Int(duration - now))s left in the song; it ends normally")
-            failedFor = current
-            phase = .idle
+            failPlan(for: current, to: next,
+                     outcome: "finished too late (resolve \(resolveSeconds)s, analysis \(analysisSeconds)s), \(Int(duration - now))s left",
+                     log: "too late, \(Int(duration - now))s left in the song")
             return
         }
         if let fallback { Log.player.warning("AutoMix fell back to a crossfade: \(fallback)") }
-        var style = MixPlanner.Style.blend
-        if player.hasEffectFilters, mix.isBeatMatched || wantsAutoMix {
-            mixCount += 1
-            if mix.isBeatMatched {
-                let room = duration - mix.fadeStart - mix.fadeLength
-                var cues = MixPlanner.Cues()
-                if let outInfo, let inInfo { cues = MixPlanner.cues(for: mix, tail: outInfo, tailStart: tailStart, head: inInfo) }
-                style = MixPlanner.style(
-                    for: mix, echoPeriod: player.currentEchoDelay, room: room, cues: cues, variety: mixCount, recent: recentStyles
-                )
-            } else {
-                // No common beat: still an AutoMix effect, timed by the clock.
-                style = MixPlanner.timedStyle(echo: player.currentEchoDelay != nil, variety: mixCount, recent: recentStyles)
-            }
-            if style != .blend {
-                recentStyles.insert(style, at: 0)
-                recentStyles = Array(recentStyles.prefix(Self.styleRest))
-            }
-        }
-        let keys = "\(outInfo?.key?.camelot ?? "?") → \(inInfo?.key?.camelot ?? "?")"
-        // A crossfade doesn't check the keys itself; the analysis still knows them.
-        let compatible = mix.keysCompatible ?? outInfo?.key.flatMap { out in inInfo?.key.map { out.isCompatible(with: $0) } }
-        let keyMatch = compatible.map { $0 ? "compatible" : "clash" } ?? "unknown"
-        func short(_ value: Double, _ digits: Int = 1) -> String { String(format: "%.\(digits)f", value) }
-        let kind = mix.isBeatMatched ? "AutoMix \(mix.beats ?? 0) beats, style \(style.rawValue),"
-            : style != .blend ? "AutoMix timed, style \(style.rawValue)," : "crossfade"
-        let summary = "\(kind) " +
-            "at \(short(mix.fadeStart))s for \(short(mix.fadeLength))s, next from \(short(mix.inStart))s, " +
-            "speed \(short(mix.speed, 3)), bpm \(short(outInfo?.bpm ?? 0, 0)) → \(short(inInfo?.bpm ?? 0, 0)), " +
-            "key \(keys) (\(keyMatch)), duck until \(mix.duckUntil.map { short($0, 2) } ?? "none"), " +
-            "resolved in \(resolveSeconds)s, analysed in \(analysisSeconds)s"
+        let style = chooseStyle(for: mix, duration: duration, tailStart: tailStart,
+                                tail: outInfo, head: inInfo, wantsAutoMix: wantsAutoMix)
+        let summary = Self.summary(of: mix, style: style, tail: outInfo, head: inInfo) +
+            ", resolved in \(resolveSeconds)s, analysed in \(analysisSeconds)s"
         Log.player.info("Transition plan: \(summary)")
         record(summary)
         plan = Plan(
@@ -374,6 +344,58 @@ final class Crossfade {
             mix: mix, style: style, echoDelay: inInfo?.beatPeriod, duration: duration, fallback: fallback
         )
         phase = .planned
+    }
+
+    /// No transition this time: the song ends normally.
+    private func failPlan(for current: String, to next: String, outcome: String, log: String) {
+        record("Transition to \(next)", outcome: "failed: \(outcome)")
+        Log.player.warning("Transition plan failed: \(log); the song ends normally")
+        failedFor = current
+        phase = .idle
+    }
+
+    /// The AutoMix effect for this mix, remembered so the next mixes rest it.
+    /// A plain blend without effect filters, or for a crossfade the user didn't ask to AutoMix.
+    private func chooseStyle(
+        for mix: MixPlanner.Mix, duration: Double, tailStart: Double,
+        tail: TrackAnalyzer.Result?, head: TrackAnalyzer.Result?, wantsAutoMix: Bool
+    ) -> MixPlanner.Style {
+        guard player.hasEffectFilters, mix.isBeatMatched || wantsAutoMix else { return .blend }
+        mixCount += 1
+        let style: MixPlanner.Style
+        if mix.isBeatMatched {
+            let room = duration - mix.fadeStart - mix.fadeLength
+            var cues = MixPlanner.Cues()
+            if let tail, let head { cues = MixPlanner.cues(for: mix, tail: tail, tailStart: tailStart, head: head) }
+            style = MixPlanner.style(
+                for: mix, echoPeriod: player.currentEchoDelay, room: room, cues: cues, variety: mixCount, recent: recentStyles
+            )
+        } else {
+            // No common beat: still an AutoMix effect, timed by the clock.
+            style = MixPlanner.timedStyle(echo: player.currentEchoDelay != nil, variety: mixCount, recent: recentStyles)
+        }
+        if style != .blend {
+            recentStyles.insert(style, at: 0)
+            recentStyles = Array(recentStyles.prefix(Self.styleRest))
+        }
+        return style
+    }
+
+    /// One line for the log and Diagnostics: kind, timing, speed, tempo and keys.
+    private static func summary(
+        of mix: MixPlanner.Mix, style: MixPlanner.Style, tail: TrackAnalyzer.Result?, head: TrackAnalyzer.Result?
+    ) -> String {
+        let keys = "\(tail?.key?.camelot ?? "?") → \(head?.key?.camelot ?? "?")"
+        // A crossfade doesn't check the keys itself; the analysis still knows them.
+        let compatible = mix.keysCompatible ?? tail?.key.flatMap { out in head?.key.map { out.isCompatible(with: $0) } }
+        let keyMatch = compatible.map { $0 ? "compatible" : "clash" } ?? "unknown"
+        func short(_ value: Double, _ digits: Int = 1) -> String { String(format: "%.\(digits)f", value) }
+        let kind = mix.isBeatMatched ? "AutoMix \(mix.beats ?? 0) beats, style \(style.rawValue),"
+            : style != .blend ? "AutoMix timed, style \(style.rawValue)," : "crossfade"
+        return "\(kind) " +
+            "at \(short(mix.fadeStart))s for \(short(mix.fadeLength))s, next from \(short(mix.inStart))s, " +
+            "speed \(short(mix.speed, 3)), bpm \(short(tail?.bpm ?? 0, 0)) → \(short(head?.bpm ?? 0, 0)), " +
+            "key \(keys) (\(keyMatch)), duck until \(mix.duckUntil.map { short($0, 2) } ?? "none")"
     }
 
     /// Why `MixPlanner.autoMix` found no mix, for the log and Diagnostics.
