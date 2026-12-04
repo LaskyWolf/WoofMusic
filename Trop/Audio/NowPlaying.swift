@@ -658,58 +658,53 @@ final class NowPlaying {
         // resolution, then ytimg step-downs, then the guaranteed hqdefault.
         let urls = DownloadCovers.remoteURLs(for: videoId, thumbnailUrl: thumbnailUrl)
         guard !urls.isEmpty else {
-            thumbnailUIImage = nil
-            thumbnailImage = Image(systemName: "music.note")
-            thumbnailVersion &+= 1
-            resetDominantColors()
+            showPlaceholderArtwork()
             return
         }
 
         // Phase 1: instant paint from the best cached candidate. A lesser
         // cached variant must not shadow a better one — Phase 2 upgrades.
-        var paintedIndex: Int?
-        for (index, url) in urls.enumerated() {
-            if let cached = ArtworkLoader.cachedImage(for: url) {
-                publishArtwork(cached, videoId: videoId)
-                paintedIndex = index
-                break
-            }
-        }
+        let painted = urls.lazy.enumerated()
+            .compactMap { index, url in ArtworkLoader.cachedImage(for: url).map { (index, $0) } }
+            .first
+        if let painted { publishArtwork(painted.1, videoId: videoId) }
+        let paintedIndex = painted?.0
 
         // Phase 2: fetch candidates better than the painted one (or all of
         // them when nothing was painted). First success wins and swaps in.
-        let fetchCount = paintedIndex ?? urls.count
-        if fetchCount == 0 {
-            return
-        }
+        let better = Array(urls.prefix(paintedIndex ?? urls.count))
+        guard !better.isEmpty else { return }
         if paintedIndex == nil {
             thumbnailImage = nil
             thumbnailUIImage = nil
         }
         Task {
-            for url in urls.prefix(fetchCount) {
-                guard lastLoadedVideoId == videoId else { return }
-                do {
-                    let platformImage = try await ArtworkLoader.image(for: url)
-                    await MainActor.run {
-                        guard self.lastLoadedVideoId == videoId else { return }
-                        self.publishArtwork(platformImage, videoId: videoId)
-                    }
-                    return
-                } catch {
-                    continue
-                }
-            }
-            if paintedIndex == nil {
-                await MainActor.run {
-                    guard self.lastLoadedVideoId == videoId else { return }
-                    thumbnailImage = Image(systemName: "music.note")
-                    thumbnailUIImage = nil
-                    thumbnailVersion &+= 1
-                    resetDominantColors()
-                }
+            if await fetchFirstArtwork(better, videoId: videoId) { return }
+            await MainActor.run {
+                if paintedIndex == nil, lastLoadedVideoId == videoId { showPlaceholderArtwork() }
             }
         }
+    }
+
+    /// Publishes the first of `urls` that loads. False when none did, or the song changed meanwhile.
+    private func fetchFirstArtwork(_ urls: [URL], videoId: String) async -> Bool {
+        for url in urls {
+            guard lastLoadedVideoId == videoId else { return false }
+            guard let image = try? await ArtworkLoader.image(for: url) else { continue }
+            await MainActor.run {
+                guard self.lastLoadedVideoId == videoId else { return }
+                self.publishArtwork(image, videoId: videoId)
+            }
+            return true
+        }
+        return false
+    }
+
+    private func showPlaceholderArtwork() {
+        thumbnailImage = Image(systemName: "music.note")
+        thumbnailUIImage = nil
+        thumbnailVersion &+= 1
+        resetDominantColors()
     }
 
     private func preloadNextTrack() {
