@@ -73,4 +73,40 @@ final class SearchParserTests: XCTestCase {
         XCTAssertEqual(SearchParser.parseSearchResults(from: json).map(\.title), ["Artists"])
         XCTAssertTrue(SearchParser.parseSearchResults(from: [:]).isEmpty)
     }
+
+    private func card(_ title: String, nav: [String: Any]) -> [String: Any] {
+        ["musicCardShelfRenderer": [
+            "title": ["runs": [["text": title]]],
+            "subtitle": ["runs": [["text": "Song"], ["text": " • "], ["text": "Mira"], ["text": " • "], ["text": "3:05"]]],
+            "onTap": nav
+        ]]
+    }
+
+    private func topItem(_ title: String, nav: [String: Any]) -> YTItem? {
+        SearchParser.parseSearchResults(from: tabbed([card(title, nav: nav)])).first?.items.first
+    }
+
+    func testTopResultCard() {
+        let song = topItem("Night Drive", nav: ["watchEndpoint": ["videoId": "v1", "playlistId": "RD1"]])
+        guard case .song(let track)? = song else { return XCTFail("expected a song") }
+        XCTAssertEqual(track.videoId, "v1")
+        XCTAssertEqual(track.duration, 185)
+        XCTAssertEqual(track.playlistId, "RD1")
+
+        func page(_ browseId: String, _ pageType: String? = nil) -> [String: Any] {
+            var browse: [String: Any] = ["browseId": browseId]
+            if let pageType {
+                browse["browseEndpointContextSupportedConfigs"] = ["browseEndpointContextMusicConfig": ["pageType": pageType]]
+            }
+            return ["browseEndpoint": browse]
+        }
+        XCTAssertEqual(topItem("Album", nav: page("X1", "MUSIC_PAGE_TYPE_ALBUM"))?.id, "X1")
+        guard case .playlist(let list)? = topItem("Mix", nav: page("VLPL9")) else { return XCTFail("expected a playlist") }
+        XCTAssertEqual(list.id, "PL9")
+        guard case .artist? = topItem("Mira", nav: page("MPCH1")) else { return XCTFail("expected an artist") }
+        guard case .podcast? = topItem("Show", nav: page("MPSP1", "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE")) else {
+            return XCTFail("expected a podcast")
+        }
+        XCTAssertNil(topItem("Unknown", nav: page("ZZ1")))
+    }
 }

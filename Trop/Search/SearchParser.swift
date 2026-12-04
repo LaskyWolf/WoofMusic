@@ -137,93 +137,60 @@ enum SearchParser {
     }
 
     private static func parseTopResult(from cardShelf: [String: Any]) -> YTItem? {
-
-        // ✅ FIX: no ?? operator (avoids tuple parsing crash)
-        var nav: [String: Any]?
-
-        if let onTap = cardShelf["onTap"] as? [String: Any] {
-            nav = onTap
-        } else if let navigationEndpoint = cardShelf["navigationEndpoint"] as? [String: Any] {
-            nav = navigationEndpoint
-        }
-
+        let nav = cardShelf["onTap"] as? [String: Any] ?? cardShelf["navigationEndpoint"] as? [String: Any] ?? [:]
         let title = runsText(cardShelf["title"]) ?? "Unknown"
         let thumbnailUrl = InnerTubeJSON.musicThumbnailURL(cardShelf)
-
-        if let watch = nav?["watchEndpoint"] as? [String: Any],
-           let videoId = watch["videoId"] as? String {
-            // "Video • Artist • 12M views • 4:23"
-            let runs = ((cardShelf["subtitle"] as? [String: Any])?["runs"] as? [[String: Any]]) ?? []
-            return .song(SongItem(
-                videoId: videoId,
-                title: title,
-                artists: ArtistCredits.parse(runs: runs).map { YTArtist(name: $0.name, id: $0.browseId) },
-                album: nil,
-                duration: (runs.last?["text"] as? String).flatMap(DurationFormat.parseClock) ?? 0,
-                thumbnailUrl: thumbnailUrl,
-                isExplicit: false,
-                playlistId: watch["playlistId"] as? String,
-                musicVideoType: VideoAvailability.rowMusicVideoType(["navigationEndpoint": nav ?? [:]])
-            ))
+        if let watch = nav["watchEndpoint"] as? [String: Any], let videoId = watch["videoId"] as? String {
+            return topResultSong(cardShelf, nav: nav, watch: watch, videoId: videoId, title: title, thumbnailUrl: thumbnailUrl)
         }
-
-        guard let browse = nav?["browseEndpoint"] as? [String: Any],
+        guard let browse = nav["browseEndpoint"] as? [String: Any],
               let browseId = browse["browseId"] as? String else { return nil }
+        return topResultPage(browse, browseId: browseId, title: title, thumbnailUrl: thumbnailUrl)
+    }
 
-        let supportedConfigs = browse["browseEndpointContextSupportedConfigs"] as? [String: Any]
-        let musicConfig = supportedConfigs?["browseEndpointContextMusicConfig"] as? [String: Any]
-        let pageType = musicConfig?["pageType"] as? String
-
-        let album = AlbumItem(
-            browseId: browseId,
+    /// A song or video card: "Video • Artist • 12M views • 4:23".
+    private static func topResultSong(
+        _ cardShelf: [String: Any], nav: [String: Any], watch: [String: Any],
+        videoId: String, title: String, thumbnailUrl: String?
+    ) -> YTItem {
+        let runs = ((cardShelf["subtitle"] as? [String: Any])?["runs"] as? [[String: Any]]) ?? []
+        return .song(SongItem(
+            videoId: videoId,
             title: title,
-            artists: [],
-            year: nil,
+            artists: ArtistCredits.parse(runs: runs).map { YTArtist(name: $0.name, id: $0.browseId) },
+            album: nil,
+            duration: (runs.last?["text"] as? String).flatMap(DurationFormat.parseClock) ?? 0,
             thumbnailUrl: thumbnailUrl,
-            playlistId: nil,
-            isExplicit: false
-        )
-        let artist = ArtistItem(
-            browseId: browseId,
-            name: title,
-            thumbnailUrl: thumbnailUrl,
-            isSubscribed: false
-        )
-        let playlist = PlaylistItem(
+            isExplicit: false,
+            playlistId: watch["playlistId"] as? String,
+            musicVideoType: VideoAvailability.rowMusicVideoType(["navigationEndpoint": nav])
+        ))
+    }
+
+    /// An album, artist, playlist or podcast card, by its page type or else its browse id prefix.
+    private static func topResultPage(
+        _ browse: [String: Any], browseId: String, title: String, thumbnailUrl: String?
+    ) -> YTItem? {
+        let album = YTItem.album(AlbumItem(
+            browseId: browseId, title: title, artists: [], year: nil,
+            thumbnailUrl: thumbnailUrl, playlistId: nil, isExplicit: false
+        ))
+        let artist = YTItem.artist(ArtistItem(browseId: browseId, name: title, thumbnailUrl: thumbnailUrl, isSubscribed: false))
+        let playlist = YTItem.playlist(PlaylistItem(
             id: browseId.replacingOccurrences(of: "VL", with: ""),
-            title: title,
-            author: nil,
-            thumbnailUrl: thumbnailUrl,
-            songCount: nil
-        )
-
-        switch pageType {
-        case "MUSIC_PAGE_TYPE_ALBUM", "MUSIC_PAGE_TYPE_AUDIOBOOK":
-            return .album(album)
-
-        case "MUSIC_PAGE_TYPE_ARTIST", "MUSIC_PAGE_TYPE_USER_CHANNEL":
-            return .artist(artist)
-
-        case "MUSIC_PAGE_TYPE_PLAYLIST":
-            return .playlist(playlist)
-
+            title: title, author: nil, thumbnailUrl: thumbnailUrl, songCount: nil
+        ))
+        let config = (browse["browseEndpointContextSupportedConfigs"] as? [String: Any])?["browseEndpointContextMusicConfig"] as? [String: Any]
+        switch config?["pageType"] as? String {
+        case "MUSIC_PAGE_TYPE_ALBUM", "MUSIC_PAGE_TYPE_AUDIOBOOK": return album
+        case "MUSIC_PAGE_TYPE_ARTIST", "MUSIC_PAGE_TYPE_USER_CHANNEL": return artist
+        case "MUSIC_PAGE_TYPE_PLAYLIST": return playlist
         case "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE":
-            return .podcast(PodcastItem(
-                browseId: browseId,
-                title: title,
-                author: nil,
-                thumbnailUrl: thumbnailUrl
-            ))
-
+            return .podcast(PodcastItem(browseId: browseId, title: title, author: nil, thumbnailUrl: thumbnailUrl))
         default:
-            if browseId.hasPrefix("VL") {
-                return .playlist(playlist)
-            } else if browseId.hasPrefix("UC") || browseId.hasPrefix("MPCH") {
-                return .artist(artist)
-            } else if browseId.hasPrefix("MPREb_") {
-                return .album(album)
-            }
-
+            if browseId.hasPrefix("VL") { return playlist }
+            if browseId.hasPrefix("UC") || browseId.hasPrefix("MPCH") { return artist }
+            if browseId.hasPrefix("MPREb_") { return album }
             return nil
         }
     }
