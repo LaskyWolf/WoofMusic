@@ -82,14 +82,20 @@ sanitize_framework_binaries() {
         local exe
         exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$fw/Info.plist" 2>/dev/null)"
         [ -n "$exe" ] || continue
-        for f in "$fw"/*; do
-            [ -f "$f" ] || continue
-            [ "$(basename "$f")" = "$exe" ] && continue
-            if file "$f" 2>/dev/null | grep -q "Mach-O"; then
-                echo "Removing stray binary $(basename "$f") from $(basename "$fw")"
-                rm -f "$f"
-            fi
-        done
+        remove_stray_binaries "$fw" "$exe"
+    done
+}
+
+# Removes every Mach-O file in the framework except its executable.
+remove_stray_binaries() {
+    local fw="$1" exe="$2"
+    for f in "$fw"/*; do
+        [ -f "$f" ] || continue
+        [ "$(basename "$f")" = "$exe" ] && continue
+        if file "$f" 2>/dev/null | grep -q "Mach-O"; then
+            echo "Removing stray binary $(basename "$f") from $(basename "$fw")"
+            rm -f "$f"
+        fi
     done
 }
 

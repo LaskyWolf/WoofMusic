@@ -386,6 +386,16 @@ final class Devices {
             dropConnection()?.close()
             nextTry = now
         }
+        keepConnection(at: now)
+        expireRequest(at: now)
+        confirmMoves(at: now)
+        tellState()
+        SessionSync.shared.record()
+        refreshBar(at: now)
+    }
+
+    /// Closes a silent connection, pings a quiet one, or opens a new one when it's time.
+    private func keepConnection(at now: ContinuousClock.Instant) {
         if let connection {
             if lastHeard.duration(to: now) >= (isConnected ? Self.maxSilence : Self.connectTime) {
                 connection.close()
@@ -395,17 +405,19 @@ final class Devices {
         } else if let code, now >= nextTry {
             connect(code)
         }
+    }
 
-        if let request, request.start.duration(to: now) >= (request.isAccepted ? Self.movingTime : Self.answerTime) {
-            self.request = nil
-            if !request.isAccepted {
-                showProblem("\(name(of: request.device)) didn’t answer", "Open Woof Music on it, then try again.")
-            }
+    /// Drops a request that waited too long. Only an unanswered one is a problem to show.
+    private func expireRequest(at now: ContinuousClock.Instant) {
+        guard let request, request.start.duration(to: now) >= (request.isAccepted ? Self.movingTime : Self.answerTime)
+        else { return }
+        self.request = nil
+        if !request.isAccepted {
+            showProblem("\(name(of: request.device)) didn’t answer", "Open Woof Music on it, then try again.")
         }
-        confirmMoves(at: now)
-        tellState()
-        SessionSync.shared.record()
+    }
 
+    private func refreshBar(at now: ContinuousClock.Instant) {
         // Every change here redraws the bar.
         if others.contains(where: { $0.isGone(at: now) }) {
             others.removeAll { $0.isGone(at: now) }
@@ -565,16 +577,9 @@ final class Devices {
     /// Sends this iPhone's state, unless the others already show it.
     private func tellState() {
         guard isConnected else { return }
-        let np = NowPlaying.shared
         // Incognito doesn't leave this iPhone.
         let song = SettingsStore.shared.isIncognito ? nil : self.song
-        let songDuration = np.duration > 0 && !np.isLoadingTrack ? np.duration : Double(song?.duration ?? 0)
-        let new = Told(
-            songId: song?.videoId,
-            isPlaying: song != nil && isPlaying,
-            position: song == nil ? 0 : position,
-            duration: song == nil ? 0 : songDuration
-        )
+        let new = toldState(of: song)
         if let told, isShown(new, after: told) { return }
         told = new
         var state = DeviceMessage(type: .state, from: me.id)
@@ -584,6 +589,18 @@ final class Devices {
         state.position = new.position
         state.duration = new.duration
         send(state)
+    }
+
+    /// What the others should show for this song. Without a song, nothing plays.
+    private func toldState(of song: SongItem?) -> Told {
+        let np = NowPlaying.shared
+        let songDuration = np.duration > 0 && !np.isLoadingTrack ? np.duration : Double(song?.duration ?? 0)
+        return Told(
+            songId: song?.videoId,
+            isPlaying: song != nil && isPlaying,
+            position: song == nil ? 0 : position,
+            duration: song == nil ? 0 : songDuration
+        )
     }
 
     private func isShown(_ new: Told, after old: Told) -> Bool {
@@ -647,14 +664,19 @@ extension Devices {
         case .local:
             showProblem("This song can’t move", "It’s a file on this iPhone.")
         case .empty:
-            if SettingsStore.shared.isIncognito {
-                showProblem("Incognito is on", "Turn it off to move your music.")
-            } else {
-                showProblem("Nothing to move", "Play a song first.")
-            }
+            showNothingToMove()
         case .start:
             // Only for a queue that couldn't start, so never a refusal.
             break
+        }
+    }
+
+    /// Incognito hides the song from the other devices, so it can't move either.
+    private func showNothingToMove() {
+        if SettingsStore.shared.isIncognito {
+            showProblem("Incognito is on", "Turn it off to move your music.")
+        } else {
+            showProblem("Nothing to move", "Play a song first.")
         }
     }
 
@@ -687,7 +709,7 @@ extension Devices {
     /// Plays another device's queue. That device goes on playing until its song starts here.
     private func play(_ message: DeviceMessage) {
         // A late answer must not start music that nobody waits for.
-        let isAnswer = request.map { $0.isTake && $0.id == message.re && $0.device == message.from } ?? false
+        let isAnswer = answersRequest(message)
         guard isAnswer || message.re == nil else { return }
         guard !ListenTogether.shared.isGuest else {
             if isAnswer { request = nil }
@@ -707,6 +729,11 @@ extension Devices {
                 finishArrival()
             }
         }
+    }
+
+    /// Whether the message answers this iPhone's pending `take`.
+    private func answersRequest(_ message: DeviceMessage) -> Bool {
+        request.map { $0.isTake && $0.id == message.re && $0.device == message.from } ?? false
     }
 
     /// Goes on with the saved session. Its device isn't connected, so there's nobody to ask.

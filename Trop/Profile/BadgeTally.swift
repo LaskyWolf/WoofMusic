@@ -330,7 +330,11 @@ struct BadgeTally {
         daySongs = [:]
         dayArtists = [:]
         dayEpisodes = [:]
+        countDate(clock)
+    }
 
+    /// The badges for the day of the week, and for special dates.
+    private mutating func countDate(_ clock: Date) {
         let month = Self.gregorian.component(.month, from: clock)
         let monthDay = Self.gregorian.component(.day, from: clock)
         // 1 is Sunday.
@@ -372,11 +376,18 @@ struct BadgeTally {
         raise(.comfortSong, to: songDays[song] ?? 0)
         if let last = lastPlayed[song] { raise(.throwback, to: today - last) }
         lastPlayed[song] = today
-        if play.length > 0, play.length < Self.shortMinutes * 60 { shortSongs.insert(song) }
-        if play.length > Self.longMinutes * 60 { longSongs.insert(song) }
-        if play.isOwnFile { ownFiles.insert(song) }
+        addKind(of: play)
+        if let artist = play.artist { addArtist(artist, song) }
+    }
 
-        guard let artist = play.artist else { return }
+    /// Short songs, long songs, and songs from Files.
+    private mutating func addKind(of play: RecapPlay) {
+        if play.length > 0, play.length < Self.shortMinutes * 60 { shortSongs.insert(play.songId) }
+        if play.length > Self.longMinutes * 60 { longSongs.insert(play.songId) }
+        if play.isOwnFile { ownFiles.insert(play.songId) }
+    }
+
+    private mutating func addArtist(_ artist: String, _ song: String) {
         artistPlays[artist, default: 0] += 1
         dayArtists[artist, default: 0] += 1
         artistSongs[artist, default: []].insert(song)

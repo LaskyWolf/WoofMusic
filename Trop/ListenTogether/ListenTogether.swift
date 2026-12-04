@@ -249,9 +249,7 @@ final class ListenTogether {
             resetRoom()
             status = .connecting
         }
-        let text = SettingsStore.shared.listenTogetherServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: text.isEmpty ? Self.defaultServerURL : text),
-              url.scheme == "ws" || url.scheme == "wss" else {
+        guard let url = serverURL() else {
             notice = "The server address must start with wss:// or ws://."
             status = .idle
             return
@@ -261,6 +259,19 @@ final class ListenTogether {
         let connection = ListenTogetherConnection(url: url, userAgent: "WoofMusic/\(version) (iOS)")
         self.connection = connection
         connection.send(LTMessage.clientCapabilities, LTClientCapabilities(clientVersion: "WoofMusic \(version)", features: Self.features))
+        startTasks(for: connection)
+    }
+
+    /// The server from Settings, or the default one. Nil when it isn't a WebSocket address.
+    private func serverURL() -> URL? {
+        let text = SettingsStore.shared.listenTogetherServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: text.isEmpty ? Self.defaultServerURL : text),
+              url.scheme == "ws" || url.scheme == "wss" else { return nil }
+        return url
+    }
+
+    /// Reads the connection's events, and ticks twice a second while it's open.
+    private func startTasks(for connection: ListenTogetherConnection) {
         listenTask = Task { [weak self] in
             for await event in connection.events {
                 guard let self, self.connection === connection else { return }
@@ -640,29 +651,37 @@ final class ListenTogether {
     // MARK: - Guest
 
     private func guestApply(_ playback: LTPlayback) {
+        switch LTPlayback.Action(rawValue: playback.action) {
+        case .changeTrack:
+            guestLoad(playback.track, queue: playback.queue, revision: playback.revision)
+        case .play, .pause, .seek:
+            guestFollow(playback)
+        case .queueAdd, .queueRemove, .queueClear, .syncQueue:
+            guestSetQueue(playback.queue)
+        case nil:
+            break
+        }
+    }
+
+    /// Plays, pauses or seeks with the host, once the room's song has loaded here.
+    private func guestFollow(_ playback: LTPlayback) {
         let np = NowPlaying.shared
         let player = PlayerController.shared
+        guard awaitingBuffer == nil, pendingLoad == nil, playback.trackId == np.videoId else { return }
         // Where the host is now: the position plus the time since the server sent it.
         let elapsed = Double(max(0, serverNowMs - playback.serverTime)) / 1000
         let position = Double(playback.position) / 1000
         switch LTPlayback.Action(rawValue: playback.action) {
-        case .changeTrack:
-            guestLoad(playback.track, queue: playback.queue, revision: playback.revision)
         case .play:
-            guard awaitingBuffer == nil, pendingLoad == nil, playback.trackId == np.videoId else { return }
             let target = position + elapsed
             if abs(np.currentTime - target) > 0.5 { player.seek(to: target) }
             player.setPaused(false)
         case .pause:
-            guard awaitingBuffer == nil, pendingLoad == nil, playback.trackId == np.videoId else { return }
             player.setPaused(true)
             player.seek(to: position)
         case .seek:
-            guard awaitingBuffer == nil, pendingLoad == nil, playback.trackId == np.videoId else { return }
             player.seek(to: np.isPlaying ? position + elapsed : position)
-        case .queueAdd, .queueRemove, .queueClear, .syncQueue:
-            guestSetQueue(playback.queue)
-        case nil:
+        default:
             break
         }
     }

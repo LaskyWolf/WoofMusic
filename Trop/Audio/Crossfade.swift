@@ -165,18 +165,23 @@ final class Crossfade {
             phase = .prepared
             Task { await loadIncoming(plan) }
         case .prepared:
-            guard let plan else { return }
-            // The next song is still loading past the start: a mix begun late
-            // would jump straight to its end. Let the song end on its own.
-            if !incomingReady, position > plan.mix.fadeStart + 1 {
-                fail(current, "next song not loaded \(Int(position - plan.mix.fadeStart))s after the mix start")
-                return
-            }
-            guard incomingReady, position >= plan.mix.fadeStart - 0.4 else { return }
-            startFade(plan)
+            startFadeWhenReady(at: position, from: current)
         case .planning, .fading:
             break
         }
+    }
+
+    /// Starts the mix once the next song has loaded and its start has come.
+    private func startFadeWhenReady(at position: Double, from current: String) {
+        guard let plan else { return }
+        // The next song is still loading past the start: a mix begun late
+        // would jump straight to its end. Let the song end on its own.
+        if !incomingReady, position > plan.mix.fadeStart + 1 {
+            fail(current, "next song not loaded \(Int(position - plan.mix.fadeStart))s after the mix start")
+            return
+        }
+        guard incomingReady, position >= plan.mix.fadeStart - 0.4 else { return }
+        startFade(plan)
     }
 
     private func startFade(_ plan: Plan) {
@@ -594,6 +599,11 @@ final class Crossfade {
         filter(outgoing, PlayerController.lowPassLabel, "lowpass", frame.outLowPass)
         filter(incoming, PlayerController.highPassLabel, "highpass", frame.inHighPass)
         filter(incoming, PlayerController.lowPassLabel, "lowpass", frame.inLowPass)
+        applyOutgoingEffects(frame, to: outgoing)
+    }
+
+    /// The outgoing deck's dry level, echo and reverb sends, and tape stop speed.
+    private func applyOutgoingEffects(_ frame: MixFrame, to outgoing: MpvDeck) {
         let fx = PlayerController.effectsLabel
         if let dry = frame.dry { effect(outgoing, fx, "volume@dry", "volume", dry) }
         if let send = frame.echoSend { effect(outgoing, fx, "volume@echosend", "volume", send) }
@@ -648,12 +658,7 @@ final class Crossfade {
     }
 
     private func complete(speed: Double? = nil) {
-        if let plan {
-            let fallback = plan.fallback.map {
-                plan.style != .blend ? "timed \(plan.style.rawValue) (beats not matched: \($0))" : "fell back to crossfade: \($0)"
-            }
-            outcome(fallback ?? (plan.mix.isBeatMatched || plan.style != .blend ? "mixed" : "crossfaded"))
-        }
+        if let plan { recordOutcome(of: plan) }
         if let outgoing {
             // Pause, never stop: a stopped mpv goes idle and switches off the
             // app's audio session, which silences the deck still playing.
@@ -671,6 +676,13 @@ final class Crossfade {
         let active = incoming
         clear()
         if finalSpeed != 1, let active { easeSpeed(active, from: finalSpeed) }
+    }
+
+    private func recordOutcome(of plan: Plan) {
+        let fallback = plan.fallback.map {
+            plan.style != .blend ? "timed \(plan.style.rawValue) (beats not matched: \($0))" : "fell back to crossfade: \($0)"
+        }
+        outcome(fallback ?? (plan.mix.isBeatMatched || plan.style != .blend ? "mixed" : "crossfaded"))
     }
 
     private func clear() {

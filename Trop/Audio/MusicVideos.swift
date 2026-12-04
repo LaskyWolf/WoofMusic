@@ -62,35 +62,58 @@ final class MusicVideos {
     func find(for song: SongItem) async {
         let id = song.videoId
         guard isAllowed, !LocalSong.isLocal(id), !searched.contains(id) else { return }
-        if videoType(of: song) == nil {
-            let response = try? await InnerTubeClient.tropShared.playerResponse(videoId: id, client: .webRemix, as: PlayerResponse.self)
-            guard !Task.isCancelled, let found = response?.videoDetails?.musicVideoType else { return }
-            types[id] = found
-        }
+        guard await loadType(of: song) else { return }
         let isVideo = self.isVideo(song)
         // Podcasts and uploads have no other version.
         guard isVideo || videoType(of: song) == Self.songType else { return }
+        guard let others = await searchOthers(for: song, isVideo: isVideo) else { return }
+        searched.insert(id)
+        guard let other = others.first(where: { isMatch($0, of: song, isVideo: isVideo) }) else { return }
+        pair(song, with: other)
+    }
+
+    /// Reads the song's type when its row didn't have one.
+    /// False when YouTube has none, or the task ended while it waited.
+    private func loadType(of song: SongItem) async -> Bool {
+        guard videoType(of: song) == nil else { return true }
+        let response = try? await InnerTubeClient.tropShared.playerResponse(
+            videoId: song.videoId, client: .webRemix, as: PlayerResponse.self
+        )
+        guard !Task.isCancelled, let found = response?.videoDetails?.musicVideoType else { return false }
+        types[song.videoId] = found
+        return true
+    }
+
+    /// The available results of the other kind: songs for a video, videos for a song.
+    /// Nil when the search failed or the task ended while it waited.
+    private func searchOthers(for song: SongItem, isVideo: Bool) async -> [SongItem]? {
         let query = "\(SongTitle.display(song.title)) \(song.artistNamesDisplay)"
         guard let answer = try? await InnerTubeClient.tropShared.search(
             query: query, params: isVideo ? Self.songFilter : Self.videoFilter, client: .webRemix
-        ), !Task.isCancelled else { return }
-        searched.insert(id)
-        let track = song.matchTrack
-        for case .song(var other) in SearchParser.parseSearchResults(from: answer).flatMap(\.items)
-        where other.isAvailable && other.isMusicVideo != isVideo {
-            let isMatch = isVideo
-                ? VideoMatch.isSameSong(other.matchTrack, video: track)
-                : VideoMatch.isSameSong(track, video: other.matchTrack)
-            guard isMatch else { continue }
-            var original = song
-            original.musicVideoType = videoType(of: song)
-            // It stands in for the song in this queue, so it keeps its place there.
-            other.playlistId = song.playlistId
-            counterparts[id] = other
-            counterparts[other.videoId] = original
-            searched.insert(other.videoId)
-            return
+        ), !Task.isCancelled else { return nil }
+        return SearchParser.parseSearchResults(from: answer).flatMap(\.items).compactMap { item in
+            guard case .song(let other) = item, other.isAvailable, other.isMusicVideo != isVideo else { return nil }
+            return other
         }
+    }
+
+    /// `VideoMatch` takes the song first and the video second.
+    private func isMatch(_ other: SongItem, of song: SongItem, isVideo: Bool) -> Bool {
+        isVideo
+            ? VideoMatch.isSameSong(other.matchTrack, video: song.matchTrack)
+            : VideoMatch.isSameSong(song.matchTrack, video: other.matchTrack)
+    }
+
+    /// Remembers each version as the other's counterpart.
+    private func pair(_ song: SongItem, with found: SongItem) {
+        var other = found
+        var original = song
+        original.musicVideoType = videoType(of: song)
+        // It stands in for the song in this queue, so it keeps its place there.
+        other.playlistId = song.playlistId
+        counterparts[song.videoId] = other
+        counterparts[other.videoId] = original
+        searched.insert(other.videoId)
     }
 }
 
@@ -146,15 +169,24 @@ final class MusicVideoPicture {
         if !isReady { isReady = true }
         let drift = time - player.currentTime().seconds
         if !isSeeking, abs(drift) > (isPlaying ? Self.maxDrift : Self.maxPausedDrift) {
-            isSeeking = true
-            player.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-                Task { @MainActor in self?.isSeeking = false }
-            }
+            seek(to: time)
         }
         guard isPlaying else {
             player.pause()
             return
         }
+        setRate(correcting: drift)
+    }
+
+    private func seek(to time: TimeInterval) {
+        isSeeking = true
+        player.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in self?.isSeeking = false }
+        }
+    }
+
+    /// Runs the picture a little faster or slower until it meets the sound.
+    private func setRate(correcting drift: TimeInterval) {
         let correction = abs(drift) < Self.inTime ? 0 : min(max(drift / 2, -Self.maxCorrection), Self.maxCorrection)
         let rate = Float(PlaybackSpeed.shared.rate * (1 + correction))
         if abs(player.rate - rate) > 0.005 { player.rate = rate }
@@ -187,17 +219,7 @@ struct MusicVideoView: View {
             }
         }
         // In the middle of a picture that fills its frame: the Immersive one fades out at the bottom.
-        .overlay(alignment: fillsFrame ? .center : .bottom) {
-            if isUnavailable || picture?.hasFailed == true {
-                Text("The video couldn't load")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.black.opacity(0.7), in: .capsule)
-                    .padding(.bottom, 12)
-            }
-        }
+        .overlay(alignment: fillsFrame ? .center : .bottom) { failureLabel }
         .allowsHitTesting(false)
         .task(id: videoId) {
             isUnavailable = false
@@ -207,21 +229,35 @@ struct MusicVideoView: View {
             isUnavailable = loaded == nil
         }
         // Starts again whenever one of these changes, so the picture pauses and plays with the sound.
-        .task(id: [isActive, np.isPlaying, isInPlayer, picture != nil]) {
-            while !Task.isCancelled {
-                if isInPlayer {
-                    picture?.follow(playbackClock(), isPlaying: isActive && np.isPlaying)
-                } else {
-                    picture?.player.pause()
-                }
-                // The app can't keep working on it in the background.
-                if !isActive { return }
-                try? await Task.sleep(for: Self.followInterval)
-            }
-        }
+        .task(id: [isActive, np.isPlaying, isInPlayer, picture != nil]) { await followSound() }
         .onDisappear {
             picture?.player.replaceCurrentItem(with: nil)
             picture = nil
+        }
+    }
+
+    @ViewBuilder private var failureLabel: some View {
+        if isUnavailable || picture?.hasFailed == true {
+            Text("The video couldn't load")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(.black.opacity(0.7), in: .capsule)
+                .padding(.bottom, 12)
+        }
+    }
+
+    private func followSound() async {
+        while !Task.isCancelled {
+            if isInPlayer {
+                picture?.follow(playbackClock(), isPlaying: isActive && np.isPlaying)
+            } else {
+                picture?.player.pause()
+            }
+            // The app can't keep working on it in the background.
+            if !isActive { return }
+            try? await Task.sleep(for: Self.followInterval)
         }
     }
 }

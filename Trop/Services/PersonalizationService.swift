@@ -159,21 +159,25 @@ actor PersonalizationService {
             }
 
             guard communityPlaylists.count < 5 else { continue }
-            let playlists = LibraryBrowseParser.extractCommunityPlaylists(from: json)
-            for playlist in playlists {
-                let pid = LibraryBrowseParser.normalizePlaylistId(playlist.browseId)
-                guard !seenIds.contains(pid) else { continue }
-                seenIds.insert(pid)
-                communityPlaylists.append(.playlist(PlaylistItem(
-                    id: pid, title: playlist.title,
-                    author: nil, thumbnailUrl: playlist.thumbnailUrl,
-                    songCount: playlist.songCount
-                )))
-                if communityPlaylists.count >= 5 { break }
-            }
+            addCommunityPlaylists(from: json, to: &communityPlaylists, seenIds: &seenIds)
         }
 
         return (sections, .fromTheCommunity(items: communityPlaylists))
+    }
+
+    /// Adds the artist page's community playlists not seen yet, up to 5 in all.
+    private func addCommunityPlaylists(from json: [String: Any], to communityPlaylists: inout [YTItem], seenIds: inout Set<String>) {
+        for playlist in LibraryBrowseParser.extractCommunityPlaylists(from: json) {
+            let pid = LibraryBrowseParser.normalizePlaylistId(playlist.browseId)
+            guard !seenIds.contains(pid) else { continue }
+            seenIds.insert(pid)
+            communityPlaylists.append(.playlist(PlaylistItem(
+                id: pid, title: playlist.title,
+                author: nil, thumbnailUrl: playlist.thumbnailUrl,
+                songCount: playlist.songCount
+            )))
+            if communityPlaylists.count >= 5 { break }
+        }
     }
 
     // MARK: - Helpers

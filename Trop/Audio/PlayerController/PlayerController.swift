@@ -155,9 +155,7 @@ extension PlayerController {
             return
         }
 
-        if let videoId, let title, videoId != NowPlaying.shared.videoId {
-            NowPlaying.shared.update(title: title, artist: artist, videoId: videoId, artists: artists, thumbnailUrl: thumbnailUrl)
-        }
+        showTitle(title, artist: artist, videoId: videoId, artists: artists, thumbnailUrl: thumbnailUrl)
 
         let isNewSong = currentVideoId != nil && videoId != currentVideoId
         guard await startTracking(videoId, isNewSong: isNewSong, generation: generation) else { return }
@@ -180,11 +178,26 @@ extension PlayerController {
             "TRANSITION play videoId=\(videoId ?? "nil") isNewSong=\(isNewSong)"
         )
         loadFile(url, speed: speedValue)
+        showStart(duration: duration)
+    }
+
+    /// Shows the new song from its start, playing or paused as it will load.
+    @MainActor
+    private func showStart(duration: TimeInterval?) {
         if desiredPlaying { playState.send(.playing) }
         NowPlaying.shared.isPlaying = desiredPlaying
         NowPlaying.shared.currentTime = 0
         NowPlaying.shared.duration = max(0, duration ?? 0)
         setNowPlayingMetadata()
+    }
+
+    /// Shows a different song's details while it loads.
+    @MainActor
+    private func showTitle(
+        _ title: String?, artist: String?, videoId: String?, artists: [YTArtist], thumbnailUrl: String?
+    ) {
+        guard let videoId, let title, videoId != NowPlaying.shared.videoId else { return }
+        NowPlaying.shared.update(title: title, artist: artist, videoId: videoId, artists: artists, thumbnailUrl: thumbnailUrl)
     }
 
     /// Stops counting the last song's play and starts the new one. False when another
@@ -392,10 +405,6 @@ extension PlayerController {
         includesBass: Bool? = nil,
         includesEffects: Bool? = nil
     ) -> String {
-        let settings = SettingsStore.shared
-        let eqEnabled = settings.equalizerEnabled
-        let eqGains = settings.equalizerGains
-        let norm = settings.audioNormalization
         // Always present (flat at 0 dB) so turning AutoMix on or off never
         // rebuilds the filters of the playing song.
         let bass = bassGain ?? 0
@@ -411,19 +420,27 @@ extension PlayerController {
             let graph = Self.effectsGraph(echoDelay: echoDelay)
             filters.append("@\(Self.effectsLabel):lavfi=graph=%\(graph.utf8.count)%\(graph)")
         }
-        if eqEnabled {
-            let entries = zip(equalizerFrequencies, eqGains)
+        filters += levelFilters(loudness: loudness)
+        return filters.joined(separator: ",")
+    }
+
+    /// The equalizer, then the loudness normalization, when Settings turn them on.
+    private func levelFilters(loudness: Double?) -> [String] {
+        let settings = SettingsStore.shared
+        var filters: [String] = []
+        if settings.equalizerEnabled {
+            let entries = zip(equalizerFrequencies, settings.equalizerGains)
                 .map { "entry(\(Self.fmt($0.0)),\(Self.fmt($0.1)))" }
                 .joined(separator: ";")
             if !entries.isEmpty {
                 filters.append("firequalizer=gain_entry=\"\(entries)\"")
             }
         }
-        if norm, let loudness, loudness.isFinite {
+        if settings.audioNormalization, let loudness, loudness.isFinite {
             let gain = max(-12, min(12, -14 - loudness))
             filters.append("volume=\(Self.fmt(gain))dB")
         }
-        return filters.joined(separator: ",")
+        return filters
     }
 
     /// The song split into a dry path and two sends, mixed back together:

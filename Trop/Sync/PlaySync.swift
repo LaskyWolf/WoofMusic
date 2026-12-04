@@ -207,13 +207,7 @@ private struct PlaySyncRun {
 
     private func syncWeeks(_ changed: inout Bool) async throws {
         let prefix = "woofmusic.plays.\(account)."
-        let answer = try await SyncAccount.shared.send("blobs", code: code)
-        var versions: [Int: Int] = [:]
-        for blob in try JSONDecoder().decode(List.self, from: answer.data).blobs where blob.key.hasPrefix(prefix) {
-            guard let week = Int(blob.key.dropFirst(prefix.count)), (0...PlayWeek.last).contains(week),
-                  blob.key == "\(prefix)\(week)" else { continue }
-            versions[week] = blob.version
-        }
+        let versions = try await blobVersions(prefix: prefix)
         let local = try await pool.read { db in try PlayWeek.read(db) }
 
         var saved = load()
@@ -223,22 +217,45 @@ private struct PlaySyncRun {
             let last = SavedWeek(version: versions[week] ?? 0, digest: try before.digest())
             if saved.weeks[week] == last { continue }
             do {
-                let (merged, version) = try await SyncBlob.update(
-                    "\(prefix)\(week)", code: code, exists: versions[week] != nil, isCurrent: isCurrent,
-                    merge: { try before.merged(intoSaved: $0) }
-                )
-                try Task.checkCancellation()
-                guard await isCurrent() else { throw CancellationError() }
-                let applied = try await pool.write { db in try merged.apply(db, week: week, before: before) }
-                if applied.changed { changed = true }
-                saved.weeks[week] = applied.digest.map { SavedWeek(version: version, digest: $0) }
-                save(saved)
+                let key = "\(prefix)\(week)"
+                if try await syncWeek(week, key: key, exists: versions[week] != nil, before: before, saved: &saved) {
+                    changed = true
+                }
             } catch SyncError.unreadable {
                 // It stays as it is, and the other weeks still sync.
                 problem = .unreadable
             }
         }
         if let problem { throw problem }
+    }
+
+    /// Each week's blob version on the server. Keys that aren't exactly a week's are left out.
+    private func blobVersions(prefix: String) async throws -> [Int: Int] {
+        let answer = try await SyncAccount.shared.send("blobs", code: code)
+        var versions: [Int: Int] = [:]
+        for blob in try JSONDecoder().decode(List.self, from: answer.data).blobs where blob.key.hasPrefix(prefix) {
+            guard let week = Int(blob.key.dropFirst(prefix.count)), (0...PlayWeek.last).contains(week),
+                  blob.key == "\(prefix)\(week)" else { continue }
+            versions[week] = blob.version
+        }
+        return versions
+    }
+
+    /// Merges one week with its blob, then applies the result to this iPhone's plays.
+    /// True when the plays here changed.
+    private func syncWeek(
+        _ week: Int, key: String, exists: Bool, before: PlayWeek, saved: inout Saved
+    ) async throws -> Bool {
+        let (merged, version) = try await SyncBlob.update(
+            key, code: code, exists: exists, isCurrent: isCurrent,
+            merge: { try before.merged(intoSaved: $0) }
+        )
+        try Task.checkCancellation()
+        guard await isCurrent() else { throw CancellationError() }
+        let applied = try await pool.write { db in try merged.apply(db, week: week, before: before) }
+        saved.weeks[week] = applied.digest.map { SavedWeek(version: version, digest: $0) }
+        save(saved)
+        return applied.changed
     }
 
     /// Without saved state for this account and code, every week merges again, which changes nothing.
@@ -344,25 +361,31 @@ private extension PlayWeek {
             let here = now.plays[key]
             guard here != Self.deleted, let play = Self.play(key, in: week),
                   let timestamp = try Self.timestamp(play.time, db) else { continue }
-            if played == Self.deleted {
-                try db.execute(sql: "DELETE FROM event WHERE song_id = ? AND timestamp = ?", arguments: [play.songId, timestamp])
-                if db.changesCount > 0 { changed = true }
-                try db.execute(
-                    sql: "INSERT OR IGNORE INTO deleted_play (song_id, timestamp) VALUES (?, ?)",
-                    arguments: [play.songId, timestamp])
-            } else if let here {
-                guard played > here else { continue }
-                try db.execute(
-                    sql: "UPDATE event SET play_time = ? WHERE song_id = ? AND timestamp = ?",
-                    arguments: [played, play.songId, timestamp])
-                try Self.addTime(played - here, to: play.songId, db)
-                changed = true
-            } else if try add(play, at: timestamp, for: played, db) {
-                changed = true
-            }
+            if try applyPlay(played, over: here, to: play, at: timestamp, db) { changed = true }
         }
         let after = try Self.read(db, only: week)[week] ?? PlayWeek()
         return (changed, now == before ? try after.digest() : nil)
+    }
+
+    /// Makes one play here match `played`: deleted, longer, or new. True when this iPhone's plays changed.
+    private func applyPlay(
+        _ played: Int, over here: Int?, to play: (time: Int, songId: String), at timestamp: String, _ db: Database
+    ) throws -> Bool {
+        if played == Self.deleted {
+            try db.execute(sql: "DELETE FROM event WHERE song_id = ? AND timestamp = ?", arguments: [play.songId, timestamp])
+            let isDeleted = db.changesCount > 0
+            try db.execute(
+                sql: "INSERT OR IGNORE INTO deleted_play (song_id, timestamp) VALUES (?, ?)",
+                arguments: [play.songId, timestamp])
+            return isDeleted
+        }
+        guard let here else { return try add(play, at: timestamp, for: played, db) }
+        guard played > here else { return false }
+        try db.execute(
+            sql: "UPDATE event SET play_time = ? WHERE song_id = ? AND timestamp = ?",
+            arguments: [played, play.songId, timestamp])
+        try Self.addTime(played - here, to: play.songId, db)
+        return true
     }
 
     /// Adds another device's play. False when nothing says what its song is.
