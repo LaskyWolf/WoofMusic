@@ -89,68 +89,81 @@ struct PlaybackSpeedDial: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            HStack(alignment: .center, spacing: 8) {
-                Button(action: onClose) {
-                    HStack(spacing: 4) {
-                        Text(PlaybackSpeed.label(speed.rate))
-                            .font(.title3.weight(.bold).monospacedDigit())
-                        Image(systemName: "chevron.up")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(.white.opacity(0.7))
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Playback speed, \(PlaybackSpeed.label(speed.rate))")
-                .accessibilityHint("Closes the speed dial")
-                SpeedTimeLeft(rate: speed.rate)
-                Spacer()
-                SpeedKnob(rate: speed.rate)
-            }
-            .padding(.horizontal, 14)
+            header
 
             SpeedScale(rate: speed.rate) { apply($0) }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Playback speed")
                 .accessibilityValue(PlaybackSpeed.label(speed.rate))
-                .accessibilityAdjustableAction { direction in
-                    let rate = speed.rate
-                    let target = direction == .increment
-                        ? PlaybackSpeed.presets.first(where: { $0 > rate + 0.001 })
-                        : PlaybackSpeed.presets.last(where: { $0 < rate - 0.001 })
-                    if let target { apply(target, haptic: true) }
-                }
+                .accessibilityAdjustableAction(stepPreset)
 
-            HStack(spacing: 6) {
-                ForEach(PlaybackSpeed.presets, id: \.self) { preset in
-                    let isSelected = abs(speed.rate - preset) < 0.001
-                    Button {
-                        withAnimation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.8)) {
-                            apply(preset, haptic: true)
-                        }
-                    } label: {
-                        Text(PlaybackSpeed.label(preset).dropLast())
-                            .font(.caption.weight(.semibold))
-                            .frame(minWidth: 36)
-                            .padding(.vertical, 5)
-                            .padding(.horizontal, 6)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(isSelected ? SettingsStore.shared.accentColor.opacity(0.55) : .white.opacity(0.1))
-                            )
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(PlaybackSpeed.label(preset))
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                }
-            }
+            presetRow
         }
         .foregroundStyle(.white)
         .padding(.vertical, 10)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .environment(\.colorScheme, .dark)
         .sensoryFeedback(.impact(weight: .light), trigger: hapticCount)
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 8) {
+            Button(action: onClose) {
+                HStack(spacing: 4) {
+                    Text(PlaybackSpeed.label(speed.rate))
+                        .font(.title3.weight(.bold).monospacedDigit())
+                    Image(systemName: "chevron.up")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Playback speed, \(PlaybackSpeed.label(speed.rate))")
+            .accessibilityHint("Closes the speed dial")
+            SpeedTimeLeft(rate: speed.rate)
+            Spacer()
+            SpeedKnob(rate: speed.rate)
+        }
+        .padding(.horizontal, 14)
+    }
+
+    private var presetRow: some View {
+        HStack(spacing: 6) {
+            ForEach(PlaybackSpeed.presets, id: \.self) { presetButton($0) }
+        }
+    }
+
+    private func presetButton(_ preset: Double) -> some View {
+        let isSelected = abs(speed.rate - preset) < 0.001
+        return Button {
+            withAnimation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.8)) {
+                apply(preset, haptic: true)
+            }
+        } label: {
+            Text(PlaybackSpeed.label(preset).dropLast())
+                .font(.caption.weight(.semibold))
+                .frame(minWidth: 36)
+                .padding(.vertical, 5)
+                .padding(.horizontal, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(isSelected ? SettingsStore.shared.accentColor.opacity(0.55) : .white.opacity(0.1))
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(PlaybackSpeed.label(preset))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    /// VoiceOver swipe up or down: the next or previous preset.
+    private func stepPreset(_ direction: AccessibilityAdjustmentDirection) {
+        let rate = speed.rate
+        let target = direction == .increment
+            ? PlaybackSpeed.presets.first(where: { $0 > rate + 0.001 })
+            : PlaybackSpeed.presets.last(where: { $0 < rate - 0.001 })
+        if let target { apply(target, haptic: true) }
     }
 
     /// Haptic notch on a preset tap, or when the speed reaches or passes a notch.
@@ -253,18 +266,7 @@ private struct SpeedScale: View {
         }
         .frame(height: Self.height)
         .clipped()
-        .mask {
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0),
-                    .init(color: .white, location: 0.12),
-                    .init(color: .white, location: 0.88),
-                    .init(color: .clear, location: 1)
-                ],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-        }
+        .mask { Self.edgeFade }
         .overlay {
             Capsule()
                 .fill(TuningScale.needleColor)
@@ -272,15 +274,32 @@ private struct SpeedScale: View {
                 .shadow(color: TuningScale.needleColor.opacity(0.9), radius: 3)
         }
         .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 2)
-                .onChanged { value in
-                    let start = dragStartRate ?? rate
-                    if dragStartRate == nil { dragStartRate = rate }
-                    // Dragging left brings higher speeds under the needle.
-                    onChange(start - Double(value.translation.width / perUnit))
-                }
-                .onEnded { _ in dragStartRate = nil }
+        .gesture(scrub)
+    }
+
+    /// Fades the scale out at both edges.
+    private static var edgeFade: some View {
+        LinearGradient(
+            stops: [
+                .init(color: .clear, location: 0),
+                .init(color: .white, location: 0.12),
+                .init(color: .white, location: 0.88),
+                .init(color: .clear, location: 1)
+            ],
+            startPoint: .leading,
+            endPoint: .trailing
         )
+    }
+
+    private var scrub: some Gesture {
+        let perUnit = Self.pointsPerUnit
+        return DragGesture(minimumDistance: 2)
+            .onChanged { value in
+                let start = dragStartRate ?? rate
+                if dragStartRate == nil { dragStartRate = rate }
+                // Dragging left brings higher speeds under the needle.
+                onChange(start - Double(value.translation.width / perUnit))
+            }
+            .onEnded { _ in dragStartRate = nil }
     }
 }
