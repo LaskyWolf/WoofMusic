@@ -98,38 +98,24 @@ struct NeteaseProvider: LyricsProvider {
         guard let url = components.url else { throw LyricsError.invalidURL }
 
         let json = try await LyricsHTTP.getJSON(URLRequest(url: url))
-
-        // Word-timed lyrics: the current yrc format, then the legacy klyric
-        if let yrc = json["yrc"] as? [String: Any],
-           let lyric = yrc["lyric"] as? String,
-           !lyric.isEmpty {
-            let lines = LyricsParsing.parseWordTimedLines(lyric, offsetsFromLineStart: false)
+        for key in Self.lyricKinds {
+            guard let lyric = (json[key] as? [String: Any])?["lyric"] as? String, !lyric.isEmpty else { continue }
+            let lines = Self.parse(lyric, kind: key)
             if !lines.isEmpty { return lines }
         }
-        if let klyric = json["klyric"] as? [String: Any],
-           let lyric = klyric["lyric"] as? String,
-           !lyric.isEmpty {
-            let lines = LyricsParsing.parseKlyric(lyric)
-            if !lines.isEmpty { return lines }
-        }
-
-        // Synced lyrics (LRC)
-        if let lrc = json["lrc"] as? [String: Any],
-           let lyric = lrc["lyric"] as? String,
-           !lyric.isEmpty {
-            let lines = LyricsParsing.parseLrc(lyric)
-            if !lines.isEmpty { return lines }
-        }
-
-        // Plain lyrics fallback
-        if let tlyric = json["tlyric"] as? [String: Any],
-           let lyric = tlyric["lyric"] as? String,
-           !lyric.isEmpty {
-            let lines = LyricsParsing.parseLrc(lyric)
-            if !lines.isEmpty { return lines }
-        }
-
         throw LyricsError.notFound
+    }
+
+    /// The lyric kinds in the order they're tried: word-timed (the current yrc format,
+    /// then the legacy klyric), synced LRC, then the tlyric fallback.
+    private static let lyricKinds = ["yrc", "klyric", "lrc", "tlyric"]
+
+    private static func parse(_ lyric: String, kind: String) -> [LyricLine] {
+        switch kind {
+        case "yrc": LyricsParsing.parseWordTimedLines(lyric, offsetsFromLineStart: false)
+        case "klyric": LyricsParsing.parseKlyric(lyric)
+        default: LyricsParsing.parseLrc(lyric)
+        }
     }
 
     // MARK: - Helpers

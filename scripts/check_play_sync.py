@@ -32,7 +32,7 @@ deletes = [
     (path.name, line.strip())
     for path in (root / "Trop").rglob("*.swift")
     for line in path.read_text().splitlines()
-    if re.search(r"\bEvent\.(delete|filter\(.*delete)|DELETE FROM event\b", line)
+    if re.search(r"\bPlayEvent\.(delete|filter\(.*delete)|DELETE FROM event\b", line)
 ]
 assert sorted(name for name, _ in deletes) == ["DatabaseService.swift", "PlaySync.swift"], deletes
 print("PASS: plays are deleted only where deleted_play remembers them")

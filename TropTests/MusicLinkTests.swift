@@ -35,6 +35,7 @@ final class MusicLinkTests: XCTestCase {
             ("https://music.youtube.com/playlist?list=a/b", nil),
             ("https://music.youtube.com/browse/FEmusic_home", nil),
             ("https://music.youtube.com/browse/UCabc/extra", nil),
+            ("https://youtube.com/shorts/dQw4w9WgXcQ/extra", nil),
             ("https://youtu.be/dQw4w9WgXcQ/extra", nil),
             ("https://youtu.be/", nil),
             ("https://evil.example/watch?v=dQw4w9WgXcQ", nil),

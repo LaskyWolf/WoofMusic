@@ -94,20 +94,28 @@ enum SearchParser {
             guard case .song(let song) = item, !song.isMusicVideo else { return nil }
             return song.matchTrack
         }
-        var videos: [YTItem] = []
         var seen = Set<String>()
-        var others: [SearchSection] = []
-        for var section in sections {
-            let topId = section.title == topResultTitle ? section.items.first?.id : nil
-            section.items = section.items.filter { item in
-                guard case .song(let video) = item, video.isMusicVideo else { return true }
-                if seen.insert(item.id).inserted { videos.append(item) }
-                return item.id == topId && !songs.contains { VideoMatch.isSameSong($0, video: video.matchTrack) }
-            }
-            if !section.items.isEmpty { others.append(section) }
-        }
+        let videos = sections.flatMap(\.items).filter { isMusicVideo($0) && seen.insert($0.id).inserted }
+        var others = sections.compactMap { withoutVideos($0, songs: songs) }
         if !videos.isEmpty { others.append(SearchSection(title: videosTitle, items: videos)) }
         return others
+    }
+
+    /// The section without its music videos, or nil when nothing is left. The top result
+    /// keeps its video unless the video's song is in the results.
+    private static func withoutVideos(_ section: SearchSection, songs: [VideoMatch.Track]) -> SearchSection? {
+        var section = section
+        let topId = section.title == topResultTitle ? section.items.first?.id : nil
+        section.items = section.items.filter { item in
+            guard case .song(let video) = item, video.isMusicVideo else { return true }
+            return item.id == topId && !songs.contains { VideoMatch.isSameSong($0, video: video.matchTrack) }
+        }
+        return section.items.isEmpty ? nil : section
+    }
+
+    private static func isMusicVideo(_ item: YTItem) -> Bool {
+        guard case .song(let song) = item else { return false }
+        return song.isMusicVideo
     }
 
     // MARK: - Private

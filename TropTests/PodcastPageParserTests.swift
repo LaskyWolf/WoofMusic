@@ -66,6 +66,33 @@ final class PodcastPageParserTests: XCTestCase {
         XCTAssertTrue(info.episodes.isEmpty)
     }
 
+    func testEpisodeSubtitleWithSpokenDurationAndPlainDate() {
+        let info = PodcastPageParser.parsePodcastDetail(from: page(header: [:], episodes: [
+            episode("e2", subtitle: runs("Mar 3, 2025", " • ", "1 hr 23 mins", " • ", "2 listening", " • ", "12:00"))
+        ]), browseId: "MPSP4")
+        let first = info.episodes.first
+        XCTAssertEqual(first?.publishDate, "Mar 3, 2025")
+        XCTAssertEqual(first?.duration, 4980)
+        XCTAssertEqual(first?.viewsText, "2 listening")
+    }
+
+    func testResponsiveHeaderSubtitleNamesAuthorAndBlurb() {
+        func info(subtitle: [String: Any], secondSubtitle: [String: Any]) -> PodcastDetailInfo {
+            let header: [String: Any] = ["musicResponsiveHeaderRenderer": [
+                "title": runs("Day Shift"), "subtitle": subtitle, "secondSubtitle": secondSubtitle
+            ]]
+            return PodcastPageParser.parsePodcastDetail(from: page(header: header, episodes: [], microformat: "From the page."),
+                                                        browseId: "MPSP5")
+        }
+        let blurb = info(subtitle: runs("Mira Vale", " • ", "Late talks"), secondSubtitle: runs("Weekly stories"))
+        XCTAssertEqual(blurb.author, "Mira Vale")
+        XCTAssertEqual(blurb.descriptionText, "Late talks")
+        let second = info(subtitle: runs("Mira Vale"), secondSubtitle: runs("Weekly stories"))
+        XCTAssertEqual(second.descriptionText, "Weekly stories")
+        let count = info(subtitle: runs("Mira Vale"), secondSubtitle: runs("12 episodes"))
+        XCTAssertEqual(count.descriptionText, "From the page.")
+    }
+
     func testEmptyPage() {
         let info = PodcastPageParser.parsePodcastDetail(from: [:], browseId: "MPSP3")
         XCTAssertEqual(info.title, "Unknown Podcast")

@@ -19,17 +19,9 @@ extension LyricsRomanizer {
             let value = scalars[i].value
 
             if isDevanagariConsonant(value) {
-                let signs = devanagariSigns(scalars, from: i + 1)
-                var j = signs.end
-                out += devanagariConsonant(value, hasNukta: signs.hasNukta)
-                out += devanagariVowel(signs, before: j < scalars.count ? scalars[j].value : nil)
-
-                // Trailing anusvara/visarga after the vowel.
-                while j < scalars.count, (0x0900...0x0903).contains(scalars[j].value) {
-                    out += scalars[j].value == 0x0903 ? "h" : "n"
-                    j += 1
-                }
-                i = j
+                let syllable = devanagariSyllable(scalars, at: i)
+                out += syllable.text
+                i = syllable.end
                 continue
             }
 
@@ -41,6 +33,21 @@ extension LyricsRomanizer {
             i += 1
         }
         return out
+    }
+
+    /// The consonant at `start` with its signs and any trailing anusvara/visarga, and the
+    /// index of the first scalar after them.
+    private static func devanagariSyllable(_ scalars: [Unicode.Scalar], at start: Int) -> (text: String, end: Int) {
+        let signs = devanagariSigns(scalars, from: start + 1)
+        var end = signs.end
+        var text = devanagariConsonant(scalars[start].value, hasNukta: signs.hasNukta)
+        text += devanagariVowel(signs, before: end < scalars.count ? scalars[end].value : nil)
+        // Trailing anusvara/visarga after the vowel.
+        while end < scalars.count, (0x0900...0x0903).contains(scalars[end].value) {
+            text += scalars[end].value == 0x0903 ? "h" : "n"
+            end += 1
+        }
+        return (text, end)
     }
 
     /// The signs attached to a consonant: nukta, virama, first matra.

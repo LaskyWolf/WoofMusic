@@ -149,36 +149,43 @@ extension PodcastPageParser {
     }
 
     private static func applyHeaderSubtitle(_ renderer: [String: Any], to header: inout ParsedPodcastHeader) {
-        if header.author == nil,
-           let strapline = renderer["straplineTextOne"] as? [String: Any],
-           let runs = strapline["runs"] as? [[String: Any]],
-           let text = runs.first?["text"] as? String {
-            header.author = text
-        }
+        header.author = header.author ?? straplineText(renderer)
+        applySubtitleParts(renderer, to: &header)
+        header.descriptionText = header.descriptionText ?? secondSubtitleText(renderer)
+    }
 
-        if header.author == nil || header.descriptionText == nil,
-           let subtitle = renderer["subtitle"] as? [String: Any],
-           let runs = subtitle["runs"] as? [[String: Any]] {
-            for run in runs {
-                guard let text = run["text"] as? String else { continue }
-                let trimmed = text.trimmingCharacters(in: .whitespaces)
-                if trimmed.isEmpty || trimmed == "•" { continue }
-                if header.author == nil {
-                    header.author = trimmed
-                } else if header.descriptionText == nil, trimmed.count > 3 {
-                    // Second distinct subtitle run is often the show blurb.
-                    header.descriptionText = trimmed
-                }
+    private static func straplineText(_ renderer: [String: Any]) -> String? {
+        let runs = (renderer["straplineTextOne"] as? [String: Any])?["runs"] as? [[String: Any]]
+        return runs?.first?["text"] as? String
+    }
+
+    /// The first subtitle part is the author when nothing named one yet.
+    private static func applySubtitleParts(_ renderer: [String: Any], to header: inout ParsedPodcastHeader) {
+        guard header.author == nil || header.descriptionText == nil else { return }
+        for part in subtitleParts(renderer) {
+            if header.author == nil {
+                header.author = part
+            } else if header.descriptionText == nil, part.count > 3 {
+                // Second distinct subtitle run is often the show blurb.
+                header.descriptionText = part
             }
         }
+    }
 
-        if header.descriptionText == nil,
-           let secondSubtitle = renderer["secondSubtitle"] as? [String: Any],
-           let text = InnerTubeJSON.runsText(secondSubtitle),
-           !text.isEmpty,
-           !text.localizedCaseInsensitiveContains("episode") {
-            header.descriptionText = text
-        }
+    /// The second subtitle, unless it only counts the episodes.
+    private static func secondSubtitleText(_ renderer: [String: Any]) -> String? {
+        guard let text = InnerTubeJSON.runsText(renderer["secondSubtitle"] as? [String: Any]),
+              !text.isEmpty,
+              !text.localizedCaseInsensitiveContains("episode") else { return nil }
+        return text
+    }
+
+    /// The trimmed texts of the subtitle's runs, without empty runs and "•" separators.
+    private static func subtitleParts(_ renderer: [String: Any]) -> [String] {
+        let runs = (renderer["subtitle"] as? [String: Any])?["runs"] as? [[String: Any]] ?? []
+        return runs.compactMap { $0["text"] as? String }
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && $0 != "•" }
     }
 }
 
@@ -287,29 +294,38 @@ extension PodcastPageParser {
         fallbackDuration: Bool
     ) -> ParsedEpisodeMeta {
         var meta = ParsedEpisodeMeta()
-        guard let subtitle = renderer["subtitle"] as? [String: Any],
-              let runs = subtitle["runs"] as? [[String: Any]] else {
-            return meta
-        }
-        let texts = runs.compactMap { $0["text"] as? String }
-        let separated = texts.filter { $0.trimmingCharacters(in: .whitespaces) != "•" }
-        for text in separated {
-            let trimmed = text.trimmingCharacters(in: .whitespaces)
-            if trimmed.isEmpty { continue }
-            let lower = trimmed.lowercased()
-            if lower.contains("ago") {
-                // Relative date ("4 hr ago") — never a duration.
-                if meta.publishDate == nil { meta.publishDate = trimmed }
-            } else if trimmed.contains(":") {
-                if fallbackDuration, meta.duration == 0 { meta.duration = DurationFormat.parseClock(trimmed) ?? 0 }
-            } else if fallbackDuration, meta.duration == 0, let spoken = DurationFormat.parseSpoken(trimmed) {
-                meta.duration = spoken
-            } else if lower.contains("view") || lower.contains("listening") || lower.contains("download") {
-                meta.viewsText = trimmed
-            } else if meta.publishDate == nil {
-                meta.publishDate = trimmed
-            }
+        for part in subtitleParts(renderer) {
+            readSubtitlePart(part, into: &meta, fallbackDuration: fallbackDuration)
         }
         return meta
+    }
+
+    /// Files one subtitle part as the date, the duration or the views. The first date wins.
+    private static func readSubtitlePart(_ part: String, into meta: inout ParsedEpisodeMeta, fallbackDuration: Bool) {
+        let lower = part.lowercased()
+        // Relative date ("4 hr ago") — never a duration.
+        if lower.contains("ago") {
+            meta.publishDate = meta.publishDate ?? part
+            return
+        }
+        if readDuration(part, into: &meta, fallbackDuration: fallbackDuration) { return }
+        if ["view", "listening", "download"].contains(where: { lower.contains($0) }) {
+            meta.viewsText = part
+        } else {
+            meta.publishDate = meta.publishDate ?? part
+        }
+    }
+
+    /// True when the part is a duration: any clock text ("1:23:45"), or spoken text
+    /// ("1 hr 23 mins") while a duration is still wanted. Fills it in only while wanted.
+    private static func readDuration(_ part: String, into meta: inout ParsedEpisodeMeta, fallbackDuration: Bool) -> Bool {
+        let wanted = fallbackDuration && meta.duration == 0
+        if part.contains(":") {
+            if wanted { meta.duration = DurationFormat.parseClock(part) ?? 0 }
+            return true
+        }
+        guard wanted, let spoken = DurationFormat.parseSpoken(part) else { return false }
+        meta.duration = spoken
+        return true
     }
 }

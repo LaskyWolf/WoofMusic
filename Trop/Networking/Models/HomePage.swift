@@ -181,9 +181,7 @@ enum HomeSections {
         var byId: [String: HomeSection] = [:]
         var firstSeenIds: [String] = []
         for section in sections {
-            if case .homePageSection(let data, _) = section, isHiddenServerShelf(data.title) { continue }
-            let shown = hideExplicit ? section.with(items: section.items.filter { !$0.isExplicit }) : section
-            if case .quickPicks = shown { guard showQuickPicks else { continue } } else if shown.items.isEmpty { continue }
+            guard let shown = visible(section, hideExplicit: hideExplicit, showQuickPicks: showQuickPicks) else { continue }
             if let existing = byId[shown.id] {
                 if shown.items.count > existing.items.count { byId[shown.id] = shown }
             } else {
@@ -196,6 +194,14 @@ enum HomeSections {
             .enumerated()
             .sorted { a, b in a.element.weight != b.element.weight ? a.element.weight > b.element.weight : a.offset < b.offset }
             .map(\.element)
+    }
+
+    /// The section as Home shows it, or nil when it stays hidden.
+    private static func visible(_ section: HomeSection, hideExplicit: Bool, showQuickPicks: Bool) -> HomeSection? {
+        if case .homePageSection(let data, _) = section, isHiddenServerShelf(data.title) { return nil }
+        let shown = hideExplicit ? section.with(items: section.items.filter { !$0.isExplicit }) : section
+        if case .quickPicks = shown { return showQuickPicks ? shown : nil }
+        return shown.items.isEmpty ? nil : shown
     }
 }
 

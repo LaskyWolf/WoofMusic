@@ -26,12 +26,17 @@ enum LetterboxBounds {
         func column(_ x: Int) -> Bool { isBar((0..<height).lazy.map { (x, $0) }, count: height) }
         func row(_ y: Int) -> Bool { isBar((0..<width).lazy.map { ($0, y) }, count: width) }
 
-        var minX = 0, maxX = width - 1, minY = 0, maxY = height - 1
-        while minX < width && column(minX) { minX += 1 }
-        while maxX > minX && column(maxX) { maxX -= 1 }
-        while minY < height && row(minY) { minY += 1 }
-        while maxY > minY && row(maxY) { maxY -= 1 }
-        guard maxX > minX, maxY > minY else { return nil }
-        return (minX...maxX, minY...maxY)
+        guard let x = trimmed(count: width, isBar: column),
+              let y = trimmed(count: height, isBar: row) else { return nil }
+        return (x, y)
+    }
+
+    /// The indices of `0..<count` left after dropping bars from both ends, or nil when
+    /// fewer than two are left.
+    private static func trimmed(count: Int, isBar: (Int) -> Bool) -> ClosedRange<Int>? {
+        var low = 0, high = count - 1
+        while low < count && isBar(low) { low += 1 }
+        while high > low && isBar(high) { high -= 1 }
+        return high > low ? low...high : nil
     }
 }

@@ -13,30 +13,57 @@ enum ShelfDates {
         let cal = Calendar.current
         let text = title.trimmingCharacters(in: .whitespaces)
         let today = cal.startOfDay(for: now)
-        if text.caseInsensitiveCompare("Today") == .orderedSame { return today }
-        if text.caseInsensitiveCompare("Yesterday") == .orderedSame { return cal.date(byAdding: .day, value: -1, to: today) }
+        return relativeDay(text, today: today, calendar: cal)
+            ?? weekday(text, today: today, calendar: cal)
+            ?? dayWithoutYear(text, now: now, calendar: cal)
+            ?? dayWithYear(text, calendar: cal)
+    }
 
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US")
+    /// "Today" or "Yesterday".
+    private static func relativeDay(_ text: String, today: Date, calendar cal: Calendar) -> Date? {
+        if text.caseInsensitiveCompare("Today") == .orderedSame { return today }
+        guard text.caseInsensitiveCompare("Yesterday") == .orderedSame else { return nil }
+        return cal.date(byAdding: .day, value: -1, to: today)
+    }
+
+    /// A weekday name, which YouTube uses for the 2 to 7 days before today.
+    private static func weekday(_ text: String, today: Date, calendar cal: Calendar) -> Date? {
+        let formatter = englishFormatter()
         formatter.dateFormat = "EEEE"
-        for offset in 2...7 {
-            guard let day = cal.date(byAdding: .day, value: -offset, to: today) else { continue }
-            if formatter.string(from: day).caseInsensitiveCompare(text) == .orderedSame { return day }
-        }
+        return (2...7).lazy
+            .compactMap { cal.date(byAdding: .day, value: -$0, to: today) }
+            .first { formatter.string(from: $0).caseInsensitiveCompare(text) == .orderedSame }
+    }
+
+    /// "November 12". No year in the title means the last 12 months.
+    private static func dayWithoutYear(_ text: String, now: Date, calendar cal: Calendar) -> Date? {
+        let formatter = englishFormatter()
+        let today = cal.startOfDay(for: now)
         for template in ["MMMMd", "MMMd"] {
             formatter.setLocalizedDateFormatFromTemplate(template)
             guard let parsed = formatter.date(from: text) else { continue }
             var parts = cal.dateComponents([.month, .day], from: parsed)
             parts.year = cal.component(.year, from: now)
             guard let day = cal.date(from: parts) else { continue }
-            // No year in the title means the last 12 months.
             return day > today ? cal.date(byAdding: .year, value: -1, to: day) : day
         }
+        return nil
+    }
+
+    /// "November 12, 2023".
+    private static func dayWithYear(_ text: String, calendar cal: Calendar) -> Date? {
+        let formatter = englishFormatter()
         for template in ["MMMMdy", "MMMdy"] {
             formatter.setLocalizedDateFormatFromTemplate(template)
             if let day = formatter.date(from: text) { return cal.startOfDay(for: day) }
         }
         return nil
+    }
+
+    private static func englishFormatter() -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US")
+        return formatter
     }
 
     // ponytail: YouTube dates its history only by shelf ("Today", "Last week",

@@ -106,6 +106,12 @@ final class CrateDigGame {
 
     /// Downloaded songs with covers that are all different.
     private static func savedRecords() async -> [CrateRecord] {
+        let files = downloadedCovers()
+        return await Task.detached(priority: .userInitiated) { Self.differentRecords(files) }.value
+    }
+
+    /// Up to `maxOpened` downloaded songs, in random order, with a saved cover file.
+    private static func downloadedCovers() -> [(title: String, file: URL)] {
         var seen = Set<String>()
         var songs: [(title: String, file: URL)] = []
         for track in DownloadManager.shared.tracks.shuffled() where songs.count < maxOpened {
@@ -114,15 +120,18 @@ final class CrateDigGame {
             if let url = track.thumbnailUrl, !url.isEmpty, !seen.insert(url).inserted { continue }
             songs.append((track.title, file))
         }
-        let files = songs
-        return await Task.detached(priority: .userInitiated) {
-            var picked: [CrateRecord] = []
-            for song in files where picked.count < CrateDigRound.recordCount {
-                guard let record = CrateRecord(title: song.title, file: song.file) else { continue }
-                if !picked.contains(where: { CoverSample.isSame($0.sample, record.sample) }) { picked.append(record) }
-            }
-            return picked
-        }.value
+        return songs
+    }
+
+    /// The first records whose covers look different, up to a round's worth. Opening the
+    /// files is slow, so this runs off the main actor.
+    private nonisolated static func differentRecords(_ files: [(title: String, file: URL)]) -> [CrateRecord] {
+        var picked: [CrateRecord] = []
+        for song in files where picked.count < CrateDigRound.recordCount {
+            guard let record = CrateRecord(title: song.title, file: song.file) else { continue }
+            if !picked.contains(where: { CoverSample.isSame($0.sample, record.sample) }) { picked.append(record) }
+        }
+        return picked
     }
 
     func flip(to place: Double) {
