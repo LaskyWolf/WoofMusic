@@ -95,12 +95,12 @@ struct FullPlayerView: View {
             // screen is left without the animation.
             .overlay(alignment: .top) { sleepOverlay(geometry) }
             .overlay { radioBloom }
-            .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.25), value: showQueue)
-            .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.25), value: showLyrics)
-            .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.25), value: showComments)
-            .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.25), value: showsKaraoke)
-            .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.25), value: showsVideo)
-            .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.42, bounce: 0.22), value: showsSpeedDial)
+            .animation(panelAnimation, value: showQueue)
+            .animation(panelAnimation, value: showLyrics)
+            .animation(panelAnimation, value: showComments)
+            .animation(panelAnimation, value: showsKaraoke)
+            .animation(panelAnimation, value: showsVideo)
+            .animation(speedDialAnimation, value: showsSpeedDial)
             .offset(y: pullDistance)
             .gesture(pullToDismiss(height: geometry.size.height))
             // Outside the pull offset; it is torn down with the player.
@@ -119,7 +119,7 @@ struct FullPlayerView: View {
             .onChange(of: showComments) { _, isOpen in panelOpened(comments: isOpen) }
             .task { np.preloadNeighborArtwork() }
             .task(id: np.videoId) { await loadCurrentLyrics() }
-            .task(id: "\(np.currentSong?.videoId ?? "") \(settings.hideVideos) \(Connectivity.shared.isOffline)") {
+            .task(id: videoSearchKey) {
                 if let song = np.currentSong { await videos.find(for: song) }
             }
             .alert("Artist unavailable", isPresented: $artistUnavailable) {
@@ -134,6 +134,17 @@ struct FullPlayerView: View {
                     .routerSheet()
             )
         }
+    }
+
+    private var panelAnimation: Animation { .easeInOut(duration: reduceMotion ? 0.15 : 0.25) }
+
+    private var speedDialAnimation: Animation {
+        reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.42, bounce: 0.22)
+    }
+
+    /// The music video is looked up again when the song, the setting or the connection changes.
+    private var videoSearchKey: String {
+        "\(np.currentSong?.videoId ?? "") \(settings.hideVideos) \(Connectivity.shared.isOffline)"
     }
 
     /// Solid black, the card's cover colour, or the Immersive gradient with its glow.
