@@ -274,24 +274,9 @@ final class PlaylistDetailViewModel {
         isLoading = true
         error = nil
         do {
-            let entities: [SongEntity]
-            let title: String
-            switch route {
-            case .likedSongs:
-                title = "Liked Songs"
-                entities = try await DatabaseService.shared.fetchAllLikedSongs(sort: autoSongSort)
-            case .topSongs(let limit):
-                title = "My Top \(limit)"
-                await SyncBridge.mutations.repairOrphanSongs()
-                if autoTopPeriod == .allTime {
-                    entities = try await DatabaseService.shared.fetchTopSongs(limit: limit)
-                } else {
-                    entities = try await DatabaseService.shared.fetchTopSongs(limit: limit, from: autoTopPeriod.dateFrom, to: Date())
-                }
-            }
+            let (title, entities) = try await autoPlaylistSongs(route)
             guard generation == autoLoadGeneration else { return }
             var songs = entities.toSongItems()
-
             // Fill durations already cached. Rows resolve the rest themselves
             // (SongRowView's DurationResolver), so the list doesn't wait on the network.
             for i in songs.indices where songs[i].duration <= 0 {
@@ -299,9 +284,6 @@ final class PlaylistDetailViewModel {
                     songs[i].duration = cached
                 }
             }
-
-            let totalDuration = songs.reduce(0) { $0 + $1.duration }
-
             playlist = PlaylistDetailInfo(
                 title: title,
                 authorName: nil,
@@ -309,7 +291,7 @@ final class PlaylistDetailViewModel {
                 authorAvatarUrl: nil,
                 descriptionText: nil,
                 songCount: songs.count,
-                duration: totalDuration,
+                duration: songs.reduce(0) { $0 + $1.duration },
                 thumbnailUrl: nil,
                 playlistId: "",
                 songs: songs
@@ -319,6 +301,20 @@ final class PlaylistDetailViewModel {
             guard generation == autoLoadGeneration, !error.isCancellation else { return }
             self.error = error
             isLoading = false
+        }
+    }
+
+    /// The title and stored songs of Liked Songs or My Top, in the chosen sort or period.
+    private func autoPlaylistSongs(_ route: AutoPlaylistRoute) async throws -> (title: String, songs: [SongEntity]) {
+        switch route {
+        case .likedSongs:
+            return ("Liked Songs", try await DatabaseService.shared.fetchAllLikedSongs(sort: autoSongSort))
+        case .topSongs(let limit):
+            await SyncBridge.mutations.repairOrphanSongs()
+            let songs = autoTopPeriod == .allTime
+                ? try await DatabaseService.shared.fetchTopSongs(limit: limit)
+                : try await DatabaseService.shared.fetchTopSongs(limit: limit, from: autoTopPeriod.dateFrom, to: Date())
+            return ("My Top \(limit)", songs)
         }
     }
 }
