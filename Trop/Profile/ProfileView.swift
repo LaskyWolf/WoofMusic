@@ -36,13 +36,7 @@ struct ProfileView: View {
                     .listRowBackground(Color.clear)
             }
 
-            if !account.isLoggedIn {
-                signInSection
-            } else if let email = account.accountEmail {
-                Section {
-                    LabeledContent("Email", value: email)
-                }
-            }
+            signInOrEmailSection
 
             recapSection
             if !badges.isEmpty { badgesSection }
@@ -53,13 +47,7 @@ struct ProfileView: View {
                 Text("Sync")
             }
 
-            if account.isLoggedIn {
-                accountsSection
-                Section {
-                    Button("Sign Out", role: .destructive) { confirmsSignOut = true }
-                        .disabled(isDownloading && account.profiles.count > 1)
-                }
-            }
+            if account.isLoggedIn { signedInSections }
 
             AppUpdateSection()
         }
@@ -77,17 +65,7 @@ struct ProfileView: View {
             Text("Its library and downloads stay on this iPhone for when you sign back in.")
         }
         .sheet(isPresented: $isEditingPicture, onDismiss: { Task { await account.fetchAccountInfo() } }) {
-            NavigationStack {
-                ProfilePictureWebView()
-                    .ignoresSafeArea(edges: .bottom)
-                    .navigationTitle("YouTube Studio")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { isEditingPicture = false }
-                        }
-                    }
-            }
+            pictureEditor
         }
         .sheet(item: $selectedBadge) { badge in
             BadgeDetailView(badge: badge)
@@ -99,6 +77,40 @@ struct ProfileView: View {
             // Also runs when the recap closes, so badges match what it showed.
             badges = await RecapService.lifetimeBadges()
             lastMonthHasHistory = await RecapService.hasHistory(in: RecapService.lastMonth())
+        }
+    }
+
+    @ViewBuilder
+    private var signInOrEmailSection: some View {
+        if !account.isLoggedIn {
+            signInSection
+        } else if let email = account.accountEmail {
+            Section {
+                LabeledContent("Email", value: email)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var signedInSections: some View {
+        accountsSection
+        Section {
+            Button("Sign Out", role: .destructive) { confirmsSignOut = true }
+                .disabled(isDownloading && account.profiles.count > 1)
+        }
+    }
+
+    private var pictureEditor: some View {
+        NavigationStack {
+            ProfilePictureWebView()
+                .ignoresSafeArea(edges: .bottom)
+                .navigationTitle("YouTube Studio")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { isEditingPicture = false }
+                    }
+                }
         }
     }
 
