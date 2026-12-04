@@ -194,65 +194,9 @@ struct LyricsOffsetSheet: View {
                 Text("Lyric Offset")
                     .font(.title2.bold())
 
-                HStack(spacing: 8) {
-                    TextField("0", text: $textFieldValue)
-                        .font(.system(size: 34, weight: .bold))
-                        .multilineTextAlignment(.center)
-                        .keyboardType(.numbersAndPunctuation)
-                        .frame(width: 150)
-                        .fixedSize(horizontal: false, vertical: true)
+                offsetField
 
-                    Text("s")
-                        .font(.title3.weight(.medium))
-                        .foregroundStyle(.secondary)
-
-                    if settings.lyricsOffsetSeconds != 0 {
-                        Button {
-                            settings.lyricsOffsetSeconds = 0
-                            textFieldValue = "0"
-                        } label: {
-                            Image(systemName: "arrow.counterclockwise")
-                                .foregroundStyle(settings.accentColor)
-                                .frame(width: 36, height: 36)
-                        }
-                        .buttonStyle(IconPressStyle(motion: .spinBack))
-                        .accessibilityLabel("Reset offset")
-                    }
-                }
-
-                HStack(spacing: 4) {
-                    Button {
-                        bump(-0.05)
-                    } label: {
-                        Image(systemName: "minus")
-                            .font(.body.weight(.semibold))
-                            .frame(width: 40, height: 40)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(IconPressStyle(motion: .pop))
-
-                    Slider(
-                        value: Binding(
-                            get: { min(sliderRange.upperBound, max(sliderRange.lowerBound, settings.lyricsOffsetSeconds)) },
-                            set: { newValue in
-                                apply(newValue)
-                            }
-                        ),
-                        in: sliderRange,
-                        step: 0.1
-                    )
-                    .tint(settings.accentColor)
-
-                    Button {
-                        bump(0.05)
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.body.weight(.semibold))
-                            .frame(width: 40, height: 40)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(IconPressStyle(motion: .pop))
-                }
+                offsetSlider
 
                 HStack {
                     Text("-3s")
@@ -278,6 +222,64 @@ struct LyricsOffsetSheet: View {
         .onChange(of: textFieldValue) { _, newValue in
             handleTextInput(newValue)
         }
+    }
+
+    private var offsetField: some View {
+        HStack(spacing: 8) {
+            TextField("0", text: $textFieldValue)
+                .font(.system(size: 34, weight: .bold))
+                .multilineTextAlignment(.center)
+                .keyboardType(.numbersAndPunctuation)
+                .frame(width: 150)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("s")
+                .font(.title3.weight(.medium))
+                .foregroundStyle(.secondary)
+
+            if settings.lyricsOffsetSeconds != 0 {
+                Button {
+                    settings.lyricsOffsetSeconds = 0
+                    textFieldValue = "0"
+                } label: {
+                    Image(systemName: "arrow.counterclockwise")
+                        .foregroundStyle(settings.accentColor)
+                        .frame(width: 36, height: 36)
+                }
+                .buttonStyle(IconPressStyle(motion: .spinBack))
+                .accessibilityLabel("Reset offset")
+            }
+        }
+    }
+
+    private var offsetSlider: some View {
+        HStack(spacing: 4) {
+            stepButton("minus", by: -0.05)
+            Slider(
+                value: Binding(
+                    get: { min(sliderRange.upperBound, max(sliderRange.lowerBound, settings.lyricsOffsetSeconds)) },
+                    set: { newValue in
+                        apply(newValue)
+                    }
+                ),
+                in: sliderRange,
+                step: 0.1
+            )
+            .tint(settings.accentColor)
+            stepButton("plus", by: 0.05)
+        }
+    }
+
+    private func stepButton(_ systemImage: String, by delta: Double) -> some View {
+        Button {
+            bump(delta)
+        } label: {
+            Image(systemName: systemImage)
+                .font(.body.weight(.semibold))
+                .frame(width: 40, height: 40)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(IconPressStyle(motion: .pop))
     }
 
     // MARK: - Input Handling
