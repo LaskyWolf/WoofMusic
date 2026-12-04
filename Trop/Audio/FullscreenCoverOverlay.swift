@@ -37,20 +37,16 @@ struct FullscreenCoverOverlay<Cover: View>: View {
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             GeometryReader { proxy in
-                let screen = proxy.frame(in: .global)
-                let start = source.offsetBy(dx: -screen.minX, dy: -screen.minY)
-                // Reduce Motion: no movement, the cover only fades in place over the screen.
-                let rect = isExpanded || reduceMotion ? Self.landingFrame(in: proxy.size) : start
-                let angle = Angle.degrees(isExpanded && !reduceMotion ? landingAngle : 0)
+                let rect = coverFrame(in: proxy)
 
                 ZStack {
                     backdrop
                         .frame(width: proxy.size.width, height: proxy.size.height)
                         .clipped()
-                        .opacity(isExpanded ? 1 : isLifted ? 0.35 : 0)
+                        .opacity(backdropOpacity)
 
                     animatedCover(size: rect.size)
-                        .rotationEffect(angle)
+                        .rotationEffect(.degrees(isExpanded && !reduceMotion ? landingAngle : 0))
                         .position(x: rect.midX, y: rect.midY)
 
                     if hasLanded, !reduceMotion {
@@ -65,26 +61,43 @@ struct FullscreenCoverOverlay<Cover: View>: View {
         }
         .opacity(reduceMotion && !isExpanded ? 0 : 1)
         .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 20)
-                .onEnded { value in
-                    if value.translation.height > 80 || value.predictedEndTranslation.height > 240 {
-                        close()
-                    }
-                }
-        )
-        .simultaneousGesture(
-            MagnifyGesture()
-                .onChanged { value in
-                    if value.magnification < 0.8 { close() }
-                }
-        )
+        .gesture(swipeDownToClose)
+        .simultaneousGesture(pinchToClose)
         .sensoryFeedback(.impact(weight: .light), trigger: openTrigger)
         .accessibilityAction(.escape) { close() }
         .onAppear(perform: open)
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = idleTimerWasDisabled
         }
+    }
+
+    /// Where the cover is drawn: over its source until it opens, then the landing frame.
+    /// Reduce Motion: no movement, the cover only fades in place over the screen.
+    private func coverFrame(in proxy: GeometryProxy) -> CGRect {
+        guard !isExpanded, !reduceMotion else { return Self.landingFrame(in: proxy.size) }
+        let screen = proxy.frame(in: .global)
+        return source.offsetBy(dx: -screen.minX, dy: -screen.minY)
+    }
+
+    private var backdropOpacity: Double {
+        if isExpanded { return 1 }
+        return isLifted ? 0.35 : 0
+    }
+
+    private var swipeDownToClose: some Gesture {
+        DragGesture(minimumDistance: 20)
+            .onEnded { value in
+                if value.translation.height > 80 || value.predictedEndTranslation.height > 240 {
+                    close()
+                }
+            }
+    }
+
+    private var pinchToClose: some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                if value.magnification < 0.8 { close() }
+            }
     }
 
     /// The cover and its halo, levitating and then landing as it opens.
