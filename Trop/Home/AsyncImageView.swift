@@ -72,6 +72,16 @@ struct AsyncImageView: View {
         anySizeCache.setObject(image, forKey: anySizeKey(for: url))
     }
 
+    /// A saved cover or local file as it is; a remote picture at the ladder rung covering this surface
+    /// (BitChord-style), so rows, cards and headers each share one cache entry.
+    private static func imageURL(for urlString: String, displaySize: CGSize) -> URL? {
+        // Each saved cover gets a new file name, so caching by URL never goes stale.
+        if let file = LocalPlaylistCover.fileURL(for: urlString) { return file }
+        if let file = URL(string: urlString), file.isFileURL { return file }
+        let rung = ArtworkURLs.rung(for: max(displaySize.width, displaySize.height))
+        return URL(string: normalizeThumbnailURL(urlString, pixels: rung))
+    }
+
     private func imageRequest(targetSize: CGSize, scale: CGFloat) -> ImageRequest? {
         guard let urlString = source else { return nil }
         // Zero-size layout passes would otherwise make degenerate cache requests.
@@ -79,19 +89,7 @@ struct AsyncImageView: View {
         let displaySize = targetSize.width > 0 && targetSize.height > 0
             ? CGSize(width: targetSize.width * scale, height: targetSize.height * scale)
             : CGSize(width: fallbackPixels, height: fallbackPixels)
-        let imageURL: URL
-        if let file = LocalPlaylistCover.fileURL(for: urlString) {
-            // Each saved cover gets a new file name, so caching by URL never goes stale.
-            imageURL = file
-        } else if let file = URL(string: urlString), file.isFileURL {
-            imageURL = file
-        } else {
-            // Request the ladder rung covering this surface (BitChord-style),
-            // so rows, cards and headers each share one cache entry.
-            let rung = ArtworkURLs.rung(for: max(displaySize.width, displaySize.height))
-            guard let remote = URL(string: normalizeThumbnailURL(urlString, pixels: rung)) else { return nil }
-            imageURL = remote
-        }
+        guard let imageURL = Self.imageURL(for: urlString, displaySize: displaySize) else { return nil }
         guard contentMode == .fill else { return ImageRequest(url: imageURL) }
         var processors: [any ImageProcessing] = [.resize(size: displaySize, unit: .pixels, contentMode: .aspectFill)]
         // A video's picture becomes a square cover, without its black bars.

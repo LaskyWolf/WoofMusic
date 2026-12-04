@@ -278,14 +278,19 @@ final class HomeViewModel {
         mergeSections()
     }
 
+    /// Back to the feed shown before a chip was picked.
+    private func restoreUnfilteredFeed() {
+        homePage = previousHomePage
+        previousHomePage = nil
+        selectedChip = nil
+        mergeSections()
+    }
+
     func toggleChip(_ chip: HomePage.Chip?) {
         cleanup.chipTask?.cancel()
         if chip == nil || chip?.title == selectedChip?.title {
-            homePage = previousHomePage
-            previousHomePage = nil
-            selectedChip = nil
             isChipLoading = false
-            mergeSections()
+            restoreUnfilteredFeed()
             return
         }
 
@@ -312,12 +317,8 @@ final class HomeViewModel {
                     mergeSections()
                 }
             } catch {
-                guard !Task.isCancelled else { return }
-                guard generation == loadGeneration else { return }
-                homePage = previousHomePage
-                previousHomePage = nil
-                selectedChip = nil
-                mergeSections()
+                guard !Task.isCancelled, generation == loadGeneration else { return }
+                restoreUnfilteredFeed()
             }
         }
     }
