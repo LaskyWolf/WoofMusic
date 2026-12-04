@@ -21,6 +21,52 @@ static NSString *DiscordString(const std::string &value) {
     return [NSString stringWithUTF8String:value.c_str()] ?: @"";
 }
 
+/// The SDK's activity type for the number Swift sends. Unknown numbers mean Playing.
+static discordpp::ActivityTypes DiscordActivityType(NSInteger activityType) {
+    switch (activityType) {
+        case 1: return discordpp::ActivityTypes::Streaming;
+        case 2: return discordpp::ActivityTypes::Listening;
+        case 3: return discordpp::ActivityTypes::Watching;
+        case 4: return discordpp::ActivityTypes::CustomStatus;
+        case 5: return discordpp::ActivityTypes::Competing;
+        default: return discordpp::ActivityTypes::Playing;
+    }
+}
+
+/// Adds the images and their texts. Without any image the activity gets no assets.
+static void SetDiscordAssets(discordpp::Activity &activity, NSString *largeImage, NSString *largeText,
+                             NSString *smallImage, NSString *smallText) {
+    if (!largeImage.length && !smallImage.length) return;
+    discordpp::ActivityAssets assets;
+    if (largeImage.length) assets.SetLargeImage(largeImage.UTF8String);
+    if (largeText.length) assets.SetLargeText(largeText.UTF8String);
+    if (smallImage.length) assets.SetSmallImage(smallImage.UTF8String);
+    if (smallText.length) assets.SetSmallText(smallText.UTF8String);
+    activity.SetAssets(assets);
+}
+
+/// Adds every button that has both a label and a URL.
+static void AddDiscordButtons(discordpp::Activity &activity, NSArray<NSDictionary<NSString *, NSString *> *> *buttons) {
+    for (NSDictionary<NSString *, NSString *> *buttonData in buttons) {
+        NSString *label = buttonData[@"label"];
+        NSString *url = buttonData[@"url"];
+        if (!label.length || !url.length) continue;
+        discordpp::ActivityButton button;
+        button.SetLabel(label.UTF8String);
+        button.SetUrl(url.UTF8String);
+        activity.AddButton(std::move(button));
+    }
+}
+
+/// Adds the start and end times. Zero or less means that time is unknown.
+static void SetDiscordTimestamps(discordpp::Activity &activity, long long startTimeMs, long long endTimeMs) {
+    if (startTimeMs <= 0 && endTimeMs <= 0) return;
+    discordpp::ActivityTimestamps timestamps;
+    if (startTimeMs > 0) timestamps.SetStart(static_cast<uint64_t>(startTimeMs));
+    if (endTimeMs > 0) timestamps.SetEnd(static_cast<uint64_t>(endTimeMs));
+    activity.SetTimestamps(timestamps);
+}
+
 @interface DiscordSocialBridge () {
     std::unique_ptr<Client> _client;
     std::optional<discordpp::AuthorizationCodeVerifier> _verifier;
@@ -225,43 +271,14 @@ static NSString *DiscordString(const std::string &value) {
                        buttons:(NSArray<NSDictionary<NSString *, NSString *> *> *)buttons {
     if (!_client) return;
     discordpp::Activity activity;
-    discordpp::ActivityTypes sdkType = discordpp::ActivityTypes::Playing;
-    switch (activityType) {
-        case 1: sdkType = discordpp::ActivityTypes::Streaming; break;
-        case 2: sdkType = discordpp::ActivityTypes::Listening; break;
-        case 3: sdkType = discordpp::ActivityTypes::Watching; break;
-        case 4: sdkType = discordpp::ActivityTypes::CustomStatus; break;
-        case 5: sdkType = discordpp::ActivityTypes::Competing; break;
-        default: break;
-    }
-    activity.SetType(sdkType);
+    activity.SetType(DiscordActivityType(activityType));
     NSLog(@"[DiscordSocialSDK] sending activity type=%ld", (long)activityType);
     activity.SetName(name.UTF8String ?: "Trop");
     if (details.length) activity.SetDetails(details.UTF8String);
     if (state.length) activity.SetState(state.UTF8String);
-    if (largeImage.length || smallImage.length) {
-        discordpp::ActivityAssets assets;
-        if (largeImage.length) assets.SetLargeImage(largeImage.UTF8String);
-        if (largeText.length) assets.SetLargeText(largeText.UTF8String);
-        if (smallImage.length) assets.SetSmallImage(smallImage.UTF8String);
-        if (smallText.length) assets.SetSmallText(smallText.UTF8String);
-        activity.SetAssets(assets);
-    }
-    for (NSDictionary<NSString *, NSString *> *buttonData in buttons) {
-        NSString *label = buttonData[@"label"];
-        NSString *url = buttonData[@"url"];
-        if (!label.length || !url.length) continue;
-        discordpp::ActivityButton button;
-        button.SetLabel(label.UTF8String);
-        button.SetUrl(url.UTF8String);
-        activity.AddButton(std::move(button));
-    }
-    if (startTimeMs > 0 || endTimeMs > 0) {
-        discordpp::ActivityTimestamps timestamps;
-        if (startTimeMs > 0) timestamps.SetStart(static_cast<uint64_t>(startTimeMs));
-        if (endTimeMs > 0) timestamps.SetEnd(static_cast<uint64_t>(endTimeMs));
-        activity.SetTimestamps(timestamps);
-    }
+    SetDiscordAssets(activity, largeImage, largeText, smallImage, smallText);
+    AddDiscordButtons(activity, buttons);
+    SetDiscordTimestamps(activity, startTimeMs, endTimeMs);
     _client->UpdateRichPresence(std::move(activity), [](discordpp::ClientResult result) {
         if (!result.Successful()) NSLog(@"[DiscordSocialSDK] presence failed: %@", DiscordString(result.ToString()));
     });
