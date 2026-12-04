@@ -31,115 +31,10 @@ struct LastFMSettingsView: View {
         List {
             // Login / Profile — top cell handles both states (mirrors Discord)
             Section("Account") {
-                if isLoggedIn {
-                    HStack(spacing: 14) {
-                        CachedAvatarView(url: avatarURL, size: 56)
-                            .overlay(Circle().stroke(Color.white.opacity(0.08), lineWidth: 1))
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(username.isEmpty ? "Last.fm User" : username).font(.headline)
-                            Text(username.isEmpty ? "Connected to Last.fm" : "@\(username)").font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button("Logout", role: .destructive) {
-                            LastFMIntegration.shared.logout()
-                            isLoggedIn = false
-                            username = ""
-                            avatarURL = nil
-                            lastError = nil
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .tint(.red)
-                    }
-                    .padding(.vertical, 4)
-
-                    if let err = lastError {
-                        Text(err).font(.footnote).foregroundStyle(.red)
-                    }
-                } else {
-                    HStack(spacing: 14) {
-                        Image(systemName: "person.crop.circle.badge.xmark")
-                            .font(.system(size: 36))
-                            .foregroundStyle(.secondary)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Not logged in").font(.headline)
-                            Text("Connect to enable scrobbling").font(.caption).foregroundStyle(.secondary)
-                            if let err = lastError {
-                                Text(err).font(.caption2).foregroundStyle(.red).lineLimit(2)
-                            } else if isBusy {
-                                Text("Authorizing…").font(.caption2).foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer()
-                        if isBusy {
-                            ProgressView()
-                        } else {
-                            Button("Login") {
-                                lastError = nil
-                                isBusy = true
-                                showWebView = true
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
+                if isLoggedIn { loggedInRow } else { loggedOutRow }
             }
-
-            Section {
-                Toggle("Enable Scrobbling", isOn: $scrobblingEnabled)
-                    .disabled(!isLoggedIn)
-                Toggle("Now Playing", isOn: $useNowPlaying)
-                    .disabled(!isLoggedIn || !scrobblingEnabled)
-                Toggle("Sync Likes to Last.fm", isOn: $useSendLikes)
-                    .disabled(!isLoggedIn)
-            } header: {
-                Text("Options")
-            } footer: {
-                Text("Now Playing sends track.start when playback begins. Likes sync with track.love/unlove.")
-            }
-
-            Section {
-                Button {
-                    showMinDurationEditor = true
-                } label: {
-                    HStack {
-                        Text("Minimum Track Duration")
-                        Spacer()
-                        Text(DurationFormat.shortDuration(minDuration)).foregroundStyle(.secondary)
-                    }
-                }
-                .disabled(!scrobblingEnabled)
-
-                Button {
-                    showDelayPercentEditor = true
-                } label: {
-                    HStack {
-                        Text("Scrobble Percent")
-                        Spacer()
-                        Text("\(Int(scrobbleDelayPercent*100))%").foregroundStyle(.secondary)
-                    }
-                }
-                .disabled(!scrobblingEnabled)
-
-                Button {
-                    showDelaySecondsEditor = true
-                } label: {
-                    HStack {
-                        Text("Scrobble Delay Limit")
-                        Spacer()
-                        Text(DurationFormat.shortDuration(scrobbleDelaySeconds)).foregroundStyle(.secondary)
-                    }
-                }
-                .disabled(!scrobblingEnabled)
-            } header: {
-                Text("Scrobble Configuration")
-            } footer: {
-                // swiftlint:disable:next line_length
-                Text("Scrobble after \(Int(scrobbleDelayPercent*100))% of track or \(DurationFormat.shortDuration(scrobbleDelaySeconds)), whichever comes first. Tracks shorter than \(DurationFormat.shortDuration(minDuration)) are ignored.")
-            }
+            optionsSection
+            scrobbleSection
         }
         .navigationTitle("Last.fm")
         .navigationBarTitleDisplayMode(.inline)
@@ -159,36 +54,7 @@ struct LastFMSettingsView: View {
                 isBusy = false
             }
         }
-        .modifier(TextPromptAlert(
-            title: "Minimum Duration",
-            isPresented: $showMinDurationEditor,
-            message: Text("Tracks shorter than this will not be scrobbled (10–60s).")
-        ) {
-            TextField("Seconds", value: $minDuration, format: .number)
-                .keyboardType(.numberPad)
-        })
-        .modifier(TextPromptAlert(
-            title: "Scrobble Percent",
-            isPresented: $showDelayPercentEditor,
-            message: Text("Percentage of track to play before scrobbling.")
-        ) {
-            // Map percent 30–95 via integer 30...95
-            let binding = Binding<Double>(
-                get: { scrobbleDelayPercentStored * 100 },
-                set: { scrobbleDelayPercentStored = $0 / 100 }
-            )
-            // Use custom view not possible in alert; fallback to text field
-            TextField("Percent (30–95)", value: binding, format: .number)
-                .keyboardType(.numberPad)
-        })
-        .modifier(TextPromptAlert(
-            title: "Scrobble Delay",
-            isPresented: $showDelaySecondsEditor,
-            message: Text("Maximum delay before scrobbling (30–360s).")
-        ) {
-            TextField("Seconds", value: $scrobbleDelaySeconds, format: .number)
-                .keyboardType(.numberPad)
-        })
+        .modifier(editorPrompts)
         .onAppear {
             isLoggedIn = LastFMTokenStore.shared.retrieveSessionKey() != nil
             username = LastFMTokenStore.shared.retrieveUsername() ?? ""
@@ -199,6 +65,122 @@ struct LastFMSettingsView: View {
         .onChange(of: username) { _, _ in
             Task { await fetchAvatar() }
         }
+    }
+
+    @ViewBuilder
+    private var loggedInRow: some View {
+        HStack(spacing: 14) {
+            CachedAvatarView(url: avatarURL, size: 56)
+                .overlay(Circle().stroke(Color.white.opacity(0.08), lineWidth: 1))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(username.isEmpty ? "Last.fm User" : username).font(.headline)
+                Text(username.isEmpty ? "Connected to Last.fm" : "@\(username)").font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Logout", role: .destructive) {
+                LastFMIntegration.shared.logout()
+                isLoggedIn = false
+                username = ""
+                avatarURL = nil
+                lastError = nil
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .tint(.red)
+        }
+        .padding(.vertical, 4)
+
+        if let err = lastError {
+            Text(err).font(.footnote).foregroundStyle(.red)
+        }
+    }
+
+    private var loggedOutRow: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "person.crop.circle.badge.xmark")
+                .font(.system(size: 36))
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Not logged in").font(.headline)
+                Text("Connect to enable scrobbling").font(.caption).foregroundStyle(.secondary)
+                if let err = lastError {
+                    Text(err).font(.caption2).foregroundStyle(.red).lineLimit(2)
+                } else if isBusy {
+                    Text("Authorizing…").font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            if isBusy {
+                ProgressView()
+            } else {
+                Button("Login") {
+                    lastError = nil
+                    isBusy = true
+                    showWebView = true
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var optionsSection: some View {
+        Section {
+            Toggle("Enable Scrobbling", isOn: $scrobblingEnabled)
+                .disabled(!isLoggedIn)
+            Toggle("Now Playing", isOn: $useNowPlaying)
+                .disabled(!isLoggedIn || !scrobblingEnabled)
+            Toggle("Sync Likes to Last.fm", isOn: $useSendLikes)
+                .disabled(!isLoggedIn)
+        } header: {
+            Text("Options")
+        } footer: {
+            Text("Now Playing sends track.start when playback begins. Likes sync with track.love/unlove.")
+        }
+    }
+
+    private var scrobbleSection: some View {
+        Section {
+            valueButton("Minimum Track Duration", value: DurationFormat.shortDuration(minDuration)) {
+                showMinDurationEditor = true
+            }
+            valueButton("Scrobble Percent", value: "\(Int(scrobbleDelayPercent*100))%") {
+                showDelayPercentEditor = true
+            }
+            valueButton("Scrobble Delay Limit", value: DurationFormat.shortDuration(scrobbleDelaySeconds)) {
+                showDelaySecondsEditor = true
+            }
+        } header: {
+            Text("Scrobble Configuration")
+        } footer: {
+            // swiftlint:disable:next line_length
+            Text("Scrobble after \(Int(scrobbleDelayPercent*100))% of track or \(DurationFormat.shortDuration(scrobbleDelaySeconds)), whichever comes first. Tracks shorter than \(DurationFormat.shortDuration(minDuration)) are ignored.")
+        }
+    }
+
+    private func valueButton(_ title: String, value: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(value).foregroundStyle(.secondary)
+            }
+        }
+        .disabled(!scrobblingEnabled)
+    }
+
+    /// The three number prompts behind the scrobble rows.
+    private var editorPrompts: EditorPrompts {
+        EditorPrompts(
+            minDuration: $minDuration,
+            delayPercent: $scrobbleDelayPercentStored,
+            delaySeconds: $scrobbleDelaySeconds,
+            showMinDuration: $showMinDurationEditor,
+            showDelayPercent: $showDelayPercentEditor,
+            showDelaySeconds: $showDelaySecondsEditor
+        )
     }
 
     private var scrobbleDelayPercent: Double {
@@ -223,5 +205,48 @@ struct LastFMSettingsView: View {
             UserDefaults.standard.set(url.absoluteString, forKey: avatarCacheKey(username: username))
             await MainActor.run { self.avatarURL = url }
         }
+    }
+}
+
+private struct EditorPrompts: ViewModifier {
+    @Binding var minDuration: Int
+    @Binding var delayPercent: Double
+    @Binding var delaySeconds: Int
+    @Binding var showMinDuration: Bool
+    @Binding var showDelayPercent: Bool
+    @Binding var showDelaySeconds: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(TextPromptAlert(
+                title: "Minimum Duration",
+                isPresented: $showMinDuration,
+                message: Text("Tracks shorter than this will not be scrobbled (10–60s).")
+            ) {
+                TextField("Seconds", value: $minDuration, format: .number)
+                    .keyboardType(.numberPad)
+            })
+            .modifier(TextPromptAlert(
+                title: "Scrobble Percent",
+                isPresented: $showDelayPercent,
+                message: Text("Percentage of track to play before scrobbling.")
+            ) {
+                // Map percent 30–95 via integer 30...95
+                let binding = Binding<Double>(
+                    get: { delayPercent * 100 },
+                    set: { delayPercent = $0 / 100 }
+                )
+                // Use custom view not possible in alert; fallback to text field
+                TextField("Percent (30–95)", value: binding, format: .number)
+                    .keyboardType(.numberPad)
+            })
+            .modifier(TextPromptAlert(
+                title: "Scrobble Delay",
+                isPresented: $showDelaySeconds,
+                message: Text("Maximum delay before scrobbling (30–360s).")
+            ) {
+                TextField("Seconds", value: $delaySeconds, format: .number)
+                    .keyboardType(.numberPad)
+            })
     }
 }
