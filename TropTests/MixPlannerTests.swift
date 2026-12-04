@@ -97,15 +97,40 @@ final class MixPlannerTests: XCTestCase {
         precondition(MixPlanner.sweep(from: 100, to: 10_000, progress: 2) == MixPlanner.sweep(from: 100, to: 10_000, progress: 1), "Sweep overshoots")
     }
 
-    func testPhrasesVocalsAndKeys() {
-        // MixPlanner: a 200 s song at 128 BPM whose last 60 s are analysed, going
-        // quiet at 196 s; the next song at 124 BPM starts after 1.5 s of silence.
-        let period = 60.0 / 128
-        let tail = TrackAnalyzer.Result(soundStart: 0, soundEnd: 56, bpm: 128, firstBeat: 0.2, downbeat: 0.2 + period)
-        let head = TrackAnalyzer.Result(soundStart: 1.5, soundEnd: 45, bpm: 124, firstBeat: 0.1, downbeat: 0.1)
-        guard let mix = MixPlanner.autoMix(duration: 200, tail: tail, tailStart: 140, head: head) else {
-            fatalError("AutoMix: no mix for compatible songs")
-        }
+    // MARK: - Phrases, vocals and keys
+    // A 200 s song at 128 BPM whose last 60 s are analysed, going quiet at 196 s;
+    // the next song at 124 BPM starts after 1.5 s of silence.
+
+    private let period = 60.0 / 128
+    private var tail: TrackAnalyzer.Result {
+        TrackAnalyzer.Result(soundStart: 0, soundEnd: 56, bpm: 128, firstBeat: 0.2, downbeat: 0.2 + period)
+    }
+    private let head = TrackAnalyzer.Result(soundStart: 1.5, soundEnd: 45, bpm: 124, firstBeat: 0.1, downbeat: 0.1)
+
+    /// The outgoing song: 16 loud bars, then a 12-bar outro.
+    private var phrased: TrackAnalyzer.Result {
+        var result = tail
+        result.barEnergy = [Float](repeating: 1, count: 16) + [Float](repeating: 0.5, count: 12)
+        return result
+    }
+
+    /// The incoming song: 8 quiet bars, then a rise.
+    private var rising: TrackAnalyzer.Result {
+        var result = head
+        result.barEnergy = [Float](repeating: 0.3, count: 8) + [Float](repeating: 1, count: 12)
+        return result
+    }
+
+    private var outroTime: Double { 140 + tail.barTime(16) }
+
+    /// The AutoMix from `tail` into `head`; stops the tests when there is none.
+    private func autoMix(_ tail: TrackAnalyzer.Result, _ head: TrackAnalyzer.Result, _ name: String) -> MixPlanner.Mix {
+        guard let mix = MixPlanner.autoMix(duration: 200, tail: tail, tailStart: 140, head: head) else { fatalError(name) }
+        return mix
+    }
+
+    func testPlainSongsMixOnTheBeat() {
+        let mix = autoMix(tail, head, "AutoMix: no mix for compatible songs")
         precondition(mix.beats == 32, "AutoMix: \(String(describing: mix.beats)) beats")
         precondition(mix.fadeStart + mix.fadeLength <= 196 + 1e-9, "AutoMix ends after the song goes quiet")
         let barsFromDownbeat = (mix.fadeStart - (140 + tail.downbeat)) / (4 * period)
@@ -114,60 +139,80 @@ final class MixPlannerTests: XCTestCase {
         let inBar = 4 * 60.0 / 124
         precondition(abs(mix.inStart - (0.1 + inBar)) < 1e-9, "AutoMix: incoming starts at \(mix.inStart)")
         precondition(abs(mix.speed - 128.0 / 124) < 1e-9, "AutoMix: speed \(mix.speed)")
+    }
 
+    func testFarOrBeatlessSongsGetAFade() {
         var far = head
         far.bpm = 100
         precondition(MixPlanner.autoMix(duration: 200, tail: tail, tailStart: 140, head: far) == nil, "AutoMix across 28% tempo gap")
         var beatless = head
         beatless.bpm = nil
         precondition(MixPlanner.autoMix(duration: 200, tail: tail, tailStart: 140, head: beatless) == nil, "AutoMix without a beat")
-
         let fade = MixPlanner.smart(duration: 200, fadeLength: 8, tail: tail, tailStart: 140, head: far)
-        precondition(fade.fadeStart + 8 <= 196 && fade.fadeStart > 196 - 8 - period, "Smart fade at \(fade.fadeStart)")
+        precondition(fade.fadeStart + 8 <= 196, "Smart fade at \(fade.fadeStart)")
+        precondition(fade.fadeStart > 196 - 8 - period, "Smart fade at \(fade.fadeStart)")
         precondition(fade.speed == 1, "Smart fade nudged a 28% tempo gap")
         let plain = MixPlanner.smart(duration: 200, fadeLength: 8, tail: nil, tailStart: 140, head: nil)
         precondition(plain == MixPlanner.Mix(fadeStart: 192, fadeLength: 8, inStart: 0, speed: 1), "Plain fade \(plain)")
-        let cMajor = TrackAnalyzer.Key(pitchClass: 0, isMinor: false)
-        let gMajor = TrackAnalyzer.Key(pitchClass: 7, isMinor: false)
-        let fSharpMajor = TrackAnalyzer.Key(pitchClass: 6, isMinor: false)
-        // Phrase-aware AutoMix: the mix starts at the outro, the incoming rise lands on its end.
-        let bar = 4 * period
-        var phrased = tail
-        phrased.barEnergy = [Float](repeating: 1, count: 16) + [Float](repeating: 0.5, count: 12)
-        var rising = head
-        rising.barEnergy = [Float](repeating: 0.3, count: 8) + [Float](repeating: 1, count: 12)
-        let outroTime = 140 + tail.barTime(16)
-        guard let phraseMix = MixPlanner.autoMix(duration: 200, tail: phrased, tailStart: 140, head: rising) else { fatalError("No phrase mix") }
-        precondition(phraseMix.beats == 32 && abs(phraseMix.fadeStart - outroTime) < 1e-9, "Mix starts at the outro: \(phraseMix)")
-        // Landing the rise on the mix end would start inside the 1.5 s of silence, so it lands on the halfway bar.
+    }
+
+    /// The mix starts at the outro. Landing the rise on the mix end would start
+    /// inside the 1.5 s of silence, so it lands on the halfway bar.
+    func testPhraseMixStartsAtTheOutro() {
+        let phraseMix = autoMix(phrased, rising, "No phrase mix")
+        precondition(phraseMix.beats == 32, "Mix starts at the outro: \(phraseMix)")
+        precondition(abs(phraseMix.fadeStart - outroTime) < 1e-9, "Mix starts at the outro: \(phraseMix)")
         let riseTime = head.barTime(8)
         precondition(abs(phraseMix.inStart - (riseTime - phraseMix.fadeLength * phraseMix.speed / 2)) < 1e-9, "Rise lands halfway: \(phraseMix.inStart)")
+    }
+
+    func testRiseLandsOnTheMixEndWithoutSilence() {
         var noSilence = rising
         noSilence.soundStart = 0
-        guard let fullMix = MixPlanner.autoMix(duration: 200, tail: phrased, tailStart: 140, head: noSilence) else { fatalError("No full mix") }
+        let fullMix = autoMix(phrased, noSilence, "No full mix")
+        let riseTime = head.barTime(8)
         precondition(abs(fullMix.inStart - (riseTime - fullMix.fadeLength * fullMix.speed)) < 1e-9, "Rise lands on the mix end: \(fullMix.inStart)")
-        precondition(phraseMix.duckUntil == nil && phraseMix.keysCompatible == nil, "No vocals or keys known")
+    }
+
+    func testPhraseMixCues() {
+        let phraseMix = autoMix(phrased, rising, "No phrase mix")
+        precondition(phraseMix.duckUntil == nil, "No vocals or keys known")
+        precondition(phraseMix.keysCompatible == nil, "No vocals or keys known")
         let phraseCues = MixPlanner.cues(for: phraseMix, tail: phrased, tailStart: 140, head: rising)
         precondition(phraseCues == MixPlanner.Cues(outFalling: true, outHigh: false, inRising: true, longOutro: true), "Cues \(phraseCues)")
-        // Vocals: the start steps back off a sung bar; singing on both sides shortens and ducks.
+    }
+
+    /// The start steps back off a sung bar.
+    func testMixStartsOffASungBar() {
         var sung = phrased
         sung.barVocal = [Float](repeating: 0, count: 28)
         sung.barVocal[16] = 1
-        guard let shifted = MixPlanner.autoMix(duration: 200, tail: sung, tailStart: 140, head: rising) else { fatalError("No shifted mix") }
-        precondition(abs(shifted.fadeStart - (outroTime - bar)) < 1e-9 && shifted.duckUntil == nil, "Start moved off the vocal: \(shifted)")
+        let shifted = autoMix(sung, rising, "No shifted mix")
+        precondition(abs(shifted.fadeStart - (outroTime - 4 * period)) < 1e-9, "Start moved off the vocal: \(shifted)")
+        precondition(shifted.duckUntil == nil, "Start moved off the vocal: \(shifted)")
+    }
+
+    /// Singing on both sides shortens the mix and ducks the incoming song.
+    func testVocalsOnBothSidesShortenAndDuck() {
+        var sung = phrased
         sung.barVocal = [Float](repeating: 1, count: 28)
         var singing = rising
         singing.barVocal = [Float](repeating: 1, count: 20)
-        guard let ducked = MixPlanner.autoMix(duration: 200, tail: sung, tailStart: 140, head: singing) else { fatalError("No ducked mix") }
-        precondition(ducked.beats == 8 && abs((ducked.duckUntil ?? 0) - 0.75) < 1e-9, "Vocals on both sides: \(ducked)")
-        // Keys: a clash drops the longest mix.
+        let ducked = autoMix(sung, singing, "No ducked mix")
+        precondition(ducked.beats == 8, "Vocals on both sides: \(ducked)")
+        precondition(abs((ducked.duckUntil ?? 0) - 0.75) < 1e-9, "Vocals on both sides: \(ducked)")
+    }
+
+    /// A key clash drops the longest mix.
+    func testKeyClashShortensTheMix() {
         var keyed = phrased
-        keyed.key = cMajor
+        keyed.key = TrackAnalyzer.Key(pitchClass: 0, isMinor: false)
         var farKey = rising
-        farKey.key = fSharpMajor
-        guard let clashMix = MixPlanner.autoMix(duration: 200, tail: keyed, tailStart: 140, head: farKey) else { fatalError("No key clash mix") }
-        precondition(clashMix.beats == 16 && clashMix.keysCompatible == false, "Key clash shortens: \(clashMix)")
-        farKey.key = gMajor
+        farKey.key = TrackAnalyzer.Key(pitchClass: 6, isMinor: false)
+        let clashMix = autoMix(keyed, farKey, "No key clash mix")
+        precondition(clashMix.beats == 16, "Key clash shortens: \(clashMix)")
+        precondition(clashMix.keysCompatible == false, "Key clash shortens: \(clashMix)")
+        farKey.key = TrackAnalyzer.Key(pitchClass: 7, isMinor: false)
         precondition(MixPlanner.autoMix(duration: 200, tail: keyed, tailStart: 140, head: farKey)?.keysCompatible == true, "Neighbour keys")
     }
 
