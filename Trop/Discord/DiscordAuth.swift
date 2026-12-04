@@ -32,7 +32,7 @@ final class DiscordAuth {
     }
 
     private func performTokenExchange(grantType: String, extra: [String: String]) async throws -> DiscordAuthResult {
-        guard let url = URL(string: DiscordDefaults.oauthToken) else { throw DiscordAuthError.networkFailure(URLError(.badURL)) }
+        guard let url = URL(string: DiscordDefaults.tokenURL) else { throw DiscordAuthError.networkFailure(URLError(.badURL)) }
         let request = Self.tokenRequest(url, grantType: grantType, extra: extra)
         let data: Data
         let httpResponse: HTTPURLResponse

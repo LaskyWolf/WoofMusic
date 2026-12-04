@@ -10,7 +10,7 @@ import Foundation
 enum DiscordDefaults {
     static let appId: String = "1563918327238107187"
 
-    static let oauthToken = "https://discord.com/api/v10/oauth2/token"
+    static let tokenURL = "https://discord.com/api/v10/oauth2/token"
 
     // Optional local-only support for applications that require confidential
     // token exchange. Native builds should normally use PKCE without this.
