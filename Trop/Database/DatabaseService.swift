@@ -199,9 +199,9 @@ extension DatabaseService {
     /// Saves a play and returns its id, or nil if this play was already saved.
     func addEvent(songId: String, playTimeMs: Int64) async throws -> Int? {
         try await dbPool.write { db -> Int? in
-            try Event(id: nil, songId: songId, timestamp: Date(), playTime: playTimeMs)
+            try PlayEvent(id: nil, songId: songId, timestamp: Date(), playTime: playTimeMs)
                 .insert(db, onConflict: .ignore)
-            // `Event` doesn't get its id back. When nothing is saved, SQLite still gives the previous row's.
+            // `PlayEvent` doesn't get its id back. When nothing is saved, SQLite still gives the previous row's.
             return db.changesCount > 0 ? Int(db.lastInsertedRowID) : nil
         }
     }
@@ -244,7 +244,7 @@ extension DatabaseService {
                     sql: "INSERT OR IGNORE INTO deleted_play (song_id, timestamp) SELECT song_id, timestamp FROM event WHERE id = ?",
                     arguments: [id])
             }
-            _ = try Event.deleteAll(db, keys: ids)
+            _ = try PlayEvent.deleteAll(db, keys: ids)
         }
     }
 }
@@ -425,13 +425,13 @@ extension DatabaseService {
 
 extension DatabaseService {
     struct HistoryEntry: Sendable, Hashable {
-        var event: Event
+        var event: PlayEvent
         var song: SongEntity?
     }
 
     func fetchHistory(limit: Int = 50) async throws -> [HistoryEntry] {
         try await dbPool.read { db in
-            let events = try Event
+            let events = try PlayEvent
                 .order(Column("timestamp").desc)
                 .limit(limit)
                 .fetchAll(db)

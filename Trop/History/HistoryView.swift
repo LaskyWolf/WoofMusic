@@ -10,7 +10,7 @@ import SwiftUI
 struct HistoryScreenView: View {
     @State private var viewModel = HistoryViewModel()
     @State private var isSelecting = false
-    @State private var selectedEvents: Set<Event> = []
+    @State private var selectedEvents: Set<PlayEvent> = []
     @State private var query = ""
 
     private var displayableDays: [HistoryDay] {
@@ -29,7 +29,7 @@ struct HistoryScreenView: View {
     }
 
     /// Only plays from this app can be selected and deleted.
-    private var allEvents: [Event] {
+    private var allEvents: [PlayEvent] {
         displayableDays.flatMap(\.rows).compactMap(\.event)
     }
 
@@ -172,7 +172,7 @@ struct HistoryScreenView: View {
         }
     }
 
-    private func localRow(_ song: SongItem, event: Event) -> some View {
+    private func localRow(_ song: SongItem, event: PlayEvent) -> some View {
         let isSelected = selectedEvents.contains(event)
         return SongRowView(
             song: song,

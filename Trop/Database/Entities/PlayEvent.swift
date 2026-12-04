@@ -1,5 +1,5 @@
 //
-// Event.swift
+// PlayEvent.swift
 // Trop
 //
 // Created by 686udjie on 30/06/2026.
@@ -8,7 +8,8 @@
 import Foundation
 import GRDB
 
-struct Event: Codable, Hashable, FetchableRecord, PersistableRecord {
+/// One play of a song, a row of the `event` table that History and stats read.
+struct PlayEvent: Codable, Hashable, FetchableRecord, PersistableRecord {
     var id: Int?
     var songId: String
     var timestamp: Date

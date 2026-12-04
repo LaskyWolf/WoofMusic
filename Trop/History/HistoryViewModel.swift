@@ -12,7 +12,7 @@ import GRDB
 /// so it can be deleted) or one only YouTube Music knows about.
 struct HistoryRow: Identifiable {
     let song: SongItem
-    var event: Event?
+    var event: PlayEvent?
     var id: String { event.map { "e\($0.id ?? 0)" } ?? "r\(song.videoId)" }
 }
 
@@ -79,7 +79,7 @@ final class HistoryViewModel {
         }
     }
 
-    func deleteEvents(_ events: [Event]) async {
+    func deleteEvents(_ events: [PlayEvent]) async {
         let ids = events.compactMap(\.id)
         try? await db.deleteEvents(ids: ids)
         await loadLocal()
