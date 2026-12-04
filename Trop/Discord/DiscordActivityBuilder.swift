@@ -69,7 +69,12 @@ struct DiscordPresenceSettings: Equatable {
 
 enum DiscordActivityBuilder {
     private typealias Button = (label: String?, url: String?)
-    private typealias Lines = (state: String, details: String?, button1: Button, button2: Button)
+    private struct Lines {
+        let state: String
+        let details: String?
+        let button1: Button
+        let button2: Button
+    }
 
     static func build(song: SongItem, startTimestamp: Int64, endTimestamp: Int64?, settings: DiscordPresenceSettings) -> DiscordActivity {
         let artist = artistName(of: song)
@@ -104,20 +109,20 @@ enum DiscordActivityBuilder {
 
     /// Simple mode: the song's own title and artist, with the default buttons.
     private static func defaultLines(song: SongItem, artist: String) -> Lines {
-        (state: artist,
-         details: song.title,
-         button1: (DiscordDefaults.button1Label, "\(DiscordDefaults.youtubeWatchUrl)\(song.videoId)"),
-         button2: (DiscordDefaults.button2Label, DiscordDefaults.button2Url))
+        Lines(state: artist,
+              details: song.title,
+              button1: (DiscordDefaults.button1Label, "\(DiscordDefaults.youtubeWatchUrl)\(song.videoId)"),
+              button2: (DiscordDefaults.button2Label, DiscordDefaults.button2Url))
     }
 
     /// Advanced mode: the user's templates and buttons, filled in for this song.
     private static func customLines(song: SongItem, artist: String, settings: DiscordPresenceSettings) -> Lines {
-        (state: render(settings.stateTemplate, or: DiscordDefaults.stateTemplate, song: song, artist: artist),
-         details: render(settings.detailsTemplate, or: DiscordDefaults.detailsTemplate, song: song, artist: artist),
-         button1: render(settings.button1, defaultLabel: DiscordDefaults.button1Label,
-                         defaultURL: DiscordDefaults.button1UrlTemplate, song: song, artist: artist),
-         button2: render(settings.button2, defaultLabel: DiscordDefaults.button2Label,
-                         defaultURL: DiscordDefaults.button2Url, song: song, artist: artist))
+        Lines(state: render(settings.stateTemplate, or: DiscordDefaults.stateTemplate, song: song, artist: artist),
+              details: render(settings.detailsTemplate, or: DiscordDefaults.detailsTemplate, song: song, artist: artist),
+              button1: render(settings.button1, defaultLabel: DiscordDefaults.button1Label,
+                              defaultURL: DiscordDefaults.button1UrlTemplate, song: song, artist: artist),
+              button2: render(settings.button2, defaultLabel: DiscordDefaults.button2Label,
+                              defaultURL: DiscordDefaults.button2Url, song: song, artist: artist))
     }
 
     /// An empty activity name shows the artist; templates apply only in advanced mode.
