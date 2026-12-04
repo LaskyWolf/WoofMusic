@@ -263,26 +263,30 @@ struct SecondaryActionsRow: View {
             ZStack(alignment: .topTrailing) {
                 PanelToggle(isOn: $showQueue, symbol: "list.bullet", glyph: .stackIn, label: "Queue")
 
-                Button {
-                    isRepeatOn.toggle()
-                } label: {
-                    Image(systemName: isRepeatOn ? "repeat.1" : "repeat")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(isRepeatOn ? .white : .white.opacity(0.7))
-                        .contentTransition(.symbolEffect(.replace))
-                        .glyphMotion(isRepeatOn ? .repeatOneTurn : .repeatTurn, trigger: isRepeatOn)
-                        .frame(width: 22, height: 22)
-                        .background(isRepeatOn ? Circle().fill(.white.opacity(0.15)) : Circle().fill(.clear))
-                }
-                .buttonStyle(IconPressStyle(disc: .white))
-                .sensoryFeedback(.selection, trigger: isRepeatOn)
-                .accessibilityLabel("Repeat this song")
-                .accessibilityValue(isRepeatOn ? "On" : "Off")
+                repeatButton
                 .offset(x: 4, y: -4)
             }
             .frame(maxWidth: .infinity)
         }
         .padding(.vertical, 16)
+    }
+
+    private var repeatButton: some View {
+        Button {
+            isRepeatOn.toggle()
+        } label: {
+            Image(systemName: isRepeatOn ? "repeat.1" : "repeat")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(isRepeatOn ? .white : .white.opacity(0.7))
+                .contentTransition(.symbolEffect(.replace))
+                .glyphMotion(isRepeatOn ? .repeatOneTurn : .repeatTurn, trigger: isRepeatOn)
+                .frame(width: 22, height: 22)
+                .background(isRepeatOn ? Circle().fill(.white.opacity(0.15)) : Circle().fill(.clear))
+        }
+        .buttonStyle(IconPressStyle(disc: .white))
+        .sensoryFeedback(.selection, trigger: isRepeatOn)
+        .accessibilityLabel("Repeat this song")
+        .accessibilityValue(isRepeatOn ? "On" : "Off")
     }
 }
 

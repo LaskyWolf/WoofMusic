@@ -25,6 +25,12 @@ final class YTItemTests: XCTestCase {
         return renderer
     }
 
+    func testEpisodeSplitsViewsFromDate() {
+        let episode = EpisodeItem.from(row(title: "Ep 4", subtitle: ["Mar 3, 2026", " • ", "12K views", " • ", "45:10"], videoId: "ep4"))
+        XCTAssertEqual(episode?.publishDate, "Mar 3, 2026")
+        XCTAssertEqual(episode?.viewsText, "12K views")
+    }
+
     func testAlbumTakesItsYear() {
         let album = YTItem.fromResponsiveListItem(row(
             title: "Night Drive", subtitle: ["Album", " • ", "Mira Vale", " • ", "2021"], browseId: "MPREb_1", pageType: "MUSIC_PAGE_TYPE_ALBUM"
