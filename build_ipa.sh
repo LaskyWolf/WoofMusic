@@ -263,8 +263,14 @@ fi
 # RUN_APP_TESTS=1 runs the TropAppTests target on an iPhone simulator instead of
 # building the IPA. The Discord SDK is left out: its args point at the device slice.
 if [ "${RUN_APP_TESTS:-0}" = "1" ]; then
-    SIMULATOR_ID="$(xcrun simctl list devices available iPhone -j | python3 -c \
-        'import json,sys; print(next(d["udid"] for r, ds in json.load(sys.stdin)["devices"].items() if "iOS" in r for d in ds))')"
+    # An iPhone from the newest iOS runtime: older runtimes may not work with this Xcode.
+    SIMULATOR_ID="$(xcrun simctl list devices available iPhone -j | python3 -c '
+import json, re, sys
+devices = json.load(sys.stdin)["devices"]
+runtimes = [r for r in devices if "iOS" in r and devices[r]]
+newest = max(runtimes, key=lambda r: [int(n) for n in re.findall(r"[0-9]+", r.split("iOS")[-1])])
+print(devices[newest][0]["udid"])')"
+    echo "Testing on simulator $SIMULATOR_ID"
     xcodebuild -project "$WORKING_LOCATION/$PROJECT_NAME.xcodeproj" \
         -scheme "$PROJECT_NAME" \
         -configuration Debug \
