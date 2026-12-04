@@ -25,26 +25,7 @@ struct AppearanceSettingsView: View {
             }
 
             Section {
-                LazyVGrid(columns: columns, spacing: 14) {
-                    ForEach(AccentPreset.all) { preset in
-                        Button {
-                            applyAppIcon(for: preset)
-                        } label: {
-                            ZStack {
-                                Circle()
-                                    .fill(preset.color)
-                                    .frame(width: 34, height: 34)
-                                if settings.accentName == preset.name {
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 13, weight: .bold))
-                                        .foregroundStyle(.white)
-                                }
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(preset.name)
-                    }
-                }
+                accentGrid
                 .padding(.vertical, 4)
             } header: {
                 Text("Accent Color")
@@ -94,6 +75,29 @@ struct AppearanceSettingsView: View {
         .navigationTitle("Appearance")
         .navigationBarTitleDisplayMode(.inline)
         .miniPlayerTracksScroll()
+    }
+
+    private var accentGrid: some View {
+        LazyVGrid(columns: columns, spacing: 14) {
+            ForEach(AccentPreset.all) { preset in
+                Button {
+                    applyAppIcon(for: preset)
+                } label: {
+                    ZStack {
+                        Circle()
+                            .fill(preset.color)
+                            .frame(width: 34, height: 34)
+                        if settings.accentName == preset.name {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(.white)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(preset.name)
+            }
+        }
     }
 
     /// Applies the selected accent and selects its bundled alternate app icon.
