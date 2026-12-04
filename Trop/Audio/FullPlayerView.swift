@@ -370,39 +370,12 @@ struct FullPlayerView: View {
         )
         .padding(.bottom, 16)
 
-        // Takes its room from the cover area above, and grows out of
-        // the speed chip: its top centre sits right under the chip.
-        if showsSpeedDial {
-            PlaybackSpeedDial(onClose: closeSpeedDial)
-                .scaleEffect(isSpeedDialFolding ? 0.08 : 1, anchor: .top)
-                .opacity(isSpeedDialFolding ? 0 : 1)
-                .padding(.horizontal, 22)
-                .padding(.bottom, 12)
-                .transition(reduceMotion ? .opacity : .scale(scale: 0.08, anchor: .top).combined(with: .opacity))
-                .accessibilityAction(.escape, closeSpeedDial)
-        }
+        if showsSpeedDial { speedDial }
 
         Color.clear.frame(height: 8)
 
-        PlaybackControlsRow(
-            isPlaying: np.isPlaying,
-            hasPrevious: np.hasPrevious,
-            hasNext: np.hasNext,
-            onPrevious: { skip(.previous) },
-            onPlayPause: { player.togglePlayPause() },
-            onNext: { skip(.next) },
-            hidesPlayPause: karaokeReplacesPlay || radioReplacesPlay
-        )
-        // The karaoke mascot takes the play button's place.
-        .overlay {
-            KaraokeCountdownOverlay(
-                trigger: LyricsState.shared.karaokeGreeting,
-                isOn: LyricsState.shared.karaokeGreetingIsOn,
-                replacesPlayButton: $karaokeReplacesPlay
-            )
-        }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { controlsFrame.rect = $0 }
-        .padding(.bottom, 8)
+        transportRow
+            .padding(.bottom, 8)
 
         PlayerVolumeSlider()
 
@@ -417,6 +390,39 @@ struct FullPlayerView: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { secondaryFrame.rect = $0 }
 
         Color.clear.frame(height: 8)
+    }
+
+    /// Takes its room from the cover area above, and grows out of
+    /// the speed chip: its top centre sits right under the chip.
+    private var speedDial: some View {
+        PlaybackSpeedDial(onClose: closeSpeedDial)
+            .scaleEffect(isSpeedDialFolding ? 0.08 : 1, anchor: .top)
+            .opacity(isSpeedDialFolding ? 0 : 1)
+            .padding(.horizontal, 22)
+            .padding(.bottom, 12)
+            .transition(reduceMotion ? .opacity : .scale(scale: 0.08, anchor: .top).combined(with: .opacity))
+            .accessibilityAction(.escape, closeSpeedDial)
+    }
+
+    /// Previous, play/pause and next. The karaoke mascot takes the play button's place.
+    private var transportRow: some View {
+        PlaybackControlsRow(
+            isPlaying: np.isPlaying,
+            hasPrevious: np.hasPrevious,
+            hasNext: np.hasNext,
+            onPrevious: { skip(.previous) },
+            onPlayPause: { player.togglePlayPause() },
+            onNext: { skip(.next) },
+            hidesPlayPause: karaokeReplacesPlay || radioReplacesPlay
+        )
+        .overlay {
+            KaraokeCountdownOverlay(
+                trigger: LyricsState.shared.karaokeGreeting,
+                isOn: LyricsState.shared.karaokeGreetingIsOn,
+                replacesPlayButton: $karaokeReplacesPlay
+            )
+        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { controlsFrame.rect = $0 }
     }
 
     private var playerHandle: some View {
