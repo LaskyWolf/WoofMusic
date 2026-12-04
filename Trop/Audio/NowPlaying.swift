@@ -469,10 +469,18 @@ final class NowPlaying {
         currentTime = duration
         // The device that sent this song here still plays it, so no other one may follow.
         if let videoId, Devices.shared.arrivalFailed(videoId, "The song ended first.") { return }
-        if let finishedId = videoId,
-           duration >= 600 || musicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" {
-            Task { await EpisodePlaybackStore.shared.markPlayed(videoId: finishedId) }
-        }
+        if let videoId { markEpisodePlayed(videoId) }
+        playAfterEnd(of: videoId)
+    }
+
+    /// Long plays and podcast episodes remember that they were heard to the end.
+    private func markEpisodePlayed(_ videoId: String) {
+        guard duration >= 600 || musicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" else { return }
+        Task { await EpisodePlaybackStore.shared.markPlayed(videoId: videoId) }
+    }
+
+    /// What follows a finished song: the sleep timer, repeat, the queue, a similar song or nothing.
+    private func playAfterEnd(of videoId: String?) {
         if SleepTimer.shared.stopsAtSongEnd {
             SleepTimer.shared.finishAtSongEnd()
             pauseAfterLastSong()

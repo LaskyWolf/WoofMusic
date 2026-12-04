@@ -337,8 +337,15 @@ extension PlayerController {
         let chains = tiers.map {
             filterChain(loudness: currentLoudnessDb, echoDelay: currentEchoDelay, includesBass: $0.bass, includesEffects: $0.effects)
         }
-        let gapless = SettingsStore.shared.gaplessPlayback
-        let result = withMpv { mpv -> (accepted: Int, error: Int32) in
+        guard let result = setFirstAcceptedChain(chains, gapless: SettingsStore.shared.gaplessPlayback) else { return }
+        let accepted = result.accepted < tiers.count ? tiers[result.accepted] : (bass: false, effects: false)
+        dropRejectedFilters(bass: accepted.bass, effects: accepted.effects)
+        if result.error < 0 { logChainFailure(chains.last, error: result.error) }
+    }
+
+    /// Tries each chain in turn; the index of the one mpv took (`chains.count` when none) and the last error.
+    private func setFirstAcceptedChain(_ chains: [String], gapless: Bool) -> (accepted: Int, error: Int32)? {
+        withMpv { mpv -> (accepted: Int, error: Int32) in
             mpv_set_property_string(mpv, "gapless-audio", gapless ? "yes" : "no")
             var error: Int32 = 0
             for (index, chain) in chains.enumerated() {
@@ -347,14 +354,13 @@ extension PlayerController {
             }
             return (chains.count, error)
         }
-        guard let result else { return }
-        let accepted = result.accepted < tiers.count ? tiers[result.accepted] : (bass: false, effects: false)
-        dropRejectedFilters(bass: accepted.bass, effects: accepted.effects)
-        // Logged once: the same settings fail the same way on every song.
-        if result.error < 0, !hasLoggedChainFailure, let chain = chains.last {
-            hasLoggedChainFailure = true
-            Log.player.error("Failed to set af chain '\(chain)': mpv error \(result.error)")
-        }
+    }
+
+    /// Logged once: the same settings fail the same way on every song.
+    private func logChainFailure(_ chain: String?, error: Int32) {
+        guard !hasLoggedChainFailure, let chain else { return }
+        hasLoggedChainFailure = true
+        Log.player.error("Failed to set af chain '\(chain)': mpv error \(error)")
     }
 
     /// Remembers which filters mpv lacks, so later chains and mixes leave them out.
