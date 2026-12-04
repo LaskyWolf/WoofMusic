@@ -53,14 +53,16 @@ assert "interval = Duration.seconds(5 * 60)" in session, "a playing session must
 assert "newAt(after: [last, unsaved]" in session, "two sessions must not get the same `at`"
 assert "Devices.shared.isArriving" in (root / "Trop/Audio/Crossfade.swift").read_text(), "no crossfade during a move"
 assert in_order(
-    function(now_playing, "stopped("), "Devices.shared.arrivalFailed", "return", "SleepTimer", "isRepeatOn", "playNext("
+    function(now_playing, "stopped("), "Devices.shared.arrivalFailed", "return", "playAfterEnd("
+) and in_order(
+    function(now_playing, "playAfterEnd("), "SleepTimer", "isRepeatOn", "playNext("
 ), "a moved song that ends must not start another one"
 for name in ("setPaused(_ paused:", "stop()"):
     assert "wasPlayingBeforeInterruption = false" in function(player, name), "a paused song must stay paused after a call"
 assert in_order(
     re.search(r"func handleFileLoaded\(.*?\n    }\n", (root / player).read_text(), re.S)[0],
-    "Task { @MainActor", "entry >= self.lastEntry", "return", "self.pendingVideoId", "self.desiredPlaying", "isLoadingTrack = false"
-), "a late event must not count as the next song's, and a pause must not be undone"
+    "Task { @MainActor", "entry >= self.lastEntry", "return", "self.pendingVideoId", "self.unpauseIfWanted()", "isLoadingTrack = false"
+) and "desiredPlaying" in function(player, "unpauseIfWanted("), "a late event must not count as the next song's, and a pause must not be undone"
 assert in_order(
     re.search(r"    @MainActor\n.*?func resolveAndPlay\(.*?\n    }\n", (root / "Trop/Audio/PlaybackManager.swift").read_text(), re.S)[0],
     "pausedWhileLoading = startsPaused", "await"
