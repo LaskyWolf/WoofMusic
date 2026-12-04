@@ -66,37 +66,44 @@ final class ActivityStore {
     /// Fetches the releases again. A call during a load waits for that load.
     func refresh() async {
         if let loading { return await loading.value }
-        let task = Task {
-            let items = await ReleaseFeed.items(seen: Self.savedIds(Self.seenKey))
-            let history = (try? await DatabaseService.shared.fetchHistory(limit: Self.historyLimit)) ?? []
-            // A cancelled load is partial: keep what is shown.
-            guard !Task.isCancelled else { return }
-            guard let items else {
-                // Failed (offline, signed out): keep what is shown, and the next check tries again.
-                if sections == nil { sections = [] }
-                return
-            }
-            let heard = await Self.heard(items, in: history.compactMap(\.song))
-            if !heard.isEmpty { Self.save(heard, under: Self.heardKey) }
-            let heardIds = Self.savedIds(Self.heardKey)
-            // Entries opened while this load ran are in the saved ids, not in `items`.
-            let seenIds = Self.savedIds(Self.seenKey)
-            let known = unreadIds
-            let current = items.filter { !heardIds.contains($0.id) }.map { item in
-                var item = item
-                item.isRead = item.isRead || seenIds.contains(item.id)
-                return item
-            }
-            withAnimation(.snappy) {
-                sections = current.isEmpty ? [] : [ActivitySection(title: "New releases", items: current)]
-            }
-            if !unreadIds.isSubset(of: known) { arrivals += 1 }
-            loadedAt = Date()
-            Self.clearNotifications(heardIds.union(seenIds))
-        }
+        let task = Task { await reload() }
         loading = task
         await task.value
         loading = nil
+    }
+
+    private func reload() async {
+        let items = await ReleaseFeed.items(seen: Self.savedIds(Self.seenKey))
+        let history = (try? await DatabaseService.shared.fetchHistory(limit: Self.historyLimit)) ?? []
+        // A cancelled load is partial: keep what is shown.
+        guard !Task.isCancelled else { return }
+        guard let items else {
+            // Failed (offline, signed out): keep what is shown, and the next check tries again.
+            if sections == nil { sections = [] }
+            return
+        }
+        let heard = await Self.heard(items, in: history.compactMap(\.song))
+        if !heard.isEmpty { Self.save(heard, under: Self.heardKey) }
+        let heardIds = Self.savedIds(Self.heardKey)
+        // Entries opened while this load ran are in the saved ids, not in `items`.
+        let seenIds = Self.savedIds(Self.seenKey)
+        let known = unreadIds
+        let current = Self.unheard(items, heardIds: heardIds, seenIds: seenIds)
+        withAnimation(.snappy) {
+            sections = current.isEmpty ? [] : [ActivitySection(title: "New releases", items: current)]
+        }
+        if !unreadIds.isSubset(of: known) { arrivals += 1 }
+        loadedAt = Date()
+        Self.clearNotifications(heardIds.union(seenIds))
+    }
+
+    /// Releases not yet played, marked read when they were opened.
+    private static func unheard(_ items: [ActivityItem], heardIds: Set<String>, seenIds: Set<String>) -> [ActivityItem] {
+        items.filter { !heardIds.contains($0.id) }.map { item in
+            var item = item
+            item.isRead = item.isRead || seenIds.contains(item.id)
+            return item
+        }
     }
 
     /// Off the main thread: it compares every entry with hundreds of plays.
