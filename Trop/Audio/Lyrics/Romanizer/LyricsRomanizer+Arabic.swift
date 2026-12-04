@@ -12,7 +12,7 @@ import Foundation
 /// sun/moon letters, ta marbuta word-final "a".
 /// Unpointed lyrics get inferred vowels from matres (ا = a, medial و = u,
 /// non-initial ي = i) plus an epenthetic "a" between consonants, because
-/// consonant-only output is unreadable (مرحبا → marhaba, not mrhba).
+/// consonant-only output is unreadable (مرحبا → marahaba, not mrhba).
 extension LyricsRomanizer {
     static func romanizeArabic(_ text: String) -> String {
         let scalars = Array(text.unicodeScalars)

@@ -31,7 +31,7 @@ enum LyricsRomanizer {
     typealias Phoneme = (text: String, isVowel: Bool)
 
     /// Interleaves an epenthetic vowel between adjacent consonant phonemes
-    /// so unvowelled words stay pronounceable (Arabic mrhba → marhaba,
+    /// so unvowelled words stay pronounceable (Arabic mrhba → marahaba,
     /// Hebrew mshchr → meshecher).
     static func insertEpenthetic(
         in phonemes: [Phoneme],
