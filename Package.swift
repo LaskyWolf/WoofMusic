@@ -46,6 +46,7 @@ let package = Package(
                 "Trop/Detail/PodcastPageParser.swift",
                 "Trop/History/ShelfDates.swift",
                 "Trop/Home/CrateDigRound.swift",
+                "Trop/ListenTogether/ListenTogetherProtocol.swift",
                 "Trop/Networking/Models/HomePage.swift",
                 "Trop/Networking/Models/HomePageParser.swift",
                 "Trop/Networking/Models/YTItem.swift",

@@ -346,26 +346,19 @@ final class ListenTogether {
 
     // MARK: - Messages
 
-    // swiftlint:disable:next cyclomatic_complexity function_body_length
     private func handleMessage(_ type: String, _ payload: Data) throws {
-        switch type {
-        case LTMessage.serverCapabilities:
-            switch pendingRequest {
-            case .create(let name): connection?.send(LTMessage.createRoom, LTCreateRoom(username: name))
-            case .join(let code, let name):
-                connection?.send(LTMessage.joinRoom, LTJoinRoom(roomCode: code, username: name))
-                status = .waitingForApproval
-            case .reconnect(let token): connection?.send(LTMessage.reconnect, LTReconnect(sessionToken: token))
-            case nil: break
-            }
-            pendingRequest = nil
+        if try handleRoomMessage(type, payload) { return }
+        if try handleMemberMessage(type, payload) { return }
+        try handleSyncMessage(type, payload)
+    }
 
-        case LTMessage.roomCreated:
-            enter(try LTJoined.decode(.created, payload))
-        case LTMessage.joinApproved:
-            enter(try LTJoined.decode(.approved, payload))
-        case LTMessage.reconnected:
-            enter(try LTJoined.decode(.reconnected, payload))
+    /// Entering, leaving and keeping the room. False when `type` is not one of these.
+    private func handleRoomMessage(_ type: String, _ payload: Data) throws -> Bool {
+        switch type {
+        case LTMessage.serverCapabilities: sendPendingRequest()
+        case LTMessage.roomCreated: enter(try LTJoined.decode(.created, payload))
+        case LTMessage.joinApproved: enter(try LTJoined.decode(.approved, payload))
+        case LTMessage.reconnected: enter(try LTJoined.decode(.reconnected, payload))
         case LTMessage.joinRejected:
             let reason = try LTNotice(decoding: payload).code
             notice = reason.isEmpty ? "The host didn't let you in." : "The host didn't let you in: \(reason)"
@@ -374,7 +367,21 @@ final class ListenTogether {
             let reason = try LTNotice(decoding: payload).code
             notice = reason.isEmpty ? "The host removed you from the room." : "Removed from the room: \(reason)"
             leaveQuietly()
+        case LTMessage.pong: handlePong(try LTPong(decoding: payload))
+        case LTMessage.serverRestarting:
+            let eta = Double(try LTServerRestarting(decoding: payload).etaMs) / 1000
+            if let token = sessionToken {
+                leavingForRestart(token: token, after: max(1, eta) + Double.random(in: 0...2))
+            }
+        case LTMessage.error: handleServerError(try LTNotice(decoding: payload))
+        default: return false
+        }
+        return true
+    }
 
+    /// Join requests and who is in the room. False when `type` is not one of these.
+    private func handleMemberMessage(_ type: String, _ payload: Data) throws -> Bool {
+        switch type {
         case LTMessage.joinRequest:
             let request = try LTUserEvent(decoding: payload)
             joinRequests.removeAll { $0.userId == request.userId }
@@ -393,9 +400,15 @@ final class ListenTogether {
             if let index = users.firstIndex(where: { $0.userId == user.userId }) {
                 users[index].isConnected = type == LTMessage.userReconnected
             }
-        case LTMessage.hostChanged:
-            setHost(try LTUserEvent(decoding: payload).userId)
+        case LTMessage.hostChanged: setHost(try LTUserEvent(decoding: payload).userId)
+        default: return false
+        }
+        return true
+    }
 
+    /// Playback, queue and suggestions. Unknown types are ignored.
+    private func handleSyncMessage(_ type: String, _ payload: Data) throws {
+        switch type {
         case LTMessage.syncPlayback:
             let playback = try LTPlayback(decoding: payload)
             isHost ? hostReceived(playback) : guestApply(playback)
@@ -404,39 +417,41 @@ final class ListenTogether {
             if isGuest {
                 guestLoad(state.currentTrack, queue: state.queue, revision: 0)
             }
-
-        case LTMessage.suggestionReceived:
-            suggestions.append(try LTSuggestion.decode(.received, payload))
+        case LTMessage.suggestionReceived: suggestions.append(try LTSuggestion.decode(.received, payload))
         case LTMessage.suggestionApproved:
             let track = try LTSuggestion.decode(.approved, payload).track
             if !isHost { notice = "The host added \(track.title)." }
         case LTMessage.suggestionRejected:
             if !isHost { notice = "The host passed on your suggestion." }
-        case LTMessage.suggestionSubmitted:
-            notice = "Suggestion sent to the host."
-
-        case LTMessage.pong:
-            handlePong(try LTPong(decoding: payload))
-        case LTMessage.serverRestarting:
-            let eta = Double(try LTServerRestarting(decoding: payload).etaMs) / 1000
-            if let token = sessionToken {
-                leavingForRestart(token: token, after: max(1, eta) + Double.random(in: 0...2))
-            }
-        case LTMessage.error:
-            let error = try LTNotice(decoding: payload)
-            Log.player.warning("Listen Together error \(error.code): \(error.message)")
-            // Races the next message repairs on its own.
-            if ["stale_action", "stale_track", "sync_rate_limited"].contains(error.code) { return }
-            if status == .reconnecting {
-                notice = "The room has closed."
-                leaveQuietly()
-                return
-            }
-            notice = error.message.isEmpty ? error.code : error.message
-            if status == .waitingForApproval || status == .connecting { leaveQuietly() }
-        default:
-            break
+        case LTMessage.suggestionSubmitted: notice = "Suggestion sent to the host."
+        default: break
         }
+    }
+
+    /// The server is ready: send the create, join or reconnect the user asked for.
+    private func sendPendingRequest() {
+        switch pendingRequest {
+        case .create(let name): connection?.send(LTMessage.createRoom, LTCreateRoom(username: name))
+        case .join(let code, let name):
+            connection?.send(LTMessage.joinRoom, LTJoinRoom(roomCode: code, username: name))
+            status = .waitingForApproval
+        case .reconnect(let token): connection?.send(LTMessage.reconnect, LTReconnect(sessionToken: token))
+        case nil: break
+        }
+        pendingRequest = nil
+    }
+
+    private func handleServerError(_ error: LTNotice) {
+        Log.player.warning("Listen Together error \(error.code): \(error.message)")
+        // Races the next message repairs on its own.
+        if ["stale_action", "stale_track", "sync_rate_limited"].contains(error.code) { return }
+        if status == .reconnecting {
+            notice = "The room has closed."
+            leaveQuietly()
+            return
+        }
+        notice = error.message.isEmpty ? error.code : error.message
+        if status == .waitingForApproval || status == .connecting { leaveQuietly() }
     }
 
     private func enter(_ joined: LTJoined) {
