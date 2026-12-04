@@ -49,51 +49,9 @@ struct FullscreenCoverOverlay<Cover: View>: View {
                         .clipped()
                         .opacity(isExpanded ? 1 : isLifted ? 0.35 : 0)
 
-                    ZStack {
-                        halo(size: rect.size)
-                        coverCard(size: rect.size)
-                    }
-                    // 0–0.5 s: levitates in place, shaking and glowing, with a puff of motes.
-                    // 0.5 s on: during the flight it lands past the angle, swings back a
-                    // little and settles, while the lift and the glow fade out.
-                    .keyframeAnimator(initialValue: OpeningMotion(), trigger: openTrigger) { content, motion in
-                        levitating(content, reduceMotion ? OpeningMotion() : motion, size: rect.size)
-                    } keyframes: { _ in
-                        KeyframeTrack(\.angle) {
-                            CubicKeyframe(-3.0, duration: 0.15)
-                            CubicKeyframe(2.0, duration: 0.13)
-                            CubicKeyframe(0.0, duration: 0.22)
-                            CubicKeyframe(landingAngle * 0.5, duration: 0.22)
-                            CubicKeyframe(landingAngle * -0.25, duration: 0.18)
-                            SpringKeyframe(0.0, duration: 0.35, spring: .smooth)
-                        }
-                        KeyframeTrack(\.lift) {
-                            CubicKeyframe(-16.0, duration: 0.15)
-                            CubicKeyframe(-8.0, duration: 0.13)
-                            CubicKeyframe(-12.0, duration: 0.22)
-                            CubicKeyframe(0.0, duration: 0.4)
-                        }
-                        KeyframeTrack(\.scale) {
-                            CubicKeyframe(1.04, duration: 0.15)
-                            LinearKeyframe(1.04, duration: 0.35)
-                            CubicKeyframe(1.0, duration: 0.4)
-                        }
-                        KeyframeTrack(\.glow) {
-                            CubicKeyframe(0.7, duration: 0.15)
-                            CubicKeyframe(0.6, duration: 0.13)
-                            LinearKeyframe(0.6, duration: 0.22)
-                            CubicKeyframe(0.0, duration: 0.4)
-                        }
-                        KeyframeTrack(\.glowHue) {
-                            LinearKeyframe(0.0, duration: 0.15)
-                            LinearKeyframe(1.0, duration: 0.13)
-                        }
-                        KeyframeTrack(\.burst) {
-                            LinearKeyframe(1.0, duration: 0.6)
-                        }
-                    }
-                    .rotationEffect(angle)
-                    .position(x: rect.midX, y: rect.midY)
+                    animatedCover(size: rect.size)
+                        .rotationEffect(angle)
+                        .position(x: rect.midX, y: rect.midY)
 
                     if hasLanded, !reduceMotion {
                         FloatingMotes()
@@ -103,20 +61,7 @@ struct FullscreenCoverOverlay<Cover: View>: View {
             }
             .ignoresSafeArea()
 
-            Button {
-                player.togglePlayPause()
-            } label: {
-                PlayPauseGlyph(isPlaying: np.isPlaying, size: 22, color: .white)
-                    .frame(width: 56, height: 56)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: Circle())
-            .accessibilityLabel(np.isPlaying ? "Pause" : "Play")
-            .padding(24)
-            .opacity(hasLanded ? 1 : 0)
-            .scaleEffect(hasLanded ? 1 : 0.6)
-            .allowsHitTesting(hasLanded)
+            playPauseButton
         }
         .opacity(reduceMotion && !isExpanded ? 0 : 1)
         .contentShape(Rectangle())
@@ -140,6 +85,70 @@ struct FullscreenCoverOverlay<Cover: View>: View {
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = idleTimerWasDisabled
         }
+    }
+
+    /// The cover and its halo, levitating and then landing as it opens.
+    private func animatedCover(size: CGSize) -> some View {
+        ZStack {
+            halo(size: size)
+            coverCard(size: size)
+        }
+        // 0–0.5 s: levitates in place, shaking and glowing, with a puff of motes.
+        // 0.5 s on: during the flight it lands past the angle, swings back a
+        // little and settles, while the lift and the glow fade out.
+        .keyframeAnimator(initialValue: OpeningMotion(), trigger: openTrigger) { content, motion in
+            levitating(content, reduceMotion ? OpeningMotion() : motion, size: size)
+        } keyframes: { _ in
+            KeyframeTrack(\.angle) {
+                CubicKeyframe(-3.0, duration: 0.15)
+                CubicKeyframe(2.0, duration: 0.13)
+                CubicKeyframe(0.0, duration: 0.22)
+                CubicKeyframe(landingAngle * 0.5, duration: 0.22)
+                CubicKeyframe(landingAngle * -0.25, duration: 0.18)
+                SpringKeyframe(0.0, duration: 0.35, spring: .smooth)
+            }
+            KeyframeTrack(\.lift) {
+                CubicKeyframe(-16.0, duration: 0.15)
+                CubicKeyframe(-8.0, duration: 0.13)
+                CubicKeyframe(-12.0, duration: 0.22)
+                CubicKeyframe(0.0, duration: 0.4)
+            }
+            KeyframeTrack(\.scale) {
+                CubicKeyframe(1.04, duration: 0.15)
+                LinearKeyframe(1.04, duration: 0.35)
+                CubicKeyframe(1.0, duration: 0.4)
+            }
+            KeyframeTrack(\.glow) {
+                CubicKeyframe(0.7, duration: 0.15)
+                CubicKeyframe(0.6, duration: 0.13)
+                LinearKeyframe(0.6, duration: 0.22)
+                CubicKeyframe(0.0, duration: 0.4)
+            }
+            KeyframeTrack(\.glowHue) {
+                LinearKeyframe(0.0, duration: 0.15)
+                LinearKeyframe(1.0, duration: 0.13)
+            }
+            KeyframeTrack(\.burst) {
+                LinearKeyframe(1.0, duration: 0.6)
+            }
+        }
+    }
+
+    private var playPauseButton: some View {
+        Button {
+            player.togglePlayPause()
+        } label: {
+            PlayPauseGlyph(isPlaying: np.isPlaying, size: 22, color: .white)
+                .frame(width: 56, height: 56)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: Circle())
+        .accessibilityLabel(np.isPlaying ? "Pause" : "Play")
+        .padding(24)
+        .opacity(hasLanded ? 1 : 0)
+        .scaleEffect(hasLanded ? 1 : 0.6)
+        .allowsHitTesting(hasLanded)
     }
 
     /// A large square, centred and slightly above the middle of the screen.
