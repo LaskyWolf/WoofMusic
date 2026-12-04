@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-source = (root / "Trop/Sync/PlayWeek.swift").read_text()
+source = (root / "Trop/Core/Sync/PlayWeek.swift").read_text()
 
 # Times keep their exact millisecond both ways.
 read_sql, write_sql = (re.search(rf'static let {name} =\s+"(.+)"\n', source)[1] for name in ("timeSQL", "timestampSQL"))
@@ -82,5 +82,5 @@ print("PASS: the account name's test vector")
 '''
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory) / "main.swift"
-    path.write_text((root / "Trop/Sync/SyncState.swift").read_text() + source + checks)
+    path.write_text((root / "Trop/Core/Sync/SyncState.swift").read_text() + source + checks)
     subprocess.run([swift, str(path), str(root / "scripts/play_sync_cases.json")], cwd=directory, check=True)
