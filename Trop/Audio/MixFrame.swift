@@ -208,4 +208,25 @@ struct MixFrame: Equatable {
             last = position
         }
     }
+
+    /// How far a beat mix has got (0...1): counted on the outgoing song's position when the
+    /// beats are locked, by the wall clock otherwise or once the outgoing song has ended.
+    struct BeatCounter {
+        let fadeStart: Double
+        let period: Double
+        let beats: Int
+        let locked: Bool
+        var loopClock: LoopClock?
+
+        /// The mix progress, and the outgoing position it was counted on (nil when counted by the clock).
+        mutating func progress(
+            positions: (outgoing: Double, incoming: Double)?,
+            wallSeconds: Double
+        ) -> (t: Double, outPosition: Double?) {
+            if let position = positions?.outgoing { loopClock?.track(position) }
+            let outPosition = locked ? positions.map { $0.outgoing + (loopClock?.offset ?? 0) } : nil
+            let elapsedBeats = outPosition.map { ($0 - fadeStart) / period } ?? wallSeconds / period
+            return (min(1, max(0, elapsedBeats / Double(beats))), outPosition)
+        }
+    }
 }

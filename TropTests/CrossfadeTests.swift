@@ -98,4 +98,28 @@ final class CrossfadeTests: XCTestCase {
         clock.track(9.8)
         XCTAssertEqual(clock.offset, 4)
     }
+
+    func testBeatCounterUsesTheSongWhenLockedAndTheClockOtherwise() {
+        var locked = MixFrame.BeatCounter(fadeStart: 100, period: 0.5, beats: 16, locked: true, loopClock: nil)
+        let half = locked.progress(positions: (outgoing: 104, incoming: 4), wallSeconds: 1)
+        XCTAssertEqual(half.t, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(half.outPosition, 104)
+        // The outgoing song has ended: count by the clock.
+        XCTAssertEqual(locked.progress(positions: nil, wallSeconds: 2).t, 0.25, accuracy: 1e-9)
+
+        var timed = MixFrame.BeatCounter(fadeStart: 100, period: 0.5, beats: 16, locked: false, loopClock: nil)
+        let byClock = timed.progress(positions: (outgoing: 104, incoming: 4), wallSeconds: 2)
+        XCTAssertEqual(byClock.t, 0.25, accuracy: 1e-9)
+        XCTAssertNil(byClock.outPosition)
+        XCTAssertEqual(timed.progress(positions: nil, wallSeconds: 60).t, 1)
+    }
+
+    func testBeatCounterAddsLoopJumpsToThePosition() {
+        var counter = MixFrame.BeatCounter(
+            fadeStart: 100, period: 0.5, beats: 16, locked: true, loopClock: MixFrame.LoopClock(length: 2)
+        )
+        _ = counter.progress(positions: (outgoing: 101.9, incoming: 1), wallSeconds: 0)
+        let afterJump = counter.progress(positions: (outgoing: 100.1, incoming: 2), wallSeconds: 0)
+        XCTAssertEqual(afterJump.outPosition ?? 0, 102.1, accuracy: 1e-9)
+    }
 }

@@ -119,11 +119,7 @@ final class Crossfade {
 
     func tick() {
         let np = NowPlaying.shared
-        if failedFor != nil, failedFor != np.videoId { failedFor = nil }
-        if let id = np.videoId, songSettings?.songId != id {
-            let settings = SettingsStore.shared
-            songSettings = (id, settings.autoMixEnabled, settings.crossfadeEnabled, settings.crossfadeSeconds)
-        }
+        followSong(np.videoId)
         if phase == .fading {
             // Play Next or a reorder changed what follows: the mix can still be called off.
             if !promoted, let plan, np.nextSong?.videoId != plan.toId { reset(reason: "queue changed") }
@@ -138,6 +134,14 @@ final class Crossfade {
         }
         guard np.isPlaying else { return }
         advance(at: np.currentTime, from: songs.current, to: songs.next, duration: np.duration)
+    }
+
+    /// A new song clears the last failure and takes the transition settings of this moment.
+    private func followSong(_ id: String?) {
+        if failedFor != nil, failedFor != id { failedFor = nil }
+        guard let id, songSettings?.songId != id else { return }
+        let settings = SettingsStore.shared
+        songSettings = (id, settings.autoMixEnabled, settings.crossfadeEnabled, settings.crossfadeSeconds)
     }
 
     /// The playing song and the next one, when a transition may join them.
@@ -308,27 +312,13 @@ final class Crossfade {
 
         let tailStart = max(0, duration - Self.tailSeconds)
         let wantsAutoMix = songSettings?.autoMix == true
-        var autoMix = wantsAutoMix
-            ? MixPlanner.autoMix(duration: duration, tail: outInfo, tailStart: tailStart, head: inInfo)
-            : nil
-        var fallback = wantsAutoMix && autoMix == nil ? Self.autoMixBlocker(tail: outInfo, head: inInfo) : nil
-        // Analysis took too long (slow stream, first decode): a mix begun
-        // past its start would jump to its end. A plain fade may still fit.
         let now = player.currentTime
-        if let late = autoMix, late.fadeStart < now + Self.minLead {
-            fallback = "finished too late for the mix (resolve \(resolveSeconds)s, analysis \(analysisSeconds)s)"
-            autoMix = nil
-        }
-        let mix = autoMix ?? MixPlanner.smart(
-            duration: duration,
-            fadeLength: songSettings?.seconds ?? 6,
-            tail: outInfo,
-            tailStart: tailStart,
-            head: inInfo
-        )
+        let timing = "resolve \(resolveSeconds)s, analysis \(analysisSeconds)s"
+        let (mix, fallback) = pickMix(duration: duration, tailStart: tailStart, tail: outInfo, head: inInfo,
+                                      wantsAutoMix: wantsAutoMix, now: now, timing: timing)
         if mix.fadeStart < now + Self.minLead {
             failPlan(for: current, to: next,
-                     outcome: "finished too late (resolve \(resolveSeconds)s, analysis \(analysisSeconds)s), \(Int(duration - now))s left",
+                     outcome: "finished too late (\(timing)), \(Int(duration - now))s left",
                      log: "too late, \(Int(duration - now))s left in the song")
             return
         }
@@ -344,6 +334,31 @@ final class Crossfade {
             mix: mix, style: style, echoDelay: inInfo?.beatPeriod, duration: duration, fallback: fallback
         )
         phase = .planned
+    }
+
+    /// AutoMix when it is on and fits, otherwise a smart crossfade, with why AutoMix was given up.
+    private func pickMix(
+        duration: Double, tailStart: Double, tail: TrackAnalyzer.Result?, head: TrackAnalyzer.Result?,
+        wantsAutoMix: Bool, now: Double, timing: String
+    ) -> (mix: MixPlanner.Mix, fallback: String?) {
+        var autoMix = wantsAutoMix
+            ? MixPlanner.autoMix(duration: duration, tail: tail, tailStart: tailStart, head: head)
+            : nil
+        var fallback = wantsAutoMix && autoMix == nil ? Self.autoMixBlocker(tail: tail, head: head) : nil
+        // Analysis took too long (slow stream, first decode): a mix begun
+        // past its start would jump to its end. A plain fade may still fit.
+        if let late = autoMix, late.fadeStart < now + Self.minLead {
+            fallback = "finished too late for the mix (\(timing))"
+            autoMix = nil
+        }
+        let mix = autoMix ?? MixPlanner.smart(
+            duration: duration,
+            fadeLength: songSettings?.seconds ?? 6,
+            tail: tail,
+            tailStart: tailStart,
+            head: head
+        )
+        return (mix, fallback)
     }
 
     /// No transition this time: the song ends normally.
@@ -466,33 +481,22 @@ final class Crossfade {
         var bassSwapped = false
         var lastSpeed = mix.speed
         var lastLockUpdate = Date.distantPast
-        var loopClock = loop.map { MixFrame.LoopClock(length: $0.bar.upperBound - $0.bar.lowerBound) }
+        var counter = MixFrame.BeatCounter(
+            fadeStart: mix.fadeStart, period: period, beats: beats, locked: locked,
+            loopClock: loop.map { MixFrame.LoopClock(length: $0.bar.upperBound - $0.bar.lowerBound) }
+        )
         var style = plan.style
 
         while !Task.isCancelled {
-            // mpv dropped the effect filters mid-song: without them the dry
-            // cut and sweeps go nowhere, so the mix carries on by volume alone.
-            if style.needsEffectFilters, !player.hasEffectFilters {
-                Log.player.warning("AutoMix style \(style.rawValue) lost its filters mid-mix; finishing as a blend")
-                style = .blend
-            }
-            let wallBeats = Date().timeIntervalSince(start) / period
+            style = keepFiltersOrBlend(style)
             let positions = outgoingFinished ? nil : player.positions(outgoing, incoming)
-            if let position = positions?.outgoing { loopClock?.track(position) }
-            let outPosition = locked ? positions.map { $0.outgoing + (loopClock?.offset ?? 0) } : nil
             // Once the outgoing song has ended, its position stops; count by the clock.
-            let elapsedBeats = outPosition.map { ($0 - mix.fadeStart) / period } ?? wallBeats
-            let t = min(1, max(0, elapsedBeats / Double(beats)))
+            let (t, outPosition) = counter.progress(positions: positions, wallSeconds: Date().timeIntervalSince(start))
 
             apply(MixFrame.at(style, t: t, beats: beats, duck: MixFrame.duck(mix, t: t), strength: effectStrength))
-            if !bassSwapped, t >= 0.5 {
-                bassSwapped = true
-                setBass(incoming, gain: 0)
-                setBass(outgoing, gain: Self.bassCut)
-            }
-            if !promoted, t >= 0.5 { promote() }
+            if t >= 0.5 { passHalfway(bassSwapped: &bassSwapped, incoming: incoming, outgoing: outgoing) }
 
-            if locked, let positions, let outPosition, Date().timeIntervalSince(lastLockUpdate) >= 0.25 {
+            if let positions, let outPosition, Date().timeIntervalSince(lastLockUpdate) >= 0.25 {
                 lastLockUpdate = Date()
                 lastSpeed = lockBeat(mix, outgoing: outPosition, incoming: positions.incoming, deck: incoming, speed: lastSpeed)
             }
@@ -507,6 +511,24 @@ final class Crossfade {
             guard !Task.isCancelled else { return }
         }
         complete(speed: lastSpeed)
+    }
+
+    /// mpv dropped the effect filters mid-song: without them the dry
+    /// cut and sweeps go nowhere, so the mix carries on by volume alone.
+    private func keepFiltersOrBlend(_ style: MixPlanner.Style) -> MixPlanner.Style {
+        guard style.needsEffectFilters, !player.hasEffectFilters else { return style }
+        Log.player.warning("AutoMix style \(style.rawValue) lost its filters mid-mix; finishing as a blend")
+        return .blend
+    }
+
+    /// Halfway: the bass moves to the incoming song, which becomes the current song.
+    private func passHalfway(bassSwapped: inout Bool, incoming: MpvDeck, outgoing: MpvDeck) {
+        if !bassSwapped {
+            bassSwapped = true
+            setBass(incoming, gain: 0)
+            setBass(outgoing, gain: Self.bassCut)
+        }
+        if !promoted { promote() }
     }
 
     /// Loops the outgoing song's last whole bar while the next song comes in.
