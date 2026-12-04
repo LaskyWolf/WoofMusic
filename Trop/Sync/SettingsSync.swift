@@ -71,24 +71,36 @@ final class SettingsSync {
             lastSync = nil
             return
         }
+        guard captureChange(reason, code: code), shouldBegin(reason, code: code) else { return }
+        task?.cancel()
+        begin(code)
+    }
+
+    /// Shows the saved last sync for the code; a `.changed` start also saves
+    /// the settings as they are now. False when nothing really changed.
+    private func captureChange(_ reason: Reason, code: String) -> Bool {
         var saved = load(code)
         if lastSync != saved.lastSync { lastSync = saved.lastSync }
-        if reason == .changed {
-            let before = saved.sync
-            saved.sync.capture(SyncedSetting.values(), defaults: SyncedSetting.defaults, now: Self.now)
-            // A sync changes settings too, and those aren't new.
-            guard saved.sync != before else { return }
-            save(saved)
-        }
-        if SyncAccount.shared.isLost, reason != .asked { return }
+        guard reason == .changed else { return true }
+        let before = saved.sync
+        saved.sync.capture(SyncedSetting.values(), defaults: SyncedSetting.defaults, now: Self.now)
+        // A sync changes settings too, and those aren't new.
+        guard saved.sync != before else { return false }
+        save(saved)
+        return true
+    }
+
+    /// Not for a lost code unless asked, not while the same code is syncing,
+    /// and not when the app opens shortly after the last sync.
+    private func shouldBegin(_ reason: Reason, code: String) -> Bool {
+        if SyncAccount.shared.isLost, reason != .asked { return false }
         if running == code {
             // It may already be past the setting that just changed.
             if reason != .opened { runsAgain = true }
-            return
+            return false
         }
-        if reason == .opened, state == .idle, let lastSync, abs(lastSync.timeIntervalSinceNow) < Self.pause { return }
-        task?.cancel()
-        begin(code)
+        if reason == .opened, state == .idle, let lastSync, abs(lastSync.timeIntervalSinceNow) < Self.pause { return false }
+        return true
     }
 
     /// Before the app closes, a change that's still waiting is saved and synced.

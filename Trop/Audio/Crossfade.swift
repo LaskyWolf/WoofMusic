@@ -488,17 +488,31 @@ final class Crossfade {
             apply(MixFrame.at(style, t: t, beats: beats, duck: MixFrame.duck(mix, t: t), strength: effectStrength))
             if t >= 0.5 { passHalfway(bassSwapped: &bassSwapped, incoming: incoming, outgoing: outgoing) }
 
-            if let positions, let outPosition, Date().timeIntervalSince(lastLockUpdate) >= 0.25 {
-                lastLockUpdate = Date()
-                lastSpeed = lockBeat(mix, outgoing: outPosition, incoming: positions.incoming, deck: incoming, speed: lastSpeed)
-            }
-
-            // Safety net if positions stop moving for another reason.
-            if t >= 1 || Date().timeIntervalSince(start) > mix.fadeLength / mix.speed + 5 { break }
+            lastSpeed = relockIfDue(
+                mix, positions: positions, outPosition: outPosition, deck: incoming, speed: lastSpeed, lastUpdate: &lastLockUpdate
+            )
+            if Self.beatMixDone(mix, t: t, since: start) { break }
             try? await Task.sleep(for: .milliseconds(50))
         }
         guard !Task.isCancelled else { return }
         await finishBeatMix(plan, style: style, period: period, speed: lastSpeed, outgoing: outgoing, incoming: incoming)
+    }
+
+    /// Beat lock at most four times a second, and only while both positions are known.
+    /// Returns the speed now set.
+    private func relockIfDue(
+        _ mix: MixPlanner.Mix, positions: (outgoing: Double, incoming: Double)?, outPosition: Double?,
+        deck: MpvDeck, speed: Double, lastUpdate: inout Date
+    ) -> Double {
+        guard let positions, let outPosition, Date().timeIntervalSince(lastUpdate) >= 0.25 else { return speed }
+        lastUpdate = Date()
+        return lockBeat(mix, outgoing: outPosition, incoming: positions.incoming, deck: deck, speed: speed)
+    }
+
+    /// The mix is over at full progress, or past its length plus a safety margin
+    /// in case positions stop moving for another reason.
+    private static func beatMixDone(_ mix: MixPlanner.Mix, t: Double, since start: Date) -> Bool {
+        t >= 1 || Date().timeIntervalSince(start) > mix.fadeLength / mix.speed + 5
     }
 
     /// Counted in the outgoing song's beats, with the incoming beat locked to them. Off for a timed

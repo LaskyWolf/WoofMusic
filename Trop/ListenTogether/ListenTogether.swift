@@ -556,27 +556,14 @@ final class ListenTogether {
         let np = NowPlaying.shared
         guard let videoId = np.videoId, let song = np.currentSong, song.videoId == videoId else { return }
         if LocalSong.isLocal(videoId) {
-            // The others don't have this file, so the room waits for the next song.
-            if sentPlaying, let sentTrackId {
-                sendTransport(.pause, trackId: sentTrackId, position: lastPosition?.seconds ?? 0)
-            }
-            sentPlaying = false
+            pauseRoomForLocalSong()
             return
         }
         let upcoming = np.upcomingSongs(prefixLimit: Self.maxQueue).filter { !LocalSong.isLocal($0.videoId) }
         let queueIds = upcoming.map(\.videoId)
 
         if videoId != sentTrackId {
-            var change = action(.changeTrack)
-            change.track = Self.track(for: song, duration: np.duration)
-            change.queue = upcoming.map { Self.track(for: $0) }
-            change.replaceQueue = true
-            connection?.send(LTMessage.playbackAction, change)
-            sentTrackId = videoId
-            // change_track leaves the room paused at 0; play follows once loaded.
-            sentPlaying = false
-            sentQueueIds = queueIds
-            lastPosition = nil
+            hostChangeTrack(to: song, duration: np.duration, upcoming: upcoming)
             return
         }
         if queueIds != sentQueueIds {
@@ -586,7 +573,34 @@ final class ListenTogether {
             sentQueueIds = queueIds
         }
         guard !np.isLoadingTrack else { return }
+        hostSendTransport(videoId: videoId, np: np)
+    }
 
+    /// The others don't have a local file, so the room waits for the next song.
+    private func pauseRoomForLocalSong() {
+        if sentPlaying, let sentTrackId {
+            sendTransport(.pause, trackId: sentTrackId, position: lastPosition?.seconds ?? 0)
+        }
+        sentPlaying = false
+    }
+
+    /// Sends the new song with the whole queue, replacing the room's.
+    private func hostChangeTrack(to song: SongItem, duration: Double, upcoming: [SongItem]) {
+        var change = action(.changeTrack)
+        change.track = Self.track(for: song, duration: duration)
+        change.queue = upcoming.map { Self.track(for: $0) }
+        change.replaceQueue = true
+        connection?.send(LTMessage.playbackAction, change)
+        sentTrackId = song.videoId
+        // change_track leaves the room paused at 0; play follows once loaded.
+        sentPlaying = false
+        sentQueueIds = upcoming.map(\.videoId)
+        lastPosition = nil
+    }
+
+    /// Play/pause when it changed, else a seek when the position jumped
+    /// further than the clock explains.
+    private func hostSendTransport(videoId: String, np: NowPlaying) {
         let position = np.currentTime
         if np.isPlaying != sentPlaying {
             sendTransport(np.isPlaying ? .play : .pause, trackId: videoId, position: position)

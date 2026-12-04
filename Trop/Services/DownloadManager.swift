@@ -157,28 +157,38 @@ final class DownloadManager: ObservableObject {
             Self.reconcile(databaseTracks, in: dir)
         }.value
 
-        var rebuilt = plan.kept
-        var orphans: [DownloadedTrackEntity] = []
-        for orphan in plan.orphans {
-            let entity = await adoptedEntity(for: orphan)
-            orphans.append(entity)
-            rebuilt[entity.id] = entity
-        }
+        let orphans = await adoptedEntities(for: plan.orphans)
+        var rebuilt = plan.kept.merging(orphans.map { ($0.id, $0) }) { _, adopted in adopted }
         let missing = plan.missing
         await persistReconciliation(missing: missing, pathFixes: plan.pathFixes, orphans: orphans)
+        keepConcurrentChanges(in: &rebuilt, since: before)
 
-        // Keep downloads registered or deleted while this reload was suspended.
+        for track in missing where rebuilt[track.id] == nil { DownloadCovers.shared.remove(track.id) }
+        apply(rebuilt)
+        isLoaded = true
+        loadCovers()
+    }
+
+    /// Library rows for the orphaned files, adopted one at a time in scan order.
+    private func adoptedEntities(for orphans: [ReconcilePlan.Orphan]) async -> [DownloadedTrackEntity] {
+        var entities: [DownloadedTrackEntity] = []
+        for orphan in orphans {
+            entities.append(await adoptedEntity(for: orphan))
+        }
+        return entities
+    }
+
+    /// Keeps downloads registered or deleted while a reload was suspended:
+    /// `before` is the library when the reload started.
+    private func keepConcurrentChanges(
+        in rebuilt: inout [String: DownloadedTrackEntity], since before: [String: DownloadedTrackEntity]
+    ) {
         for (id, track) in tracksById where before[id] != track {
             rebuilt[id] = track
         }
         for id in before.keys where tracksById[id] == nil {
             rebuilt.removeValue(forKey: id)
         }
-
-        for track in missing where rebuilt[track.id] == nil { DownloadCovers.shared.remove(track.id) }
-        apply(rebuilt)
-        isLoaded = true
-        loadCovers()
     }
 
     /// A library row for a file found in Downloads without one.

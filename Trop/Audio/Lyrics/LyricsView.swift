@@ -803,40 +803,45 @@ private struct KaraokeRenderer: TextRenderer {
     var time: TimeInterval
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        let runs = layout.flatMap { $0 }
         var wordWidth: [Int: CGFloat] = [:]
-        for line in layout {
-            for run in line {
-                if let timing = run[KaraokeWordTiming.self] {
-                    wordWidth[timing.index, default: 0] += run.typographicBounds.rect.width
-                }
-            }
+        for run in runs {
+            guard let timing = run[KaraokeWordTiming.self] else { continue }
+            wordWidth[timing.index, default: 0] += run.typographicBounds.rect.width
         }
         var drawnWidth: [Int: CGFloat] = [:]
-        for line in layout {
-            for run in line {
-                guard let timing = run[KaraokeWordTiming.self] else {
-                    context.draw(run)
-                    continue
-                }
-                let progress = min(1, max(0, (time - timing.start) / max(timing.end - timing.start, 0.01)))
-                let rect = run.typographicBounds.rect
-                let before = drawnWidth[timing.index, default: 0]
-                drawnWidth[timing.index] = before + rect.width
-                let sungWidth = progress * wordWidth[timing.index, default: rect.width] - before
-                if progress >= 1 || sungWidth >= rect.width {
-                    context.draw(run)
-                    continue
-                }
-                var upcoming = context
-                upcoming.opacity = 0.35
-                upcoming.draw(run)
-                guard sungWidth > 0 else { continue }
-                var sung = context
-                // Tall clip so only the horizontal edge cuts glyphs.
-                sung.clip(to: Path(CGRect(x: rect.minX, y: rect.minY - rect.height,
-                                          width: sungWidth, height: rect.height * 3)))
-                sung.draw(run)
+        for run in runs {
+            guard let timing = run[KaraokeWordTiming.self] else {
+                context.draw(run)
+                continue
             }
+            let width = run.typographicBounds.rect.width
+            let before = drawnWidth[timing.index, default: 0]
+            drawnWidth[timing.index] = before + width
+            drawWordRun(run, timing: timing, sungBefore: before,
+                        wordWidth: wordWidth[timing.index, default: width], in: &context)
         }
+    }
+
+    /// One run of a word: `sungBefore` is the word's width already drawn in
+    /// earlier runs, so the sung part continues where the previous run stopped.
+    private func drawWordRun(_ run: Text.Layout.Run, timing: KaraokeWordTiming, sungBefore before: CGFloat,
+                             wordWidth: CGFloat, in context: inout GraphicsContext) {
+        let progress = min(1, max(0, (time - timing.start) / max(timing.end - timing.start, 0.01)))
+        let rect = run.typographicBounds.rect
+        let sungWidth = progress * wordWidth - before
+        if progress >= 1 || sungWidth >= rect.width {
+            context.draw(run)
+            return
+        }
+        var upcoming = context
+        upcoming.opacity = 0.35
+        upcoming.draw(run)
+        guard sungWidth > 0 else { return }
+        var sung = context
+        // Tall clip so only the horizontal edge cuts glyphs.
+        sung.clip(to: Path(CGRect(x: rect.minX, y: rect.minY - rect.height,
+                                  width: sungWidth, height: rect.height * 3)))
+        sung.draw(run)
     }
 }

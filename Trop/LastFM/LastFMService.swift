@@ -254,49 +254,60 @@ final class LastFMService: @unchecked Sendable {
             Log.lastfm.warning("fetchAvatarURL: API keys not configured")
             return nil
         }
-        var comps = URLComponents(string: LastFMDefaults.baseUrl)
-        comps?.queryItems = [
-            URLQueryItem(name: "method", value: "user.getInfo"),
-            URLQueryItem(name: "user", value: trimmed),
-            URLQueryItem(name: "api_key", value: LastFMDefaults.apiKey),
-            URLQueryItem(name: "format", value: "json")
-        ]
-        guard let url = comps?.url else {
-            return nil
-        }
-        var req = URLRequest(url: url)
-        req.httpMethod = "GET"
-        req.setValue("Trop/1.0 (https://github.com/686udjie/Trop)", forHTTPHeaderField: "User-Agent")
-        req.timeoutInterval = 10
+        guard let req = Self.userInfoRequest(user: trimmed) else { return nil }
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
-            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            guard (200...299).contains(status) else {
-                Log.lastfm.warning("fetchAvatarURL: http=\(status) user=\(trimmed)")
-                return nil
-            }
-            if let err = try? JSONDecoder().decode(LastFMErrorResponse.self, from: data), err.error != 0 {
-                Log.lastfm.warning("fetchAvatarURL: apiError=\(err.error) msg=\(err.message)")
-                return nil
-            }
-            let decoded = try JSONDecoder().decode(UserGetInfoResponse.self, from: data)
-            let images = decoded.user.image ?? []
-            let preference = ["extralarge", "large", "medium", "small"]
-            for pref in preference {
-                if let match = images.first(where: { $0.size == pref && !($0.text ?? "").isEmpty }) {
-                    if let url = Self.validAvatarURL(match.text) { return url }
-                }
-            }
-            if let any = images.first(where: { !($0.text ?? "").isEmpty }) {
-                if let url = Self.validAvatarURL(any.text) { return url }
-            }
-            Log.lastfm.debug("fetchAvatarURL: no image for user=\(trimmed)")
-            return nil
+            return try Self.avatarURL(data: data, response: resp, user: trimmed)
         } catch {
             // Optional data, usually missing because the device is offline.
             if !error.isCancellation { Log.lastfm.notice("fetchAvatarURL failed: \(error.localizedDescription)") }
             return nil
         }
+    }
+
+    /// The unsigned `user.getInfo` request for one user.
+    private static func userInfoRequest(user: String) -> URLRequest? {
+        var comps = URLComponents(string: LastFMDefaults.baseUrl)
+        comps?.queryItems = [
+            URLQueryItem(name: "method", value: "user.getInfo"),
+            URLQueryItem(name: "user", value: user),
+            URLQueryItem(name: "api_key", value: LastFMDefaults.apiKey),
+            URLQueryItem(name: "format", value: "json")
+        ]
+        guard let url = comps?.url else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.setValue("Trop/1.0 (https://github.com/686udjie/Trop)", forHTTPHeaderField: "User-Agent")
+        req.timeoutInterval = 10
+        return req
+    }
+
+    /// Reads the avatar from a `user.getInfo` reply. Nil, logged, on an HTTP
+    /// or API error or when the profile has no usable image.
+    private static func avatarURL(data: Data, response: URLResponse, user: String) throws -> URL? {
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200...299).contains(status) else {
+            Log.lastfm.warning("fetchAvatarURL: http=\(status) user=\(user)")
+            return nil
+        }
+        if let err = try? JSONDecoder().decode(LastFMErrorResponse.self, from: data), err.error != 0 {
+            Log.lastfm.warning("fetchAvatarURL: apiError=\(err.error) msg=\(err.message)")
+            return nil
+        }
+        let decoded = try JSONDecoder().decode(UserGetInfoResponse.self, from: data)
+        if let url = bestAvatarURL(decoded.user.image ?? []) { return url }
+        Log.lastfm.debug("fetchAvatarURL: no image for user=\(user)")
+        return nil
+    }
+
+    /// The largest size first; each size tries only its first non-empty image.
+    /// Then any non-empty image, whatever its size.
+    private static func bestAvatarURL(_ images: [LastFMImage]) -> URL? {
+        for size in ["extralarge", "large", "medium", "small"] {
+            if let match = images.first(where: { $0.size == size && !($0.text ?? "").isEmpty }),
+               let url = validAvatarURL(match.text) { return url }
+        }
+        return images.first(where: { !($0.text ?? "").isEmpty }).flatMap { validAvatarURL($0.text) }
     }
 
     private static func validAvatarURL(_ raw: String?) -> URL? {

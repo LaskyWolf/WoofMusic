@@ -125,12 +125,18 @@ actor PersonalizationService {
         for song in seeds where discovered.count < 10 {
             // One radio fills the 10 items; the automix call would only add more.
             guard let radio = try? await fetchRadio(videoId: song.id, options: .default, includeAutomix: false) else { continue }
-            for related in radio.songs where discovered.count < 10 && seenIds.insert(related.videoId).inserted {
-                discovered.append(.song(related))
-            }
+            Self.appendUnseen(radio.songs, to: &discovered, seen: &seenIds, limit: 10)
         }
 
         return .dailyDiscover(items: discovered)
+    }
+
+    /// Appends songs not seen yet, in order, until `items` holds `limit`.
+    /// Songs after the limit stay unseen, so they can still come from a later radio.
+    private static func appendUnseen(_ songs: [SongItem], to items: inout [YTItem], seen: inout Set<String>, limit: Int) {
+        for song in songs where items.count < limit && seen.insert(song.videoId).inserted {
+            items.append(.song(song))
+        }
     }
 
     /// "Similar to <artist>" sections and community playlists, both parsed

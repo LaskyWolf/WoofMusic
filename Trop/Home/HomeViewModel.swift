@@ -301,25 +301,29 @@ final class HomeViewModel {
         selectedChip = chip
         isChipLoading = true
         let generation = loadGeneration
-        cleanup.chipTask = Task {
-            defer { if !Task.isCancelled { isChipLoading = false } }
-            do {
-                let json = try await InnerTubeClient.tropShared.browse(
-                    browseId: "FEmusic_home",
-                    params: chip?.params
-                )
-                guard !Task.isCancelled, generation == loadGeneration else { return }
-                if let page = HomePageParser.parseHomePage(from: json) {
-                    homePage?.sections = page.sections
-                    // The filtered feed carries its own continuation; reusing
-                    // the unfiltered one would page wrong sections in below.
-                    homePage?.continuation = page.continuation
-                    mergeSections()
-                }
-            } catch {
-                guard !Task.isCancelled, generation == loadGeneration else { return }
-                restoreUnfilteredFeed()
+        cleanup.chipTask = Task { await loadChipFeed(params: chip?.params, generation: generation) }
+    }
+
+    /// Fetches the chip's filtered feed; a newer load or a cancel drops the result,
+    /// and a failure goes back to the unfiltered feed.
+    private func loadChipFeed(params: String?, generation: Int) async {
+        defer { if !Task.isCancelled { isChipLoading = false } }
+        do {
+            let json = try await InnerTubeClient.tropShared.browse(
+                browseId: "FEmusic_home",
+                params: params
+            )
+            guard !Task.isCancelled, generation == loadGeneration else { return }
+            if let page = HomePageParser.parseHomePage(from: json) {
+                homePage?.sections = page.sections
+                // The filtered feed carries its own continuation; reusing
+                // the unfiltered one would page wrong sections in below.
+                homePage?.continuation = page.continuation
+                mergeSections()
             }
+        } catch {
+            guard !Task.isCancelled, generation == loadGeneration else { return }
+            restoreUnfilteredFeed()
         }
     }
 

@@ -156,35 +156,48 @@ final class SessionSync {
         do {
             let (merged, version) = try await SyncBlob.update(
                 Self.blobKey, code: code, known: current, isCurrent: { SyncAccount.shared.code == code },
-                merge: { content -> (merged: (session: SavedSession?, content: Data?), save: Data?) in
-                    let saved = try content.map { try Self.open($0) }
-                    guard let mine, mine.replaces(saved, now: Self.now) else { return ((saved, content), nil) }
-                    let new = try JSONEncoder().encode(mine)
-                    return ((mine, new), new)
-                }
+                merge: { try Self.merge($0, mine: mine) }
             )
             guard !Task.isCancelled else { return false }
             known = (merged.content, version)
             if last != merged.session { last = merged.session }
         } catch {
-            guard !Task.isCancelled else { return false }
-            known = nil
-            switch error as? SyncError {
-            case .noAnswer, .busy:
-                // The next one reads it first.
-                return false
-            case .unknownCode:
-                SyncAccount.shared.markLost(true, code: code)
-                return false
-            default:
-                // It can't be read or saved, so this one is dropped.
-                Log.player.error("Devices: saved session: \(error.localizedDescription)")
-                last = nil
-            }
+            guard dropsUnsaved(after: error, code: code) else { return false }
         }
         // There may be a newer one by now.
         if let mine, unsaved?.at == mine.at { unsaved = nil }
         return true
+    }
+
+    /// The session Woof Cloud ends up with and its content, plus what to save:
+    /// this iPhone's session when it replaces the saved one, else nothing.
+    nonisolated private static func merge(
+        _ content: Data?, mine: SavedSession?
+    ) throws -> (merged: (session: SavedSession?, content: Data?), save: Data?) {
+        let saved = try content.map { try open($0) }
+        guard let mine, mine.replaces(saved, now: now) else { return ((saved, content), nil) }
+        let new = try JSONEncoder().encode(mine)
+        return ((mine, new), new)
+    }
+
+    /// After a failed update: false when it can be tried again (no answer, busy,
+    /// unknown code, or cancelled); true when the session can't be read or saved
+    /// and this iPhone's unsaved one is dropped.
+    private func dropsUnsaved(after error: Error, code: String) -> Bool {
+        guard !Task.isCancelled else { return false }
+        known = nil
+        switch error as? SyncError {
+        case .noAnswer, .busy:
+            // The next one reads it first.
+            return false
+        case .unknownCode:
+            SyncAccount.shared.markLost(true, code: code)
+            return false
+        default:
+            Log.player.error("Devices: saved session: \(error.localizedDescription)")
+            last = nil
+            return true
+        }
     }
 
     nonisolated private static func open(_ data: Data) throws -> SavedSession {

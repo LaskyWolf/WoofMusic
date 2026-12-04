@@ -184,28 +184,25 @@ enum DatabaseMigrations {
         // Earlier schemas may have created downloaded_track with fewer columns
         // than DownloadedTrackEntity expects. Add any missing columns so inserts
         // from the app succeed on existing databases.
-        if try db.tableExists("downloaded_track") {
-            let existing = try db.columns(in: "downloaded_track").map(\.name)
-            struct RequiredColumn {
-                let name: String
-                let type: Database.ColumnType
-                let notNull: Bool
-            }
-            let required: [RequiredColumn] = [
-                RequiredColumn(name: "artist", type: .text, notNull: true),
-                RequiredColumn(name: "thumbnail_url", type: .text, notNull: false),
-                RequiredColumn(name: "local_path", type: .text, notNull: true),
-                RequiredColumn(name: "downloaded_at", type: .text, notNull: true),
-                RequiredColumn(name: "duration", type: .integer, notNull: true),
-                RequiredColumn(name: "title", type: .text, notNull: true)
-            ]
-            for col in required where !existing.contains(col.name) {
-                try db.alter(table: "downloaded_track") { t in
-                    let added = t.add(column: col.name, col.type)
-                    if col.notNull {
-                        added.notNull().defaults(to: col.name == "downloaded_at" ? "" : "")
-                    }
-                }
+        guard try db.tableExists("downloaded_track") else { return }
+        let existing = try db.columns(in: "downloaded_track").map(\.name)
+        struct RequiredColumn {
+            let name: String
+            let type: Database.ColumnType
+            let notNull: Bool
+        }
+        let required: [RequiredColumn] = [
+            RequiredColumn(name: "artist", type: .text, notNull: true),
+            RequiredColumn(name: "thumbnail_url", type: .text, notNull: false),
+            RequiredColumn(name: "local_path", type: .text, notNull: true),
+            RequiredColumn(name: "downloaded_at", type: .text, notNull: true),
+            RequiredColumn(name: "duration", type: .integer, notNull: true),
+            RequiredColumn(name: "title", type: .text, notNull: true)
+        ]
+        for col in required where !existing.contains(col.name) {
+            try db.alter(table: "downloaded_track") { t in
+                let added = t.add(column: col.name, col.type)
+                if col.notNull { added.notNull().defaults(to: "") }
             }
         }
     }
