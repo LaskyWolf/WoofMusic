@@ -91,36 +91,8 @@ enum TrackAnalyzer {
         let frameCount = samples.count / hop
         guard frameCount > 16 else { return nil }
         let frameSeconds = Double(hop) / Double(sampleRate)
-
-        // Loudness per frame (RMS), for the whole signal and for the bass
-        // only. A one-pole low-pass at ~150 Hz keeps the kick drum, which
-        // usually marks beat 1 of the bar.
-        // The 200 Hz–4 kHz band (voice) is the difference of two more
-        // one-poles, for the vocal estimate.
-        // The exact coefficient stays between 0 and 1, so a filter never blows up.
-        // 2π·f/rate alone goes over 2 at 4 kHz, and the voice band became inf/NaN.
-        func pole(_ hertz: Double) -> Float { Float(1 - exp(-2 * Double.pi * hertz / Double(sampleRate))) }
-        let lowPass = pole(150), voiceLow = pole(200), voiceHigh = pole(4000)
-        var low: Float = 0, under: Float = 0, upto: Float = 0
-        var rms = [Float](repeating: 0, count: frameCount)
-        var lowRMS = [Float](repeating: 0, count: frameCount)
-        var voiceRMS = [Float](repeating: 0, count: frameCount)
-        for frame in 0..<frameCount {
-            var sum: Float = 0, lowSum: Float = 0, voiceSum: Float = 0
-            let start = frame * hop
-            for i in start..<(start + hop) {
-                sum += samples[i] * samples[i]
-                low += lowPass * (samples[i] - low)
-                lowSum += low * low
-                under += voiceLow * (samples[i] - under)
-                upto += voiceHigh * (samples[i] - upto)
-                let voice = upto - under
-                voiceSum += voice * voice
-            }
-            rms[frame] = (sum / Float(hop)).squareRoot()
-            lowRMS[frame] = (lowSum / Float(hop)).squareRoot()
-            voiceRMS[frame] = (voiceSum / Float(hop)).squareRoot()
-        }
+        let loudness = FrameLoudness(samples, frameCount: frameCount, sampleRate: sampleRate)
+        let rms = loudness.total
 
         // "Quiet" = 26 dB below the loudest frame.
         let threshold = (rms.max() ?? 0) * 0.05
@@ -128,7 +100,6 @@ enum TrackAnalyzer {
               let first = rms.firstIndex(where: { $0 > threshold }),
               let last = rms.lastIndex(where: { $0 > threshold }) else { return nil }
 
-        let onset = onsets(rms)
         var result = Result(
             soundStart: Double(first) * frameSeconds,
             soundEnd: Double(last + 1) * frameSeconds,
@@ -138,14 +109,61 @@ enum TrackAnalyzer {
         )
         // The kick (the low band) marks the beat more cleanly in some songs,
         // the full mix in others: keep the tempo whose peak stands out more.
-        let lowOnset = onsets(lowRMS)
-        guard let grid = [beatGrid(onset: onset, frameSeconds: frameSeconds),
+        let lowOnset = onsets(loudness.bass)
+        guard let grid = [beatGrid(onset: onsets(rms), frameSeconds: frameSeconds),
                           beatGrid(onset: lowOnset, frameSeconds: frameSeconds)]
             .compactMap({ $0 }).max(by: { $0.prominence < $1.prominence }) else { return result }
         result.bpm = 60 / (grid.period * frameSeconds)
         result.firstBeat = grid.phase * frameSeconds
 
-        // Downbeat: the beat of the bar where the bass hits hardest.
+        let downbeatFrame = grid.phase + Double(strongestBeat(grid: grid, lowOnset: lowOnset)) * grid.period
+        result.downbeat = downbeatFrame * frameSeconds
+        let bars = barMeasures(loudness, from: downbeatFrame, barFrames: grid.period * Double(beatsPerBar))
+        let loudest = bars.energy.max() ?? 0
+        result.barEnergy = loudest > 0 ? bars.energy.map { $0 / loudest } : bars.energy
+        result.barVocal = bars.vocal
+        result.key = key(from: chroma(samples, sampleRate: sampleRate))
+        return result
+    }
+
+    /// Loudness per frame (RMS): the whole signal, the bass, and the voice band.
+    struct FrameLoudness {
+        var total: [Float]
+        var bass: [Float]
+        var voice: [Float]
+
+        /// A one-pole low-pass at ~150 Hz keeps the kick drum, which usually marks beat 1
+        /// of the bar. The 200 Hz–4 kHz band (voice) is the difference of two more one-poles.
+        /// The exact coefficient stays between 0 and 1, so a filter never blows up:
+        /// 2π·f/rate alone goes over 2 at 4 kHz, and the voice band became inf/NaN.
+        init(_ samples: [Float], frameCount: Int, sampleRate: Int) {
+            func pole(_ hertz: Double) -> Float { Float(1 - exp(-2 * Double.pi * hertz / Double(sampleRate))) }
+            let lowPass = pole(150), voiceLow = pole(200), voiceHigh = pole(4000)
+            var low: Float = 0, under: Float = 0, upto: Float = 0
+            total = [Float](repeating: 0, count: frameCount)
+            bass = total
+            voice = total
+            for frame in 0..<frameCount {
+                var sum: Float = 0, lowSum: Float = 0, voiceSum: Float = 0
+                let start = frame * hop
+                for i in start..<(start + hop) {
+                    sum += samples[i] * samples[i]
+                    low += lowPass * (samples[i] - low)
+                    lowSum += low * low
+                    under += voiceLow * (samples[i] - under)
+                    upto += voiceHigh * (samples[i] - upto)
+                    let band = upto - under
+                    voiceSum += band * band
+                }
+                total[frame] = (sum / Float(hop)).squareRoot()
+                bass[frame] = (lowSum / Float(hop)).squareRoot()
+                voice[frame] = (voiceSum / Float(hop)).squareRoot()
+            }
+        }
+    }
+
+    /// The beat of the bar (0..<beatsPerBar) where the bass hits hardest: the downbeat.
+    private static func strongestBeat(grid: (period: Double, phase: Double, prominence: Float), lowOnset: [Float]) -> Int {
         var accents = [Float](repeating: 0, count: beatsPerBar)
         var position = grid.phase
         var beat = 0
@@ -154,24 +172,24 @@ enum TrackAnalyzer {
             position += grid.period
             beat += 1
         }
-        let strongest = accents.indices.max { accents[$0] < accents[$1] } ?? 0
-        result.downbeat = (grid.phase + Double(strongest) * grid.period) * frameSeconds
+        return accents.indices.max { accents[$0] < accents[$1] } ?? 0
+    }
 
-        // Per bar: loudness and vocal presence, on the bar grid.
-        let barFrames = grid.period * Double(beatsPerBar)
-        var barStart = grid.phase + Double(strongest) * grid.period
-        var energy: [Float] = []
-        while Int(barStart + barFrames) <= frameCount {
+    /// Per whole bar from the downbeat: its loudness (RMS) and vocal presence.
+    private static func barMeasures(
+        _ loudness: FrameLoudness, from downbeatFrame: Double, barFrames: Double
+    ) -> (energy: [Float], vocal: [Float]) {
+        var barStart = downbeatFrame
+        var energy: [Float] = [], vocal: [Float] = []
+        let rms = loudness.total
+        while Int(barStart + barFrames) <= rms.count {
             let frames = Int(barStart)..<Int(barStart + barFrames)
             let mean = frames.reduce(Float(0)) { $0 + rms[$1] * rms[$1] } / Float(frames.count)
             energy.append(mean.squareRoot())
-            result.barVocal.append(vocalPresence(voice: Array(voiceRMS[frames]), total: Array(rms[frames])))
+            vocal.append(vocalPresence(voice: Array(loudness.voice[frames]), total: Array(rms[frames])))
             barStart += barFrames
         }
-        let loudest = energy.max() ?? 0
-        result.barEnergy = loudest > 0 ? energy.map { $0 / loudest } : energy
-        result.key = key(from: chroma(samples, sampleRate: sampleRate))
-        return result
+        return (energy, vocal)
     }
 
     // MARK: Phrases
