@@ -297,42 +297,11 @@ struct LyricsView: View {
     /// while playback is actually inside the gap.
     private func lyricsLineRow(index: Int, line: LyricLine, fontSize: Double) -> some View {
         let gap = settings.showIntervalIndicator ? instrumentalGaps.last(where: { $0.afterIndex == index }) : nil
-        let romanized = secondaryText(for: index)
         // From three lines above the current one down, about the visible window.
         let cascadeDelay = Double(min(max(index - activeIndex + 3, 0), 9)) * 0.08
-        let wag = index.isMultiple(of: 2) ? 3.0 : -3.0
 
         return VStack(spacing: 0) {
-            LyricsLineView(
-                text: line.text,
-                isActive: index == activeIndex,
-                alignment: settings.lyricsAlignment,
-                fontSize: fontSize,
-                lineOpacity: index == activeIndex ? 1 : opacityForDistance(abs(index - activeIndex)),
-                lineScale: index == activeIndex ? 1 : scaleForDistance(abs(index - activeIndex)),
-                romanizedText: romanized,
-                karaokeWords: isKaraoke && index == activeIndex ? line.words : nil,
-                lyricsOffset: settings.lyricsOffsetSeconds,
-                onTap: {
-                    if let t = line.startTime {
-                        player.seek(to: t)
-                        resumeAutoScroll()
-                    }
-                }
-            )
-            .contextMenu {
-                Button("Share Card", systemImage: "quote.bubble") { shareCardLine = line }
-                Button("Copy Line", systemImage: "doc.on.doc") { UIPasteboard.general.string = line.text }
-            } preview: {
-                // The lyrics sit on the player's colours, so the lifted line brings its own background.
-                Text(line.text)
-                    .font(.title3.bold())
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding()
-                    .frame(width: 320, alignment: .leading)
-                    .background(Color(.systemBackground))
-            }
-
+            lineView(index: index, line: line, fontSize: fontSize)
             if let gap {
                 InstrumentalGapRing(
                     gap: gap,
@@ -341,29 +310,40 @@ struct LyricsView: View {
                 )
             }
         }
-        // Karaoke start: the line rises from below with a little wag.
-        .keyframeAnimator(initialValue: CascadeMotion(), trigger: cascadeTrigger) { content, motion in
-            content
-                .rotationEffect(.degrees(motion.angle))
-                .offset(y: motion.drop)
-                .opacity(motion.opacity)
-        } keyframes: { _ in
-            KeyframeTrack(\.drop) {
-                MoveKeyframe(40.0)
-                LinearKeyframe(40.0, duration: max(cascadeDelay, 0.01))
-                SpringKeyframe(0.0, duration: 0.55, spring: .bouncy)
+        .modifier(CascadeEntrance(trigger: cascadeTrigger, delay: cascadeDelay, wag: index.isMultiple(of: 2) ? 3.0 : -3.0))
+    }
+
+    /// One line: tap to seek to it, long-press to share or copy it.
+    private func lineView(index: Int, line: LyricLine, fontSize: Double) -> some View {
+        let distance = abs(index - activeIndex)
+        return LyricsLineView(
+            text: line.text,
+            isActive: distance == 0,
+            alignment: settings.lyricsAlignment,
+            fontSize: fontSize,
+            lineOpacity: distance == 0 ? 1 : opacityForDistance(distance),
+            lineScale: distance == 0 ? 1 : scaleForDistance(distance),
+            romanizedText: secondaryText(for: index),
+            karaokeWords: isKaraoke && distance == 0 ? line.words : nil,
+            lyricsOffset: settings.lyricsOffsetSeconds,
+            onTap: {
+                if let t = line.startTime {
+                    player.seek(to: t)
+                    resumeAutoScroll()
+                }
             }
-            KeyframeTrack(\.angle) {
-                MoveKeyframe(wag)
-                LinearKeyframe(wag, duration: max(cascadeDelay, 0.01))
-                CubicKeyframe(wag * -0.6, duration: 0.18)
-                SpringKeyframe(0.0, duration: 0.4, spring: .bouncy)
-            }
-            KeyframeTrack(\.opacity) {
-                MoveKeyframe(0.0)
-                LinearKeyframe(0.0, duration: max(cascadeDelay, 0.01))
-                LinearKeyframe(1.0, duration: 0.2)
-            }
+        )
+        .contextMenu {
+            Button("Share Card", systemImage: "quote.bubble") { shareCardLine = line }
+            Button("Copy Line", systemImage: "doc.on.doc") { UIPasteboard.general.string = line.text }
+        } preview: {
+            // The lyrics sit on the player's colours, so the lifted line brings its own background.
+            Text(line.text)
+                .font(.title3.bold())
+                .fixedSize(horizontal: false, vertical: true)
+                .padding()
+                .frame(width: 320, alignment: .leading)
+                .background(Color(.systemBackground))
         }
     }
 
@@ -562,6 +542,40 @@ struct LyricsView: View {
 }
 
 /// Offsets of a lyric line during the karaoke start cascade; at rest, none.
+/// Karaoke start: the line rises from below with a little wag, after `delay`.
+private struct CascadeEntrance: ViewModifier {
+    let trigger: Int
+    let delay: Double
+    /// Degrees the line starts tilted.
+    let wag: Double
+
+    func body(content: Content) -> some View {
+        content.keyframeAnimator(initialValue: CascadeMotion(), trigger: trigger) { content, motion in
+            content
+                .rotationEffect(.degrees(motion.angle))
+                .offset(y: motion.drop)
+                .opacity(motion.opacity)
+        } keyframes: { _ in
+            KeyframeTrack(\.drop) {
+                MoveKeyframe(40.0)
+                LinearKeyframe(40.0, duration: max(delay, 0.01))
+                SpringKeyframe(0.0, duration: 0.55, spring: .bouncy)
+            }
+            KeyframeTrack(\.angle) {
+                MoveKeyframe(wag)
+                LinearKeyframe(wag, duration: max(delay, 0.01))
+                CubicKeyframe(wag * -0.6, duration: 0.18)
+                SpringKeyframe(0.0, duration: 0.4, spring: .bouncy)
+            }
+            KeyframeTrack(\.opacity) {
+                MoveKeyframe(0.0)
+                LinearKeyframe(0.0, duration: max(delay, 0.01))
+                LinearKeyframe(1.0, duration: 0.2)
+            }
+        }
+    }
+}
+
 private struct CascadeMotion {
     /// Degrees.
     var angle = 0.0
