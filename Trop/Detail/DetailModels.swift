@@ -35,6 +35,11 @@ struct ArtistDetailInfo {
     var playlists: [PlaylistItem] = []
     var relatedArtists: [ArtistItem] = []
 
+    /// No shelf to show: no songs, albums, singles, videos, playlists or related artists.
+    var hasNoShelves: Bool {
+        songs.isEmpty && albums.isEmpty && singles.isEmpty && videos.isEmpty && playlists.isEmpty && relatedArtists.isEmpty
+    }
+
     /// False for a listener's channel: no albums or singles, and the songs
     /// shelf (a profile lists songs it uploaded or played) has none credited to it.
     var hasMusic: Bool {

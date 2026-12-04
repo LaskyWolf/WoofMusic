@@ -155,30 +155,11 @@ struct LyricsView: View {
     // MARK: - Lyrics Content
 
     private var lyricsContentView: some View {
-        let fontSize = Self.lineFontSize
-        return ZStack(alignment: .bottom) {
+        ZStack(alignment: .bottom) {
             GeometryReader { geo in
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(alignment: settings.lyricsAlignment.textAlignment.horizontal, spacing: 18) {
-                            Spacer().frame(height: 20)
-
-                            if !isKaraoke, let provider = LyricsState.shared.providerName {
-                                Text("Lyrics from \(provider)")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.white.opacity(0.6))
-                                    .frame(maxWidth: .infinity, alignment: settings.lyricsAlignment.textAlignment)
-                                    .padding(.horizontal, 24)
-                            }
-
-                            ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
-                                lyricsLineRow(index: index, line: line, fontSize: fontSize)
-                                    .id(line.id)
-                            }
-
-                            Spacer().frame(height: geo.size.height * 0.38)
-                        }
-                        .padding(.vertical, 8)
+                        lyricsLines(bottomSpace: geo.size.height * 0.38)
                     }
                     .scrollIndicators(.hidden)
                     .onScrollPhaseChange { _, newPhase in
@@ -190,22 +171,46 @@ struct LyricsView: View {
                         scrollProxy = proxy
                         positionInitialLyrics()
                     }
-                    .onChange(of: activeIndex) { _, newIndex in
-                        guard lines.indices.contains(newIndex) else { return }
-                        if isAutoScrollEnabled && !userHasScrolled {
-                            if hasPositionedInitialLyrics {
-                                scrollToActive()
-                            } else {
-                                positionInitialLyrics()
-                            }
-                        }
-                    }
+                    .onChange(of: activeIndex) { _, newIndex in activeLineChanged(to: newIndex) }
                 }
             }
 
             if userHasScrolled && !lines.isEmpty {
                 resyncButton
             }
+        }
+    }
+
+    /// The provider credit, then every line, with room below so the last line can reach the middle.
+    private func lyricsLines(bottomSpace: CGFloat) -> some View {
+        VStack(alignment: settings.lyricsAlignment.textAlignment.horizontal, spacing: 18) {
+            Spacer().frame(height: 20)
+
+            if !isKaraoke, let provider = LyricsState.shared.providerName {
+                Text("Lyrics from \(provider)")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .frame(maxWidth: .infinity, alignment: settings.lyricsAlignment.textAlignment)
+                    .padding(.horizontal, 24)
+            }
+
+            ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
+                lyricsLineRow(index: index, line: line, fontSize: Self.lineFontSize)
+                    .id(line.id)
+            }
+
+            Spacer().frame(height: bottomSpace)
+        }
+        .padding(.vertical, 8)
+    }
+
+    /// Follows the sung line unless the user scrolled away.
+    private func activeLineChanged(to newIndex: Int) {
+        guard lines.indices.contains(newIndex), isAutoScrollEnabled, !userHasScrolled else { return }
+        if hasPositionedInitialLyrics {
+            scrollToActive()
+        } else {
+            positionInitialLyrics()
         }
     }
 

@@ -167,21 +167,25 @@ struct ArtistDetailView: View {
                 relatedArtistsSection(artists: artist.relatedArtists)
             }
 
-            // A profile's description is only "Profile • @handle": the handle alone, centred.
-            if !artist.hasMusic, let handle = artist.handle {
-                Text(handle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
-            } else if let description = artist.descriptionText, !description.isEmpty {
-                aboutSection(description: description)
-            }
+            about(for: artist)
 
-            if artist.songs.isEmpty && artist.albums.isEmpty && artist.singles.isEmpty
-                && artist.videos.isEmpty && artist.playlists.isEmpty && artist.relatedArtists.isEmpty {
+            if artist.hasNoShelves {
                 DetailEmptyLabel(text: artist.hasMusic ? "No content found" : "Nothing public on this profile yet")
             }
+        }
+    }
+
+    /// The description, or for a profile, whose description is only "Profile • @handle", the handle alone, centred.
+    @ViewBuilder
+    private func about(for artist: ArtistDetailInfo) -> some View {
+        if !artist.hasMusic, let handle = artist.handle {
+            Text(handle)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+        } else if let description = artist.descriptionText, !description.isEmpty {
+            aboutSection(description: description)
         }
     }
 

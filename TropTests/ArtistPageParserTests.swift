@@ -49,6 +49,8 @@ final class ArtistPageParserTests: XCTestCase {
         XCTAssertEqual(info.name, "Oto")
         XCTAssertEqual(info.thumbnailUrl, "large")
         XCTAssertEqual(info.handle, "@oto")
+        XCTAssertTrue(info.hasNoShelves)
+        XCTAssertFalse(info.hasMusic)
         XCTAssertEqual(ArtistPageParser.parse([:], browseId: "UC3").name, "Unknown Artist")
     }
 
