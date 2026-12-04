@@ -159,42 +159,14 @@ extension UIImage {
         ) else { return CGRect(origin: .zero, size: size) }
         ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
 
-        let isBlack: (Int, Int) -> Bool = { x, y in
-            let o = y * bytesPerRow + x * bytesPerPixel
-            let r = Double(raw[o]) / 255
-            let g = Double(raw[o + 1]) / 255
-            let b = Double(raw[o + 2]) / 255
-            return (r + g + b) / 3 < 0.08
+        guard let content = LetterboxBounds.content(rgba: raw, width: w, height: h) else {
+            return CGRect(origin: .zero, size: size)
         }
-
-        let blackRatioThreshold = 0.9
-
-        func columnIsBorder(_ x: Int) -> Bool {
-            var black = 0
-            for y in 0..<h where isBlack(x, y) { black += 1 }
-            return Double(black) / Double(h) >= blackRatioThreshold
-        }
-        func rowIsBorder(_ y: Int) -> Bool {
-            var black = 0
-            for x in 0..<w where isBlack(x, y) { black += 1 }
-            return Double(black) / Double(w) >= blackRatioThreshold
-        }
-
-        var minX = 0
-        while minX < w && columnIsBorder(minX) { minX += 1 }
-        var maxX = w - 1
-        while maxX > minX && columnIsBorder(maxX) { maxX -= 1 }
-        var minY = 0
-        while minY < h && rowIsBorder(minY) { minY += 1 }
-        var maxY = h - 1
-        while maxY > minY && rowIsBorder(maxY) { maxY -= 1 }
-
-        guard maxX > minX, maxY > minY else { return CGRect(origin: .zero, size: size) }
-
-        let rx = CGFloat(minX) / scale
-        let ry = CGFloat(minY) / scale
-        let rw = CGFloat(maxX - minX + 1) / scale
-        let rh = CGFloat(maxY - minY + 1) / scale
-        return CGRect(x: rx, y: ry, width: rw, height: rh)
+        return CGRect(
+            x: CGFloat(content.x.lowerBound) / scale,
+            y: CGFloat(content.y.lowerBound) / scale,
+            width: CGFloat(content.x.count) / scale,
+            height: CGFloat(content.y.count) / scale
+        )
     }
 }
