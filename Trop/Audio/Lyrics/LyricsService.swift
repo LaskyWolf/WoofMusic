@@ -315,7 +315,7 @@ actor LyricsService {
         return CleanedQuery(title: cleanedTitle, artist: cleanedArtist, album: cleanedAlbum)
     }
 
-    private static func extractArtistTitle(from rawTitle: String, channelArtist: String) -> (title: String, artist: String?) {
+    static func extractArtistTitle(from rawTitle: String, channelArtist: String) -> (title: String, artist: String?) {
         guard isChannelLike(channelArtist) else { return (rawTitle, nil) }
         let separators = [" - ", " – ", " — "]
         for sep in separators {
@@ -340,7 +340,7 @@ actor LyricsService {
         return channelWords.contains(where: { lower.contains($0) })
     }
 
-    private static func cleanTitle(_ raw: String) -> String {
+    static func cleanTitle(_ raw: String) -> String {
         var s = raw
         s = s.replacingOccurrences(of: #"【[^】]*】"#, with: "", options: .regularExpression)
         s = s.replacingOccurrences(of: #"「[^」]*」"#, with: "", options: .regularExpression)
@@ -356,7 +356,7 @@ actor LyricsService {
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func cleanArtist(_ raw: String) -> String {
+    static func cleanArtist(_ raw: String) -> String {
         let parts = raw
             .components(separatedBy: ",")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -375,7 +375,7 @@ actor LyricsService {
         return parts.joined(separator: ", ")
     }
 
-    private static func cleanAlbum(_ raw: String) -> String {
+    static func cleanAlbum(_ raw: String) -> String {
         var s = raw
         s = s.replacingOccurrences(of: #"\[[^\]]*\]"#, with: "", options: .regularExpression)
         s = s.replacingOccurrences(of: #"\([^)]*\)"#, with: "", options: .regularExpression)

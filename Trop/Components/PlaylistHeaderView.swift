@@ -45,7 +45,7 @@ struct PlaylistHeaderView: View {
 
     var body: some View {
         DetailHeaderCard(
-            meta: songCount > 0 ? metadataLine : "",
+            meta: Self.metadataLine(songCount: songCount, duration: duration),
             title: title
         ) {
             artwork
@@ -106,7 +106,9 @@ struct PlaylistHeaderView: View {
             }
     }
 
-    private var metadataLine: String {
+    /// "12 songs · 45:30", or empty with no songs.
+    static func metadataLine(songCount: Int, duration: Int) -> String {
+        guard songCount > 0 else { return "" }
         var parts: [String] = []
         parts.append("\(songCount) \(songCount == 1 ? "song" : "songs")")
         if duration > 0 {

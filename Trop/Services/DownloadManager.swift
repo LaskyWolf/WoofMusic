@@ -115,7 +115,7 @@ final class DownloadManager: ObservableObject {
         Self.resolvedURL(forStoredPath: track.localPath, in: downloadsDir)
     }
 
-    nonisolated private static func resolvedURL(forStoredPath stored: String, in downloadsDir: URL) -> URL? {
+    nonisolated static func resolvedURL(forStoredPath stored: String, in downloadsDir: URL) -> URL? {
         let fileManager = FileManager.default
         let url: URL
         if stored.hasPrefix("/") {
@@ -232,7 +232,7 @@ final class DownloadManager: ObservableObject {
 
     /// Matches database rows to files in `downloadsDir`. Touches only the
     /// file system, so it can run off the main actor.
-    nonisolated private static func reconcile(
+    nonisolated static func reconcile(
         _ databaseTracks: [DownloadedTrackEntity],
         in downloadsDir: URL
     ) -> ReconcilePlan {
@@ -275,7 +275,7 @@ final class DownloadManager: ObservableObject {
         if downloadedIds != ids { downloadedIds = ids }
     }
 
-    nonisolated private static func scanDownloadedFiles(in downloadsDir: URL) -> [String: URL] {
+    nonisolated static func scanDownloadedFiles(in downloadsDir: URL) -> [String: URL] {
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
         guard let urls = try? FileManager.default.contentsOfDirectory(
             at: downloadsDir,
@@ -559,7 +559,7 @@ extension DownloadManager {
         if downloads[videoId] != .completed {
             try? fileManager.removeItem(at: fileURL)
         }
-        downloads[videoId] = .failed(userFacingDownloadError(error))
+        downloads[videoId] = .failed(Self.userFacingDownloadError(error))
         Haptics.error()
         lastReportedProgress.removeValue(forKey: videoId)
         let reason: String
@@ -665,7 +665,7 @@ extension DownloadManager {
         }
     }
 
-    private func userFacingDownloadError(_ error: Error) -> String {
+    nonisolated static func userFacingDownloadError(_ error: Error) -> String {
         if let urlError = error as? URLError {
             switch urlError.code {
             case .notConnectedToInternet, .networkConnectionLost:
@@ -1054,7 +1054,7 @@ extension DownloadManager {
 }
 
 /// Result of matching database rows to files on disk during `reload()`.
-private struct ReconcilePlan: Sendable {
+struct ReconcilePlan: Sendable {
     struct Orphan: Sendable {
         let videoId: String
         let url: URL
@@ -1073,7 +1073,10 @@ enum DownloadError: Error, LocalizedError {
     case invalidAudio(String)
 
     var errorDescription: String? {
-        "The stream URL returned by the server was invalid"
+        switch self {
+        case .invalidStreamURL: "The stream URL returned by the server was invalid"
+        case .invalidAudio: "The downloaded file isn't playable audio. Try again."
+        }
     }
 }
 

@@ -58,9 +58,7 @@ final class PlaybackSpeed {
 
     /// Sets the speed chosen by the user, rounded to `step`, and remembers it for the episode's show.
     func set(_ value: Double) {
-        // n / 20 rather than n * 0.05, so 1.25 and 1.5 come out exact.
-        let stepsPerUnit = (1 / Self.step).rounded()
-        let snapped = min(Self.highest, max(Self.lowest, (value * stepsPerUnit).rounded() / stepsPerUnit))
+        let snapped = Self.snapped(value)
         guard snapped != rate else { return }
         rate = snapped
         PlayerController.shared.setSpeed(snapped)
@@ -68,6 +66,13 @@ final class PlaybackSpeed {
         showRates[podcastId] = snapped
         UserDefaults.standard.set(showRates, forKey: Self.showRatesKey)
         if snapped != 1 { SettingsStore.shared.timeBender = true }
+    }
+
+    /// `value` rounded to `step` and kept between `lowest` and `highest`.
+    static func snapped(_ value: Double) -> Double {
+        // n / 20 rather than n * 0.05, so 1.25 and 1.5 come out exact.
+        let stepsPerUnit = (1 / step).rounded()
+        return min(highest, max(lowest, (value * stepsPerUnit).rounded() / stepsPerUnit))
     }
 
     /// "1×", "1.25×".

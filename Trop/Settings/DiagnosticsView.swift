@@ -96,6 +96,11 @@ struct DiagnosticsView: View {
     }
 
     private var report: String {
+        Self.report(sections: sections, accountCheck: accountCheck, problems: problems)
+    }
+
+    /// The text that Copy Report puts on the pasteboard.
+    static func report(sections: [DiagnosticsSection], accountCheck: String?, problems: [String]) -> String {
         var lines = sections.flatMap { section in
             ["## \(section.title)"] + section.rows.map { "\($0.label): \($0.value)" }
         }
@@ -244,6 +249,11 @@ struct DiagnosticsSection: Identifiable {
     /// The last 30 warning, error and fault lines of the log file, after the last clear.
     static func recentProblems() -> [String] {
         guard let url = FileLog.shared.fileURL, let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        return problems(in: text)
+    }
+
+    /// The last 30 warning, error and fault lines of `text`, after the last clear.
+    static func problems(in text: String) -> [String] {
         let lines = text.split(separator: "\n")
         let start = lines.lastIndex { $0.hasSuffix(clearedMarker) }.map { $0 + 1 } ?? lines.startIndex
         let problems = lines[start...].filter {

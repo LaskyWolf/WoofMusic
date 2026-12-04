@@ -148,7 +148,7 @@ struct AsyncImageView: View {
 private let thumbnailCropSuffixRegex = try? NSRegularExpression(pattern: "(?<=[sh]\\d+)-c")
 private let thumbnailSizeRegex = try? NSRegularExpression(pattern: "w(\\d+)-h(\\d+)")
 
-private func normalizeThumbnailURL(_ urlString: String, pixels: Int) -> String {
+func normalizeThumbnailURL(_ urlString: String, pixels: Int) -> String {
     var url = urlString
 
     if let regex = thumbnailCropSuffixRegex {

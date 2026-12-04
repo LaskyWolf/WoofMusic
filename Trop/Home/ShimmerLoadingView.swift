@@ -52,7 +52,8 @@ struct ShimmerFill: View {
     }
 }
 
-private func shimmerPhase(at date: Date) -> CGFloat {
+/// 0...1 through one 1.6 s sweep.
+func shimmerPhase(at date: Date) -> CGFloat {
     let period: TimeInterval = 1.6
     return CGFloat(date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period)
 }
@@ -182,7 +183,7 @@ struct ShimmerChips: View {
 /// Keep Listening, Quick Picks, then card carousels and song columns. In landscape
 /// the first two go in the left column.
 struct ShimmerLoadingView: View {
-    private enum Section: Hashable { case keepListening, quickPicks, squares, list, dials }
+    enum Section: Hashable { case keepListening, quickPicks, squares, list, dials }
 
     /// A mood chip's feed: the real chips are already on screen above, and
     /// the feed has none of the local sections (Keep Listening, Quick Picks).
@@ -193,11 +194,19 @@ struct ShimmerLoadingView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     private var localSections: [Section] {
-        if isChipFeed { return [] }
-        return SettingsStore.shared.showQuickPicks ? [.keepListening, .quickPicks] : [.keepListening]
+        Self.localSectionOrder(isChipFeed: isChipFeed, showQuickPicks: SettingsStore.shared.showQuickPicks)
     }
 
     private var feedSections: [Section] {
+        Self.feedSectionOrder(isPodcastFeed: isPodcastFeed)
+    }
+
+    static func localSectionOrder(isChipFeed: Bool, showQuickPicks: Bool) -> [Section] {
+        if isChipFeed { return [] }
+        return showQuickPicks ? [.keepListening, .quickPicks] : [.keepListening]
+    }
+
+    static func feedSectionOrder(isPodcastFeed: Bool) -> [Section] {
         isPodcastFeed ? [.dials, .dials, .dials] : [.squares, .list, .squares]
     }
 

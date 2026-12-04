@@ -98,7 +98,7 @@ final class ActivityStore {
     }
 
     /// Releases not yet played, marked read when they were opened.
-    private static func unheard(_ items: [ActivityItem], heardIds: Set<String>, seenIds: Set<String>) -> [ActivityItem] {
+    static func unheard(_ items: [ActivityItem], heardIds: Set<String>, seenIds: Set<String>) -> [ActivityItem] {
         items.filter { !heardIds.contains($0.id) }.map { item in
             var item = item
             item.isRead = item.isRead || seenIds.contains(item.id)

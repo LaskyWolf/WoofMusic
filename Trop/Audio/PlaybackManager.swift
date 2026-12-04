@@ -13,7 +13,7 @@ actor PlaybackManager {
 
     private var inflightResolutions: [String: Task<PlaybackResult, Error>] = [:]
 
-    private func resolutionKey(videoId: String, forDownload: Bool) -> String {
+    nonisolated func resolutionKey(videoId: String, forDownload: Bool) -> String {
         forDownload ? "\(videoId):download" : videoId
     }
 

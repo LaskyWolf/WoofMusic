@@ -82,8 +82,13 @@ struct SongRowView: View {
         .greyedOut(!song.isPlayable)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityValue(song.isPlayable ? "" : song.isAvailable ? "Not downloaded" : "Unavailable")
+        .accessibilityValue(Self.availabilityLabel(isPlayable: song.isPlayable, isAvailable: song.isAvailable))
         .accessibilityAction { if isSelecting || song.isPlayable { onTap() } }
+    }
+
+    /// What VoiceOver adds for a song that can't play now: empty when it can.
+    static func availabilityLabel(isPlayable: Bool, isAvailable: Bool) -> String {
+        isPlayable ? "" : isAvailable ? "Not downloaded" : "Unavailable"
     }
 
     /// The download badge, and the selection circle while selecting.
@@ -226,14 +231,19 @@ struct DownloadedSongsLabel: View {
     @Environment(SettingsStore.self) private var settings
     @State private var downloadedIds: Set<String> = []
 
-    private var available: [SongItem] { songs.filter(\.isAvailable) }
-    private var downloaded: Int { available.filter { downloadedIds.contains($0.videoId) }.count }
+    /// Counts only available songs. Nil while none of them is saved.
+    static func caption(songs: [SongItem], downloadedIds: Set<String>) -> String? {
+        let available = songs.filter(\.isAvailable)
+        let downloaded = available.filter { downloadedIds.contains($0.videoId) }.count
+        guard downloaded > 0 else { return nil }
+        return downloaded == available.count ? "Downloaded" : "\(downloaded) of \(available.count) downloaded"
+    }
 
     var body: some View {
         ZStack {
-            if downloaded > 0 {
+            if let caption = Self.caption(songs: songs, downloadedIds: downloadedIds) {
                 Label {
-                    Text(downloaded == available.count ? "Downloaded" : "\(downloaded) of \(available.count) downloaded")
+                    Text(caption)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 } icon: {

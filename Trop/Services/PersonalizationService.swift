@@ -133,7 +133,7 @@ actor PersonalizationService {
 
     /// Appends songs not seen yet, in order, until `items` holds `limit`.
     /// Songs after the limit stay unseen, so they can still come from a later radio.
-    private static func appendUnseen(_ songs: [SongItem], to items: inout [YTItem], seen: inout Set<String>, limit: Int) {
+    static func appendUnseen(_ songs: [SongItem], to items: inout [YTItem], seen: inout Set<String>, limit: Int) {
         for song in songs where items.count < limit && seen.insert(song.videoId).inserted {
             items.append(.song(song))
         }
@@ -211,6 +211,11 @@ actor PersonalizationService {
         } catch {
             return nil
         }
+        return Self.songMetadata(fromPlayer: json)
+    }
+
+    /// The title, author, length and last thumbnail of a `player` answer. Nil without a title.
+    static func songMetadata(fromPlayer json: [String: Any]) -> SongMetadata? {
         guard let videoDetails = json["videoDetails"] as? [String: Any] else { return nil }
         let title = videoDetails["title"] as? String ?? ""
         let author = videoDetails["author"] as? String

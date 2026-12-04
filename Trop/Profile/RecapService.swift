@@ -134,6 +134,11 @@ enum RecapService {
         let dates = (try? await DatabaseService.shared.read { db in
             try Date.fetchAll(db, sql: "SELECT timestamp FROM event WHERE timestamp >= ?", arguments: [since])
         }) ?? []
+        return streak(of: dates, today: today, calendar: calendar)
+    }
+
+    /// Days in a row with one of `dates`, ending `today`, or the day before when `today` has none.
+    static func streak(of dates: [Date], today: Date, calendar: Calendar) -> Int {
         let days = Set(dates.map { calendar.startOfDay(for: $0) })
         var day = days.contains(today) ? today : calendar.date(byAdding: .day, value: -1, to: today) ?? today
         var streak = 0

@@ -59,14 +59,28 @@ struct ProgressBar: View {
         .accessibilityValue("\(Int(progress * 100))%")
         .accessibilityAdjustableAction { direction in
             onEditingChanged(true)
-            progress = min(1, max(0, progress + (direction == .increment ? 0.05 : -0.05)))
+            progress = Self.stepped(progress, increment: direction == .increment)
             onEditingChanged(false)
         }
     }
 
     private var resizeDuration: Double {
+        Self.resizeSeconds(reduceMotion: reduceMotion, isScrubbing: isScrubbing)
+    }
+
+    static func resizeSeconds(reduceMotion: Bool, isScrubbing: Bool) -> Double {
         if reduceMotion { return 0.12 }
         return isScrubbing ? 0.4 : 0.3
+    }
+
+    /// One VoiceOver swipe moves the position by 5%, kept between 0 and 1.
+    static func stepped(_ progress: Float, increment: Bool) -> Float {
+        min(1, max(0, progress + (increment ? 0.05 : -0.05)))
+    }
+
+    /// Where a finger at `x` sits on a bar `width` wide, from 0 to 1.
+    static func fraction(x: CGFloat, width: CGFloat) -> Float {
+        Float(width > 0 ? max(0, min(1, x / width)) : 0)
     }
 
     private func scrub(width: CGFloat) -> some Gesture {
@@ -79,8 +93,7 @@ struct ProgressBar: View {
                     Haptics.selection()
                     onEditingChanged(true)
                 }
-                let percent = width > 0 ? max(0, min(1, value.location.x / width)) : 0
-                progress = Float(percent)
+                progress = Self.fraction(x: value.location.x, width: width)
             }
             .onEnded { _ in
                 didStartEditing = false
@@ -110,7 +123,11 @@ struct PlayPauseGlyph: View {
     /// Every caller shows the now-playing item, so a podcast episode swaps
     /// play/pause for a microphone: on while playing, crossed out while paused.
     private func symbol(playing: Bool) -> String {
-        if NowPlaying.shared.musicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" {
+        Self.symbol(playing: playing, musicVideoType: NowPlaying.shared.musicVideoType)
+    }
+
+    static func symbol(playing: Bool, musicVideoType: String?) -> String {
+        if musicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" {
             return playing ? "mic.fill" : "mic.slash.fill"
         }
         return playing ? "pause.fill" : "play.fill"

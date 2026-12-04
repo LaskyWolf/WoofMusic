@@ -106,7 +106,7 @@ actor LyricsManager {
         }
     }
 
-    private struct ProviderHit: Sendable {
+    struct ProviderHit: Sendable {
         let order: Int
         let lines: [LyricLine]
         let providerName: String
@@ -187,14 +187,14 @@ actor LyricsManager {
     }
 
     /// `hit` when it outranks `winner`, otherwise `winner`.
-    private static func better(_ hit: ProviderHit?, than winner: ProviderHit?) -> ProviderHit? {
+    static func better(_ hit: ProviderHit?, than winner: ProviderHit?) -> ProviderHit? {
         guard let hit, hit.rank < (winner?.rank ?? .max) else { return winner }
         return hit
     }
 
     /// Whether no pending provider can still beat `winner`: a pending
     /// provider's best possible rank is its order.
-    private static func isSettled(_ winner: ProviderHit?, pending: Set<Int>) -> Bool {
+    static func isSettled(_ winner: ProviderHit?, pending: Set<Int>) -> Bool {
         guard let winner else { return false }
         return !pending.contains { $0 < winner.rank }
     }

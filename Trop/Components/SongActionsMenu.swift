@@ -136,7 +136,7 @@ struct SongActionsMenu<MenuLabel: View>: View {
 
     private var goToMenu: some View {
         Menu("Go To", systemImage: "arrow.forward.circle") {
-            if !song.artists.filter({ !$0.name.isEmpty }).isEmpty {
+            if !song.namedArtists.isEmpty {
                 Button("Artist", systemImage: "music.mic", action: handleViewArtist)
                     .disabled(isResolvingArtist)
             }
@@ -186,7 +186,7 @@ struct SongActionsMenu<MenuLabel: View>: View {
                 )
             }
         case .artists:
-            ArtistPickerSheet(artists: song.artists.filter { !$0.name.isEmpty }) { artist in
+            ArtistPickerSheet(artists: song.namedArtists) { artist in
                 self.sheet = nil
                 openArtist(artist)
             }
@@ -252,7 +252,7 @@ struct SongActionsMenu<MenuLabel: View>: View {
 
     private func handleViewArtist() {
         guard !isResolvingArtist else { return }
-        let namedArtists = song.artists.filter { !$0.name.isEmpty }
+        let namedArtists = song.namedArtists
         if namedArtists.count > 1 {
             sheet = .artists
             return
@@ -277,19 +277,13 @@ struct SongActionsMenu<MenuLabel: View>: View {
             var browseId: String?
             do {
                 let json = try await SearchService.shared.search(query: name)
-                let wanted = name.trimmingCharacters(in: .whitespacesAndNewlines)
                 let artists = SearchParser.parseSearchResults(from: json)
                     .flatMap(\.items)
                     .compactMap { item -> ArtistItem? in
                         if case .artist(let artist) = item { return artist }
                         return nil
                     }
-                // Prefer the exact name; otherwise trust search ranking.
-                let exact = artists.first {
-                    $0.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                        .caseInsensitiveCompare(wanted) == .orderedSame
-                }
-                browseId = (exact ?? artists.first)?.browseId
+                browseId = artists.bestMatch(forName: name)?.browseId
             } catch {
                 browseId = nil
             }
@@ -297,6 +291,24 @@ struct SongActionsMenu<MenuLabel: View>: View {
                 navigate(.artist(browseId: browseId))
             }
         }
+    }
+}
+
+extension SongItem {
+    /// The artists Go To can open: those with a name.
+    var namedArtists: [YTArtist] { artists.filter { !$0.name.isEmpty } }
+}
+
+extension [ArtistItem] {
+    /// The artist with exactly this name, ignoring case and outer spaces.
+    /// Otherwise the first one, as search ranks them.
+    func bestMatch(forName name: String) -> ArtistItem? {
+        let wanted = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let exact = first {
+            $0.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                .caseInsensitiveCompare(wanted) == .orderedSame
+        }
+        return exact ?? first
     }
 }
 

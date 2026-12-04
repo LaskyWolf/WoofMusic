@@ -489,7 +489,7 @@ struct PlaylistDetailView: View {
     @ViewBuilder
     private func header(for playlist: PlaylistDetailInfo) -> some View {
         VStack(spacing: 10) {
-            DetailHeaderCard(meta: kindLine(for: playlist), title: playlist.title) {
+            DetailHeaderCard(meta: Self.kindLine(for: playlist), title: playlist.title) {
                 cover(for: playlist)
             } secondary: {
                 if !playlist.collaboratorAvatarUrls.isEmpty || playlist.authorName != nil {
@@ -532,12 +532,13 @@ struct PlaylistDetailView: View {
         let songArtwork = Array(playlist.songs.lazy
             .compactMap { DownloadCovers.shared.address(for: $0.videoId, url: $0.thumbnailUrl) }
             .prefix(4))
-        if let url = playlist.thumbnailUrl ?? (songArtwork.count >= 4 ? nil : songArtwork.first) {
+        switch Self.coverArt(thumbnailUrl: playlist.thumbnailUrl, songArtwork: songArtwork) {
+        case .image(let url):
             AsyncImageView(url: url)
                 .clipShape(RoundedRectangle(cornerRadius: DesignTokens.cardRadius, style: .continuous))
-        } else if songArtwork.count >= 4 {
-            ArtworkMosaicView(urls: songArtwork, size: DesignTokens.artLarge)
-        } else {
+        case .mosaic(let urls):
+            ArtworkMosaicView(urls: urls, size: DesignTokens.artLarge)
+        case .gradient:
             RoundedRectangle(cornerRadius: DesignTokens.cardRadius, style: .continuous)
                 .fill(LinearGradient(colors: [.blue, .purple], startPoint: .topLeading, endPoint: .bottomTrailing))
                 .overlay(
@@ -656,8 +657,22 @@ struct PlaylistDetailView: View {
 
     // MARK: - Helpers
 
+    /// What the header cover shows.
+    enum CoverArt: Equatable {
+        case image(String)
+        case mosaic([String])
+        case gradient
+    }
+
+    /// The playlist's art; else four song covers as a mosaic; else the one song cover there is; else a gradient.
+    static func coverArt(thumbnailUrl: String?, songArtwork: [String]) -> CoverArt {
+        if let url = thumbnailUrl ?? (songArtwork.count >= 4 ? nil : songArtwork.first) { return .image(url) }
+        if songArtwork.count >= 4 { return .mosaic(songArtwork) }
+        return .gradient
+    }
+
     /// Builds the kind line, like "Playlist · 50 songs · 3:25:10".
-    private func kindLine(for playlist: PlaylistDetailInfo) -> String {
+    static func kindLine(for playlist: PlaylistDetailInfo) -> String {
         var parts = ["Playlist"]
         if playlist.songCount > 0 { parts.append("\(playlist.songCount) song\(playlist.songCount != 1 ? "s" : "")") }
         if playlist.duration > 0 { parts.append(playlist.duration.formattedDuration) }

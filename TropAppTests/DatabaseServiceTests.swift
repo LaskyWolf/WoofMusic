@@ -1,0 +1,89 @@
+import Foundation
+import GRDB
+import XCTest
+@testable import Trop
+
+/// SQL helpers and play counts, on an in-memory copy of the app's schema.
+final class DatabaseServiceTests: XCTestCase {
+    private func makeDatabase() throws -> DatabaseQueue {
+        let queue = try DatabaseQueue()
+        var migrator = DatabaseMigrator()
+        DatabaseService.registerMigrations(&migrator)
+        try migrator.migrate(queue)
+        return queue
+    }
+
+    private func song(_ id: String) -> SongEntity {
+        SongEntity.merging(existing: nil, id: id, title: "Song \(id)", artistName: "Band", albumName: nil, duration: 200, thumbnailUrl: nil)
+    }
+
+    func testPlaceholdersMatchTheCount() {
+        XCTAssertEqual(DatabaseService.placeholders(count: 3), "?,?,?")
+        XCTAssertEqual(DatabaseService.placeholders(count: 1), "?")
+        XCTAssertEqual(DatabaseService.placeholders(count: 0), "")
+        XCTAssertEqual(DatabaseService.placeholders(count: -2), "")
+    }
+
+    func testChunksKeepOrderAndPutTheRestLast() {
+        XCTAssertEqual(DatabaseService.chunked(["a", "b", "c", "d", "e"], size: 2), [["a", "b"], ["c", "d"], ["e"]])
+        XCTAssertEqual(DatabaseService.chunked(["a", "b"], size: 2), [["a", "b"]])
+        XCTAssertEqual(DatabaseService.chunked([]), [])
+    }
+
+    func testDefaultChunkHoldsFiveHundred() {
+        let ids = (0..<1_001).map(String.init)
+        XCTAssertEqual(DatabaseService.chunked(ids).map(\.count), [500, 500, 1])
+    }
+
+    func testMigrationsBuildTheTablesTheQueriesUse() throws {
+        let db = try makeDatabase()
+        try db.read { db in
+            for table in ["song", "event", "play_count", "downloaded_track", "deleted_play"] {
+                XCTAssertTrue(try db.tableExists(table), table)
+            }
+        }
+    }
+
+    func testPlaysInTheSameMonthAddUp() throws {
+        let db = try makeDatabase()
+        try db.write { db in
+            try DatabaseService.addPlayCount(songId: "a", year: 2026, month: 3, db: db)
+            try DatabaseService.addPlayCount(songId: "a", year: 2026, month: 3, db: db)
+            try DatabaseService.addPlayCount(songId: "a", year: 2026, month: 4, db: db)
+        }
+        try db.read { db in
+            let march = try Int.fetchOne(db, sql: "SELECT count FROM play_count WHERE song_id = 'a' AND month = 3")
+            let april = try Int.fetchOne(db, sql: "SELECT count FROM play_count WHERE song_id = 'a' AND month = 4")
+            XCTAssertEqual(march, 2)
+            XCTAssertEqual(april, 1)
+        }
+    }
+
+    func testSongMapHasOnlyTheSavedSongs() throws {
+        let db = try makeDatabase()
+        try db.write { db in
+            try song("a").insert(db)
+            try song("b").insert(db)
+        }
+        let map = try db.read { db in
+            try DatabaseService.fetchSongMapByIds(["a", "missing"], db: db)
+        }
+        XCTAssertEqual(Set(map.keys), ["a"])
+        XCTAssertEqual(map["a"]?.title, "Song a")
+        XCTAssertEqual(map["a"]?.artistName, "Band")
+    }
+
+    func testNoIdsMakeAnEmptySongMap() throws {
+        let db = try makeDatabase()
+        let map = try db.read { db in try DatabaseService.fetchSongMapByIds([], db: db) }
+        XCTAssertTrue(map.isEmpty)
+    }
+
+    func testSortNamesAreTheirIds() {
+        XCTAssertEqual(LibrarySongSort.allCases.count, 4)
+        for sort in LibrarySongSort.allCases {
+            XCTAssertEqual(sort.id, sort.rawValue)
+            XCTAssertEqual(sort.displayName, sort.rawValue)
+        }
+    }
+}

@@ -56,7 +56,7 @@ final class Devices {
     }
 
     /// What the others show for this iPhone.
-    private struct Told {
+    struct Told {
         let songId: String?
         let isPlaying: Bool
         let position: Double
@@ -580,7 +580,7 @@ final class Devices {
         // Incognito doesn't leave this iPhone.
         let song = SettingsStore.shared.isIncognito ? nil : self.song
         let new = toldState(of: song)
-        if let told, isShown(new, after: told) { return }
+        if let told, Self.isShown(new, after: told) { return }
         told = new
         var state = DeviceMessage(type: .state, from: me.id)
         state.device = me
@@ -603,7 +603,7 @@ final class Devices {
         )
     }
 
-    private func isShown(_ new: Told, after old: Told) -> Bool {
+    static func isShown(_ new: Told, after old: Told) -> Bool {
         let elapsed = old.time.duration(to: new.time)
         let shown = old.position + (old.isPlaying ? elapsed / Duration.seconds(1) : 0)
         return elapsed < Self.stateInterval
@@ -864,7 +864,7 @@ extension Devices {
     }
 }
 
-private extension DeviceSong {
+extension DeviceSong {
     /// Far more than any song lasts, and it still fits in an `Int`.
     static let maxDuration: Double = 1_000_000
 

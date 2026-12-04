@@ -137,7 +137,7 @@ struct TabHeaderView<Filters: View>: View {
                 .headerIcon { unseenBadge.animation(.snappy, value: activity.unseen) }
         }
         .buttonStyle(IconPressStyle())
-        .accessibilityLabel(activity.unseen > 0 ? "Notifications, \(activity.unseen) new" : "Notifications")
+        .accessibilityLabel(Self.notificationsLabel(unseen: activity.unseen))
     }
 
     private var offlineTransition: AnyTransition {
@@ -148,7 +148,7 @@ struct TabHeaderView<Filters: View>: View {
     /// and a removal there could leave it on screen.
     private var unseenBadge: some View {
         let count = activity.unseen
-        return Text(count > 9 ? "9+" : "\(max(count, 1))")
+        return Text(Self.badgeText(count))
             .font(.caption2.bold().monospacedDigit())
             .contentTransition(.numericText(value: Double(count)))
             .foregroundStyle(.white)
@@ -159,6 +159,15 @@ struct TabHeaderView<Filters: View>: View {
             .opacity(count > 0 ? 1 : 0)
             .offset(x: 2, y: -2)
             .accessibilityHidden(true)
+    }
+
+    /// The badge shows 1 to 9, then "9+". At zero it shows "1" while it fades out.
+    static func badgeText(_ count: Int) -> String {
+        count > 9 ? "9+" : "\(max(count, 1))"
+    }
+
+    static func notificationsLabel(unseen: Int) -> String {
+        unseen > 0 ? "Notifications, \(unseen) new" : "Notifications"
     }
 }
 

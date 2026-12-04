@@ -222,7 +222,7 @@ final class ListenTogether {
     }
 
     /// Every value stored under `key` anywhere in a JSON tree, outermost first.
-    private static func values(for key: String, in json: Any) -> [Any] {
+    static func values(for key: String, in json: Any) -> [Any] {
         if let dict = json as? [String: Any] {
             return (dict[key].map { [$0] } ?? []) + dict.values.flatMap { values(for: key, in: $0) }
         }

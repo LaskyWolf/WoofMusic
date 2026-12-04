@@ -149,7 +149,7 @@ struct AlbumDetailView: View {
 
     @ViewBuilder
     private func header(for album: AlbumDetailInfo) -> some View {
-        DetailHeaderCard(meta: kindLine(for: album), title: album.title) {
+        DetailHeaderCard(meta: Self.kindLine(for: album), title: album.title) {
             AsyncImageView(url: album.thumbnailUrl)
                 .clipShape(RoundedRectangle(cornerRadius: DesignTokens.cardRadius, style: .continuous))
         } secondary: {
@@ -239,7 +239,7 @@ struct AlbumDetailView: View {
     // MARK: - Helpers
 
     /// Builds the kind line, like "Album · 2024 · 12 songs · 45:30".
-    private func kindLine(for album: AlbumDetailInfo) -> String {
+    static func kindLine(for album: AlbumDetailInfo) -> String {
         var parts = ["Album"]
         if let year = album.year { parts.append("\(year)") }
         if album.songCount > 0 { parts.append("\(album.songCount) song\(album.songCount != 1 ? "s" : "")") }

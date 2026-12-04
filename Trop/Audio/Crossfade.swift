@@ -402,7 +402,7 @@ final class Crossfade {
     }
 
     /// One line for the log and Diagnostics: kind, timing, speed, tempo and keys.
-    private static func summary(
+    static func summary(
         of mix: MixPlanner.Mix, style: MixPlanner.Style, tail: TrackAnalyzer.Result?, head: TrackAnalyzer.Result?
     ) -> String {
         let keys = "\(tail?.key?.camelot ?? "?") → \(head?.key?.camelot ?? "?")"
@@ -419,7 +419,7 @@ final class Crossfade {
     }
 
     /// Why `MixPlanner.autoMix` found no mix, for the log and Diagnostics.
-    private static func autoMixBlocker(tail: TrackAnalyzer.Result?, head: TrackAnalyzer.Result?) -> String {
+    static func autoMixBlocker(tail: TrackAnalyzer.Result?, head: TrackAnalyzer.Result?) -> String {
         guard let tail else { return "the outgoing song could not be analysed" }
         guard let head else { return "the next song could not be analysed" }
         guard let outBPM = tail.bpm else { return "no steady beat in the outgoing song" }
@@ -808,7 +808,7 @@ final class Crossfade {
 
     /// mpv's volume is cubic (amplitude = (volume / 100)³), so a linear gain
     /// needs a cube root to fade smoothly.
-    private nonisolated static func mpvVolume(_ gain: Double) -> String {
+    nonisolated static func mpvVolume(_ gain: Double) -> String {
         PlayerController.fmt(100 * cbrt(max(0, gain)))
     }
 }

@@ -59,13 +59,18 @@ struct YouTubeGridItemView: View {
     }
 
     private var subtitleText: String {
+        Self.subtitle(for: item) { durations.effectiveDuration(known: $0) }
+    }
+
+    /// The line under a card's title. `duration` turns a listed length into the one to show.
+    static func subtitle(for item: YTItem, duration: (Int) -> Int) -> String {
         switch item {
         case .artist:
             return "Artist"
         case .song(let s):
-            return s.subtitleLine(duration: durations.effectiveDuration(known: s.duration))
+            return s.subtitleLine(duration: duration(s.duration))
         case .episode(let e):
-            return e.toSongItem().subtitleLine(duration: durations.effectiveDuration(known: e.duration))
+            return e.toSongItem().subtitleLine(duration: duration(e.duration))
         case .album(let a):
             let names = a.artists.map(\.name)
             return names.isEmpty ? "" : names.joined(separator: ", ")

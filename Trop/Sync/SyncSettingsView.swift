@@ -218,10 +218,16 @@ struct SyncCodeCard: View {
     private let sync = SettingsSync.shared
 
     private var status: (text: String, isProblem: Bool) {
-        if account.code == nil { return ("Make a code, or use the one from another Woof app.", false) }
-        if account.isLost { return ("This code no longer works. Tap to replace it.", true) }
-        if case .failed = sync.state { return (sync.summary, true) }
-        return (sync.summary, false)
+        Self.status(hasCode: account.code != nil, isLost: account.isLost, state: sync.state, summary: sync.summary)
+    }
+
+    static func status(
+        hasCode: Bool, isLost: Bool, state: SettingsSync.State, summary: String
+    ) -> (text: String, isProblem: Bool) {
+        if !hasCode { return ("Make a code, or use the one from another Woof app.", false) }
+        if isLost { return ("This code no longer works. Tap to replace it.", true) }
+        if case .failed = state { return (summary, true) }
+        return (summary, false)
     }
 
     var body: some View {

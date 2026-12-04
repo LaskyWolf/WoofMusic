@@ -295,11 +295,8 @@ final class AccountState {
         let wasAdding = isLoggedIn
         let dataSyncId = await cookieStore.dataSyncId()
         let info = try? await InnerTubeClient.tropShared.accountInfo()
-        let name = info?.name == "Guest" ? nil : info?.name
-        // Google doesn't always send the same identifiers: an account seen before keeps its library.
-        let seenBefore = [dataSyncId, info?.email].compactMap { $0 }.first(where: ProfileStorage.isClaimed)
-        // ponytail: without a sync id or a menu this login gets a new profile; it can't be matched to an old one.
-        let id = seenBefore ?? dataSyncId ?? info?.email ?? name ?? UUID().uuidString
+        let name = Self.shownName(info?.name)
+        let id = Self.newSessionProfileId(dataSyncId: dataSyncId, email: info?.email, name: name, isClaimed: ProfileStorage.isClaimed)
         if wasAdding {
             accountName = name ?? ""
             accountImageUrl = info?.thumbnailUrl
@@ -309,6 +306,22 @@ final class AccountState {
         isChangingSession = false
         // Signing in from signed out starts this when isLoggedIn flips.
         if wasAdding { startAccountWork() }
+    }
+
+    /// The menu's name, or nil when the menu is a guest's.
+    static func shownName(_ name: String?) -> String? {
+        name == "Guest" ? nil : name
+    }
+
+    /// The profile id of a new sign-in: an id seen before, then the sync id, the email, the name, or a new random id.
+    static func newSessionProfileId(dataSyncId: String?, email: String?, name: String?, isClaimed: (String) -> Bool) -> String {
+        // Google doesn't always send the same identifiers: an account seen before keeps its library.
+        // An empty value would become an empty profile id.
+        let filled = { (value: String?) in value?.isEmpty == false ? value : nil }
+        let (dataSyncId, email, name) = (filled(dataSyncId), filled(email), filled(name))
+        let seenBefore = [dataSyncId, email].compactMap { $0 }.first(where: isClaimed)
+        // ponytail: without a sync id or a menu this login gets a new profile; it can't be matched to an old one.
+        return seenBefore ?? dataSyncId ?? email ?? name ?? UUID().uuidString
     }
 
     /// Moves the app to the account's database and downloads.
@@ -352,12 +365,19 @@ final class AccountState {
             _ = ProfileStorage.claim(for: id)
         }
         let profile = SavedProfile(id: id, name: info.name, thumbnailUrl: info.thumbnailUrl ?? accountImageUrl, session: session)
-        if let index = profiles.firstIndex(where: { $0.id == id }) {
-            profiles[index] = profile
-        } else {
-            profiles.append(profile)
-        }
+        profiles = Self.upserting(profile, into: profiles)
         saveProfiles()
+    }
+
+    /// `profiles` with `profile` in place of the one with its id, or added at the end.
+    static func upserting(_ profile: SavedProfile, into profiles: [SavedProfile]) -> [SavedProfile] {
+        var result = profiles
+        if let index = result.firstIndex(where: { $0.id == profile.id }) {
+            result[index] = profile
+        } else {
+            result.append(profile)
+        }
+        return result
     }
 
     /// Google rotates its tokens, so the saved copy goes out of date.

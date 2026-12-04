@@ -17,8 +17,11 @@ struct NewReleasesSection: View {
     static let inset: CGFloat = 12
     static let cardSpacing: CGFloat = 10
 
-    private var albums: [AlbumItem] {
-        section.items.compactMap { item in
+    private var albums: [AlbumItem] { Self.albumItems(in: section.items) }
+
+    /// Only the albums of the shelf, in order.
+    static func albumItems(in items: [YTItem]) -> [AlbumItem] {
+        items.compactMap { item in
             if case .album(let album) = item { return album }
             return nil
         }
@@ -143,9 +146,17 @@ struct NewReleaseCard: View {
     }
 
     /// "Single", "Album · 2026".
-    private var meta: String? {
-        let parts = [kind, album.year.map { String($0) }].compactMap { $0 }
+    private var meta: String? { Self.metaLine(kind: kind, year: album.year) }
+
+    static func metaLine(kind: String?, year: Int?) -> String? {
+        let parts = [kind, year.map { String($0) }].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// Title, artists, kind ("Album" when unknown), then "Downloaded" when it is.
+    static func accessibilityLabel(title: String, artists: String, kind: String?, isDownloaded: Bool) -> String {
+        [title, artists, kind ?? "Album", isDownloaded ? "Downloaded" : ""]
+            .filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     var body: some View {
@@ -227,8 +238,9 @@ struct NewReleaseCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([album.title, artistLine, kind ?? "Album", isDownloaded ? "Downloaded" : ""]
-            .filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityLabel(Self.accessibilityLabel(
+            title: album.title, artists: artistLine, kind: kind, isDownloaded: isDownloaded
+        ))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { onOpen() }
     }

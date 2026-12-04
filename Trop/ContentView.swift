@@ -117,11 +117,8 @@ struct ContentView: View {
     private var backSwipeGesture: some Gesture {
         DragGesture(minimumDistance: 20)
             .onEnded { value in
-                let isHorizontal = abs(value.translation.width) > abs(value.translation.height)
                 guard !isExpanded,
-                      value.startLocation.x <= 28,
-                      isHorizontal,
-                      value.translation.width > 80 else { return }
+                      Self.isBackSwipe(from: value.startLocation, translation: value.translation) else { return }
 
                 let router = AppRouter.shared
                 let depth = router.activePathDepth
@@ -131,6 +128,12 @@ struct ContentView: View {
                     router.popActiveRoute()
                 }
             }
+    }
+
+    /// A drag that starts at the left edge and moves more than 80 pt to the right, more sideways than down.
+    static func isBackSwipe(from start: CGPoint, translation: CGSize) -> Bool {
+        let isHorizontal = abs(translation.width) > abs(translation.height)
+        return start.x <= 28 && isHorizontal && translation.width > 80
     }
 
     @ViewBuilder
