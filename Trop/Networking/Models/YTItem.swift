@@ -339,43 +339,42 @@ struct SongItem: Codable, Hashable {
     private static func fromTwoRowItem(renderer: [String: Any], videoId: String, duration: Int, playlistId: String?) -> SongItem? {
         let title = InnerTubeJSON.runsText(renderer["title"] as? [String: Any]) ?? "Unknown"
         let thumbnailUrl = extractTwoRowThumbnail(renderer)
-        var artists: [YTArtist] = []
-        var album: String?
-        var albumId: String?
-        if let subtitleDict = renderer["subtitle"] as? [String: Any],
-           let runs = subtitleDict["runs"] as? [[String: Any]] {
-            for run in runs {
-                guard let text = run["text"] as? String else { continue }
-                let trimmed = text.trimmingCharacters(in: .whitespaces)
-                if trimmed.isEmpty || trimmed == "•" { continue }
-                if let nav = run["navigationEndpoint"] as? [String: Any],
-                   let browse = nav["browseEndpoint"] as? [String: Any],
-                   let bid = browse["browseId"] as? String,
-                   bid.hasPrefix("MPREb_") {
-                    album = trimmed
-                    albumId = bid
-                }
-            }
-            artists = ArtistCredits.parse(runs: runs).map { YTArtist(name: $0.name, id: $0.browseId) }
-        }
-        let subTexts = (renderer["subtitle"] as? [String: Any])
-            .flatMap { $0["runs"] as? [[String: Any]] }?
-            .compactMap { ($0["text"] as? String)?.trimmingCharacters(in: .whitespaces) } ?? []
-        var subSegments: [[String]] = [[]]
-        for text in subTexts {
-            if text == "•" || text == "·" {
-                subSegments.append([])
-            } else if !text.isEmpty {
-                subSegments[subSegments.count - 1].append(text)
-            }
-        }
+        let runs = (renderer["subtitle"] as? [String: Any]).flatMap { $0["runs"] as? [[String: Any]] }
+        let artists = runs.map { ArtistCredits.parse(runs: $0).map { YTArtist(name: $0.name, id: $0.browseId) } } ?? []
+        let albumRun = runs.flatMap(Self.albumLink(in:))
+        let subSegments = subtitleSegments(runs ?? [])
         let stats = extractItemStats(from: subSegments)
         return SongItem(
-            videoId: videoId, title: title, artists: artists, album: album, albumId: albumId,
+            videoId: videoId, title: title, artists: artists, album: albumRun?.name, albumId: albumRun?.id,
             duration: duration, thumbnailUrl: thumbnailUrl, isExplicit: false, playlistId: playlistId,
             viewCount: stats.viewCount, year: stats.year, isVideo: stats.startsWithVideo ? true : nil,
             musicVideoType: VideoAvailability.rowMusicVideoType(renderer)
         )
+    }
+
+    /// The last subtitle run that links to an album page.
+    private static func albumLink(in runs: [[String: Any]]) -> (name: String, id: String)? {
+        runs.reversed().lazy.compactMap { run -> (name: String, id: String)? in
+            guard let name = (run["text"] as? String)?.trimmingCharacters(in: .whitespaces),
+                  !name.isEmpty, name != "•",
+                  let nav = run["navigationEndpoint"] as? [String: Any],
+                  let browse = nav["browseEndpoint"] as? [String: Any],
+                  let id = browse["browseId"] as? String, id.hasPrefix("MPREb_") else { return nil }
+            return (name, id)
+        }.first
+    }
+
+    /// Subtitle texts grouped by the dots between them.
+    private static func subtitleSegments(_ runs: [[String: Any]]) -> [[String]] {
+        var segments: [[String]] = [[]]
+        for text in runs.compactMap({ ($0["text"] as? String)?.trimmingCharacters(in: .whitespaces) }) {
+            if text == "•" || text == "·" {
+                segments.append([])
+            } else if !text.isEmpty {
+                segments[segments.count - 1].append(text)
+            }
+        }
+        return segments
     }
 }
 
