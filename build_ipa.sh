@@ -254,6 +254,21 @@ if [ -n "${MARKETING_VERSION:-}" ]; then
     XCODE_VERSION_ARGS+=("MARKETING_VERSION=$MARKETING_VERSION")
 fi
 
+# RUN_APP_TESTS=1 runs the TropAppTests target on an iPhone simulator instead of
+# building the IPA. The Discord SDK is left out: its args point at the device slice.
+if [ "${RUN_APP_TESTS:-0}" = "1" ]; then
+    SIMULATOR_ID="$(xcrun simctl list devices available iPhone -j | python3 -c \
+        'import json,sys; print(next(d["udid"] for r, ds in json.load(sys.stdin)["devices"].items() if "iOS" in r for d in ds))')"
+    xcodebuild -project "$WORKING_LOCATION/$PROJECT_NAME.xcodeproj" \
+        -scheme "$PROJECT_NAME" \
+        -configuration Debug \
+        -derivedDataPath "$DERIVED_DATA_PATH" \
+        -destination "id=$SIMULATOR_ID" \
+        test \
+        SKIP_SWIFTLINT=YES CODE_SIGNING_ALLOWED=NO
+    exit
+fi
+
 # shellcheck disable=SC2086
 # Empty arrays + `set -u` explode on macOS bash 3.2; expand only when populated.
 xcodebuild -project "$WORKING_LOCATION/$PROJECT_NAME.xcodeproj" \

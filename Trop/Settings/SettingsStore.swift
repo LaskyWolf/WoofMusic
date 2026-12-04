@@ -510,8 +510,8 @@ final class SettingsStore {
         E(rawValue: saved?.string(forKey: key) ?? "") ?? defaultValue
     }
 
-    /// Without `saved`, every setting has its default value.
-    private init(saved: UserDefaults?) {
+    /// Without `saved`, every setting has its default value. Tests pass their own suite.
+    init(saved: UserDefaults?) {
         themeMode = Self.loadEnum(saved, Keys.themeMode, default: .system)
         accentColor = AccentPreset.all
             .first { $0.name == (saved?.string(forKey: Keys.accentName) ?? AccentPreset.all[0].name) }?

@@ -15,6 +15,8 @@ on:
       - "docs/devices.md"
       - "**/*.swift"
       - "Package.swift"
+      - "build_ipa.sh"
+      - "Trop.xcodeproj/**"
 
 permissions:
   contents: read
@@ -61,3 +63,27 @@ jobs:
           name: Player-surface-check
           path: build/player-surface-check
           retention-days: 7
+
+  app-tests:
+    name: App tests
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6.0.2
+
+      - name: Set up Xcode
+        uses: maxim-lobanov/setup-xcode@v1.7.0
+        with:
+          xcode-version: latest-stable
+
+      - name: Cache ffmpeg-kit XCFrameworks
+        uses: actions/cache@v6.1.0
+        with:
+          path: build/ffmpeg-kit-xcframeworks
+          key: ffmpeg-kit-v9.0.0-arm64+sim-openssl-${{ runner.os }}
+
+      - name: Run app tests in Simulator
+        run: ./build_ipa.sh
+        env:
+          RUN_APP_TESTS: "1"
+          FFMPEG_KIT_TAG: v9.0.0

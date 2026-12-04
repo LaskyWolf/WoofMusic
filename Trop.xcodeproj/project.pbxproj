@@ -47,6 +47,13 @@
 			remoteGlobalIDString = 5A11E0010000000000000007;
 			remoteInfo = WoofShare;
 		};
+		5B22E0020000000000000002 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 14B576272FF190EF006B3990 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 14B5762E2FF190EF006B3990;
+			remoteInfo = Trop;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -94,6 +101,7 @@
 		14B5762F2FF190EF006B3990 /* Music.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Music.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B70244B26F0C866E3505D33A /* WoofWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = WoofWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		5A11E0010000000000000003 /* WoofShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = WoofShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		5B22E0020000000000000001 /* TropAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TropAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -152,6 +160,11 @@
 			path = Shared;
 			sourceTree = "<group>";
 		};
+		5B22E0020000000000000003 /* TropAppTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = TropAppTests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -189,6 +202,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5B22E0020000000000000004 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -214,6 +234,7 @@
 				7EC20224E35592083EF590B9 /* Shared */,
 				418A763576E5C398554A52DE /* WoofWidgets */,
 				5A11E0010000000000000005 /* WoofShare */,
+				5B22E0020000000000000003 /* TropAppTests */,
 				144200003040C1BE0032F8CD /* Frameworks */,
 				14B576302FF190EF006B3990 /* Products */,
 			);
@@ -225,6 +246,7 @@
 				14B5762F2FF190EF006B3990 /* Music.app */,
 				B70244B26F0C866E3505D33A /* WoofWidgets.appex */,
 				5A11E0010000000000000003 /* WoofShare.appex */,
+				5B22E0020000000000000001 /* TropAppTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -311,6 +333,29 @@
 			productReference = 5A11E0010000000000000003 /* WoofShare.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		5B22E0020000000000000007 /* TropAppTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5B22E002000000000000000B /* Build configuration list for PBXNativeTarget "TropAppTests" */;
+			buildPhases = (
+				5B22E0020000000000000006 /* Sources */,
+				5B22E0020000000000000004 /* Frameworks */,
+				5B22E0020000000000000005 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5B22E0020000000000000008 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				5B22E0020000000000000003 /* TropAppTests */,
+			);
+			name = TropAppTests;
+			packageProductDependencies = (
+			);
+			productName = TropAppTests;
+			productReference = 5B22E0020000000000000001 /* TropAppTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -329,6 +374,10 @@
 					};
 					5A11E0010000000000000007 = {
 						CreatedOnToolsVersion = 26.3;
+					};
+					5B22E0020000000000000007 = {
+						CreatedOnToolsVersion = 26.3;
+						TestTargetID = 14B5762E2FF190EF006B3990;
 					};
 				};
 			};
@@ -356,6 +405,7 @@
 				14B5762E2FF190EF006B3990 /* Trop */,
 				7E6B3BA40E2DAAFEEB1FCC15 /* WoofWidgets */,
 				5A11E0010000000000000007 /* WoofShare */,
+				5B22E0020000000000000007 /* TropAppTests */,
 			);
 		};
 /* End PBXProject section */
@@ -376,6 +426,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		5A11E0010000000000000008 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5B22E0020000000000000005 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -448,6 +505,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5B22E0020000000000000006 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -460,6 +524,11 @@
 			isa = PBXTargetDependency;
 			target = 5A11E0010000000000000007 /* WoofShare */;
 			targetProxy = 5A11E0010000000000000002 /* PBXContainerItemProxy */;
+		};
+		5B22E0020000000000000008 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 14B5762E2FF190EF006B3990 /* Trop */;
+			targetProxy = 5B22E0020000000000000002 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -769,6 +838,46 @@
 			};
 			name = Release;
 		};
+		5B22E0020000000000000009 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.laskywolf.Music.TropAppTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Music.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Music";
+			};
+			name = Debug;
+		};
+		5B22E002000000000000000A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.laskywolf.Music.TropAppTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Music.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Music";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -804,6 +913,15 @@
 			buildConfigurations = (
 				5A11E001000000000000000B /* Debug */,
 				5A11E001000000000000000C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5B22E002000000000000000B /* Build configuration list for PBXNativeTarget "TropAppTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5B22E0020000000000000009 /* Debug */,
+				5B22E002000000000000000A /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
