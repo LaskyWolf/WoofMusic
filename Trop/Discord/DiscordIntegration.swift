@@ -144,73 +144,12 @@ final class DiscordIntegration {
     @MainActor
     private func updateDiscordRPC(song: SongItem, isPlaying: Bool, startMs: Int64, endMs: Int64?) async {
         guard DiscordRpcManager.shared.isReady(), isEnabled else { return }
-
-        let artistName = song.artists.map(\.name).joined(separator: ", ").nilIfEmpty ?? DiscordDefaults.unknownArtist
-        let albumName = song.album
-        let songTitle = song.title
-        // Try to use thumbnailUrl as largeImage only; smallImage nil for now
-        let advancedMode = UserDefaults.standard.bool(forKey: SettingsKeys.advancedMode)
-        let activityType = Int(UserDefaults.standard.string(forKey: SettingsKeys.activityType) ?? DiscordDefaults.activityType)
-            ?? ActivityType.listening.rawValue
-        let activityName = UserDefaults.standard.string(forKey: SettingsKeys.activityName) ?? ""
-        let stateTemplate = UserDefaults.standard.string(forKey: SettingsKeys.stateTemplate) ?? DiscordDefaults.stateTemplate
-        let detailsTemplate = UserDefaults.standard.string(forKey: SettingsKeys.detailsTemplate) ?? DiscordDefaults.detailsTemplate
-        let btn1Enabled = UserDefaults.standard.object(forKey: SettingsKeys.button1Enabled) as? Bool ?? true
-        let btn1Label = UserDefaults.standard.string(forKey: SettingsKeys.button1Label) ?? DiscordDefaults.button1Label
-        let btn1Url = UserDefaults.standard.string(forKey: SettingsKeys.button1Url) ?? DiscordDefaults.button1UrlTemplate
-        let btn2Enabled = UserDefaults.standard.object(forKey: SettingsKeys.button2Enabled) as? Bool ?? true
-        let btn2Label = UserDefaults.standard.string(forKey: SettingsKeys.button2Label) ?? DiscordDefaults.button2Label
-        let btn2Url = UserDefaults.standard.string(forKey: SettingsKeys.button2Url) ?? DiscordDefaults.button2Url
-
-        // Resolve artist thumbnail from song? SongItem has no artist thumbnail; use nil
-        let activity = DiscordActivityBuilder.build(
-            song: song,
-            artistName: artistName,
-            albumName: albumName,
-            artistThumbnail: nil,
-            songTitle: songTitle,
-            startTimestamp: startMs,
-            endTimestamp: endMs,
-            advancedMode: advancedMode,
-            activityType: activityType,
-            activityName: activityName,
-            stateTemplate: stateTemplate,
-            detailsTemplate: detailsTemplate,
-            btn1Enabled: btn1Enabled,
-            btn1Label: btn1Label,
-            btn1Url: btn1Url,
-            btn2Enabled: btn2Enabled,
-            btn2Label: btn2Label,
-            btn2Url: btn2Url
-        )
-
-        let statusStr = UserDefaults.standard.string(forKey: SettingsKeys.userStatus) ?? DiscordDefaults.userStatus
-        let presenceStatus: PresenceStatus = {
-            switch statusStr {
-            case "idle": return advancedMode ? .idle : .online
-            case "dnd": return advancedMode ? .dnd : .online
-            default: return .online
-            }
-        }()
-
-        DiscordRpcManager.shared.setActivity(activity: activity, songId: song.videoId, isPlaying: isPlaying, status: presenceStatus)
+        let settings = DiscordPresenceSettings(defaults: .standard)
+        let activity = DiscordActivityBuilder.build(song: song, startTimestamp: startMs, endTimestamp: endMs, settings: settings)
+        DiscordRpcManager.shared.setActivity(activity: activity, songId: song.videoId, isPlaying: isPlaying, status: settings.presenceStatus)
     }
 }
 
-private enum SettingsKeys {
-    static let advancedMode = "discordAdvancedMode"
-    static let activityType = "discordActivityType"
-    static let activityName = "discordActivityName"
-    static let stateTemplate = "discordStateTemplate"
-    static let detailsTemplate = "discordDetailsTemplate"
-    static let button1Enabled = "discordButton1Enabled"
-    static let button1Label = "discordButton1Label"
-    static let button1Url = "discordButton1Url"
-    static let button2Enabled = "discordButton2Enabled"
-    static let button2Label = "discordButton2Label"
-    static let button2Url = "discordButton2Url"
-    static let userStatus = "discordUserStatus"
-}
 private extension UserDefaults {
     /// Named after the defaults key: UserDefaults sends KVO change
     /// notifications per key, so a different name only emits the initial value.

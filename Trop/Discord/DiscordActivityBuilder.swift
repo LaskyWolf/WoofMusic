@@ -7,91 +7,119 @@
 
 import Foundation
 
+/// The user's Discord presence choices from Settings. Templates and button texts apply only in advanced mode.
+struct DiscordPresenceSettings: Equatable {
+    struct Button: Equatable {
+        var isEnabled = true
+        var label: String
+        var url: String
+    }
+
+    var advancedMode = false
+    var activityType = ActivityType.listening.rawValue
+    var activityName = DiscordDefaults.activityName
+    var stateTemplate = DiscordDefaults.stateTemplate
+    var detailsTemplate = DiscordDefaults.detailsTemplate
+    var button1 = Button(label: DiscordDefaults.button1Label, url: DiscordDefaults.button1UrlTemplate)
+    var button2 = Button(label: DiscordDefaults.button2Label, url: DiscordDefaults.button2Url)
+    var userStatus = DiscordDefaults.userStatus
+
+    init() {}
+
+    init(defaults: UserDefaults) {
+        func string(_ key: String) -> String? { defaults.string(forKey: key) }
+        func flag(_ key: String) -> Bool { defaults.object(forKey: key) as? Bool ?? true }
+        advancedMode = defaults.bool(forKey: Keys.advancedMode)
+        activityType = Int(string(Keys.activityType) ?? DiscordDefaults.activityType) ?? ActivityType.listening.rawValue
+        activityName = string(Keys.activityName) ?? ""
+        stateTemplate = string(Keys.stateTemplate) ?? stateTemplate
+        detailsTemplate = string(Keys.detailsTemplate) ?? detailsTemplate
+        button1 = Button(isEnabled: flag(Keys.button1Enabled),
+                         label: string(Keys.button1Label) ?? button1.label, url: string(Keys.button1Url) ?? button1.url)
+        button2 = Button(isEnabled: flag(Keys.button2Enabled),
+                         label: string(Keys.button2Label) ?? button2.label, url: string(Keys.button2Url) ?? button2.url)
+        userStatus = string(Keys.userStatus) ?? userStatus
+    }
+
+    /// Idle and do-not-disturb apply only in advanced mode.
+    var presenceStatus: PresenceStatus {
+        guard advancedMode else { return .online }
+        switch userStatus {
+        case "idle": return .idle
+        case "dnd": return .dnd
+        default: return .online
+        }
+    }
+
+    enum Keys {
+        static let advancedMode = "discordAdvancedMode"
+        static let activityType = "discordActivityType"
+        static let activityName = "discordActivityName"
+        static let stateTemplate = "discordStateTemplate"
+        static let detailsTemplate = "discordDetailsTemplate"
+        static let button1Enabled = "discordButton1Enabled"
+        static let button1Label = "discordButton1Label"
+        static let button1Url = "discordButton1Url"
+        static let button2Enabled = "discordButton2Enabled"
+        static let button2Label = "discordButton2Label"
+        static let button2Url = "discordButton2Url"
+        static let userStatus = "discordUserStatus"
+    }
+}
+
 enum DiscordActivityBuilder {
-    // swiftlint:disable:next function_parameter_count
-    static func build(
-        song: SongItem,
-        artistName: String,
-        albumName: String?,
-        artistThumbnail: String?,
-        songTitle: String,
-        startTimestamp: Int64,
-        endTimestamp: Int64?,
-        advancedMode: Bool,
-        activityType: Int = ActivityType.listening.rawValue,
-        activityName: String? = nil,
-        stateTemplate: String = DiscordDefaults.stateTemplate,
-        detailsTemplate: String = DiscordDefaults.detailsTemplate,
-        btn1Enabled: Bool = true,
-        btn1Label: String = DiscordDefaults.button1Label,
-        btn1Url: String = DiscordDefaults.button1UrlTemplate,
-        btn2Enabled: Bool = true,
-        btn2Label: String = DiscordDefaults.button2Label,
-        btn2Url: String = DiscordDefaults.button2Url
-    ) -> DiscordActivity {
+    static func build(song: SongItem, startTimestamp: Int64, endTimestamp: Int64?, settings: DiscordPresenceSettings) -> DiscordActivity {
+        let names = song.artists.map(\.name).joined(separator: ", ")
+        let artistName = names.isEmpty ? DiscordDefaults.unknownArtist : names
+        /// An empty template falls back to the default one.
+        func render(_ template: String, or fallback: String) -> String {
+            DiscordTemplateRenderer.render(template: template.isEmpty ? fallback : template,
+                                           title: song.title, artist: artistName, album: song.album, songId: song.videoId)
+        }
+        func render(_ button: DiscordPresenceSettings.Button, defaultLabel: String, defaultURL: String) -> (label: String?, url: String?) {
+            guard button.isEnabled else { return (nil, nil) }
+            return (render(button.label, or: defaultLabel), render(button.url, or: defaultURL))
+        }
+
         let state: String
         let details: String?
-        let renderedBtn1Label: String?
-        let renderedBtn1Url: String?
-        let renderedBtn2Label: String?
-        let renderedBtn2Url: String?
-
-        if advancedMode {
-            let st = stateTemplate.isEmpty ? DiscordDefaults.stateTemplate : stateTemplate
-            let dt = detailsTemplate.isEmpty ? DiscordDefaults.detailsTemplate : detailsTemplate
-            state = DiscordTemplateRenderer.render(
-                template: st, title: songTitle, artist: artistName, album: albumName, songId: song.videoId)
-            details = DiscordTemplateRenderer.render(
-                template: dt, title: songTitle, artist: artistName, album: albumName, songId: song.videoId)
-            let lbl1 = btn1Label.isEmpty ? DiscordDefaults.button1Label : btn1Label
-            renderedBtn1Label = btn1Enabled ? DiscordTemplateRenderer.render(
-                template: lbl1, title: songTitle, artist: artistName, album: albumName, songId: song.videoId) : nil
-            let url1 = btn1Url.isEmpty ? DiscordDefaults.button1UrlTemplate : btn1Url
-            renderedBtn1Url = btn1Enabled ? DiscordTemplateRenderer.render(
-                template: url1, title: songTitle, artist: artistName, album: albumName, songId: song.videoId) : nil
-            let lbl2 = btn2Label.isEmpty ? DiscordDefaults.button2Label : btn2Label
-            renderedBtn2Label = btn2Enabled ? DiscordTemplateRenderer.render(
-                template: lbl2, title: songTitle, artist: artistName, album: albumName, songId: song.videoId) : nil
-            let url2 = btn2Url.isEmpty ? DiscordDefaults.button2Url : btn2Url
-            renderedBtn2Url = btn2Enabled ? DiscordTemplateRenderer.render(
-                template: url2, title: songTitle, artist: artistName, album: albumName, songId: song.videoId) : nil
+        let button1: (label: String?, url: String?)
+        let button2: (label: String?, url: String?)
+        if settings.advancedMode {
+            state = render(settings.stateTemplate, or: DiscordDefaults.stateTemplate)
+            details = render(settings.detailsTemplate, or: DiscordDefaults.detailsTemplate)
+            button1 = render(settings.button1, defaultLabel: DiscordDefaults.button1Label, defaultURL: DiscordDefaults.button1UrlTemplate)
+            button2 = render(settings.button2, defaultLabel: DiscordDefaults.button2Label, defaultURL: DiscordDefaults.button2Url)
         } else {
             state = artistName
-            details = songTitle
-            renderedBtn1Label = DiscordDefaults.button1Label
-            renderedBtn1Url = "\(DiscordDefaults.youtubeWatchUrl)\(song.videoId)"
-            renderedBtn2Label = DiscordDefaults.button2Label
-            renderedBtn2Url = DiscordDefaults.button2Url
+            details = song.title
+            button1 = (DiscordDefaults.button1Label, "\(DiscordDefaults.youtubeWatchUrl)\(song.videoId)")
+            button2 = (DiscordDefaults.button2Label, DiscordDefaults.button2Url)
         }
 
         // A song added from Files has no page to open.
         func opens(_ url: String?) -> Bool { !LocalSong.isLocal(song.videoId) || url?.contains(song.videoId) != true }
-        let showsButton1 = opens(renderedBtn1Url)
-        let showsButton2 = opens(renderedBtn2Url)
+        let showsButton1 = opens(button1.url)
+        let showsButton2 = opens(button2.url)
 
-        let renderedName: String?
-        if advancedMode, let name = activityName, !name.isEmpty {
-            renderedName = DiscordTemplateRenderer.render(
-                template: name, title: songTitle, artist: artistName, album: albumName, songId: song.videoId)
-        } else {
-            renderedName = activityName?.isEmpty == false ? activityName : artistName
-        }
+        let name = settings.activityName
+        let renderedName = name.isEmpty ? artistName : settings.advancedMode ? render(name, or: name) : name
 
         return DiscordActivity(
-            activityType: activityType,
+            activityType: settings.activityType,
             name: renderedName,
             state: state,
             details: details,
             startTimestamp: startTimestamp,
             endTimestamp: endTimestamp,
             largeImage: song.thumbnailUrl,
-            largeText: albumName,
-            smallImage: artistThumbnail,
+            largeText: song.album,
+            smallImage: nil,
             smallText: artistName,
-            button1Label: showsButton1 ? renderedBtn1Label : nil,
-            button1Url: showsButton1 ? renderedBtn1Url : nil,
-            button2Label: showsButton2 ? renderedBtn2Label : nil,
-            button2Url: showsButton2 ? renderedBtn2Url : nil
+            button1Label: showsButton1 ? button1.label : nil,
+            button1Url: showsButton1 ? button1.url : nil,
+            button2Label: showsButton2 ? button2.label : nil,
+            button2Url: showsButton2 ? button2.url : nil
         )
     }
 }
