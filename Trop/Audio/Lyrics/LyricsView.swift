@@ -484,6 +484,19 @@ struct LyricsView: View {
             LyricsState.shared.hasWordTiming = false
             return
         }
+        clearForNewSong()
+
+        guard !Task.isCancelled else { return }
+        do {
+            let result = try await LyricsService.shared.fetchLyrics(videoId: videoId)
+            guard generation == loadGeneration else { return }
+            await show(result)
+        } catch {
+            if generation == loadGeneration { LyricsState.shared.hasWordTiming = false }
+        }
+    }
+
+    private func clearForNewSong() {
         lines = []
         instrumentalGaps = []
         romanizedLines = []
@@ -493,22 +506,18 @@ struct LyricsView: View {
         isAutoScrollEnabled = true
         userHasScrolled = false
         LyricsState.shared.providerName = nil
+    }
 
-        guard !Task.isCancelled else { return }
-        do {
-            let result = try await LyricsService.shared.fetchLyrics(videoId: videoId)
-            guard generation == loadGeneration else { return }
-            LyricsState.shared.hasWordTiming = result.contains { $0.words != nil }
-            guard !result.isEmpty else { return }
-            let withoutMarkers = result.filter { !Self.isInstrumentalMarker($0) }
-            lines = withoutMarkers.isEmpty ? result : withoutMarkers
-            instrumentalGaps = detectGaps(in: result)
-            updateActiveLine()
-            await rebuildRomanization()
-            prepareTranslation()
-        } catch {
-            if generation == loadGeneration { LyricsState.shared.hasWordTiming = false }
-        }
+    /// Shows fetched lyrics. Instrumental markers become gaps, unless the song has nothing else.
+    private func show(_ result: [LyricLine]) async {
+        LyricsState.shared.hasWordTiming = result.contains { $0.words != nil }
+        guard !result.isEmpty else { return }
+        let withoutMarkers = result.filter { !Self.isInstrumentalMarker($0) }
+        lines = withoutMarkers.isEmpty ? result : withoutMarkers
+        instrumentalGaps = detectGaps(in: result)
+        updateActiveLine()
+        await rebuildRomanization()
+        prepareTranslation()
     }
 
     private func updateActiveLine() {
