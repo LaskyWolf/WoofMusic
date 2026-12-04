@@ -542,11 +542,11 @@ final class SettingsStore {
         autoplaySimilar = Self.load(saved, Keys.autoplaySimilar, default: true)
         listenTogetherServerURL = Self.loadString(saved, Keys.listenTogetherServerURL, default: ListenTogether.defaultServerURL)
         listenTogetherUsername = Self.loadString(saved, Keys.listenTogetherUsername, default: "")
-        crossfadeEnabled = Self.load(saved, Keys.crossfadeEnabled, default: false)
-        crossfadeSeconds = Self.load(saved, Keys.crossfadeSeconds, default: 6.0)
-        autoMixEnabled = Self.load(saved, Keys.autoMixEnabled, default: false)
         // Stored on together by an older version (didSet doesn't run here): AutoMix wins.
-        if autoMixEnabled { crossfadeEnabled = false }
+        let autoMix: Bool = Self.load(saved, Keys.autoMixEnabled, default: false)
+        crossfadeEnabled = !autoMix && Self.load(saved, Keys.crossfadeEnabled, default: false)
+        crossfadeSeconds = Self.load(saved, Keys.crossfadeSeconds, default: 6.0)
+        autoMixEnabled = autoMix
         transitionEffects = Self.load(saved, Keys.transitionEffects, default: 1)
         persistQueue = Self.load(saved, Keys.persistQueue, default: false)
         lastRadioStyle = Self.loadEnum(saved, Keys.lastRadioStyle, default: .similar)
