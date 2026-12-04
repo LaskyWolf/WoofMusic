@@ -395,22 +395,10 @@ struct LyricsView: View {
             guard Self.isInstrumentalMarker(marker), let gapStart = marker.startTime else { continue }
 
             // Attach to the nearest preceding vocal line; intro markers have none.
-            var afterIndex: Int?
-            var j = i - 1
-            while j >= 0, afterIndex == nil {
-                afterIndex = displayIndices[j]
-                j -= 1
-            }
-            guard let afterIndex else { continue }
-
-            // The break ends when the next lyrics start.
-            var nextStart: TimeInterval?
-            var k = i + 1
-            while k < all.count, nextStart == nil {
-                nextStart = all[k].startTime
-                k += 1
-            }
-            guard let gapEnd = nextStart, gapEnd - gapStart > 4 else { continue }
+            guard let afterIndex = displayIndices[..<i].lazy.compactMap({ $0 }).last,
+                  // The break ends when the next lyrics start.
+                  let gapEnd = all[(i + 1)...].lazy.compactMap(\.startTime).first,
+                  gapEnd - gapStart > 4 else { continue }
 
             gaps.append(InstrumentalGap(afterIndex: afterIndex, start: gapStart, end: gapEnd))
         }

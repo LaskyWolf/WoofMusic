@@ -348,28 +348,34 @@ final class NowPlaying {
         update(with: song)
         persistQueueState()
         Task {
-            var failure: Error?
-            var isPaused = false
+            var outcome: (skipAfter: Error?, isPaused: Bool) = (nil, false)
             do {
                 try await PlaybackManager.shared.resolveAndPlay(videoId: song.videoId, startsPaused: startsPaused)
                 failuresInARow = 0
             } catch {
                 Log.nowPlaying.error("\(logContext) failed: \(error)")
-                if self.videoId == song.videoId {
-                    // Stopping clears it.
-                    isPaused = PlayerController.shared.pausedWhileLoading
-                    // The previous song's audio must not go on under this title. Play tries again.
-                    PlayerController.shared.stop()
-                    // One bad song doesn't end the queue.
-                    if !error.isCancellation, skipsOnFailure || error is URLError { failure = error }
-                }
+                outcome = stopAfterFailure(of: song.videoId, error: error, skipsOnFailure: skipsOnFailure)
             }
             if manageResolvingFlag {
                 isResolvingNext = false
             }
-            if let failure { skipFailedSong(after: failure, isPaused: isPaused) }
+            if let failure = outcome.skipAfter { skipFailedSong(after: failure, isPaused: outcome.isPaused) }
             afterResolve?()
         }
+    }
+
+    /// Stops a song that failed to start while it is still the current one. Returns the error
+    /// to skip past (none for a cancellation, or a single failure that may be retried) and
+    /// whether the song was meant to stay paused.
+    private func stopAfterFailure(of videoId: String, error: Error, skipsOnFailure: Bool) -> (skipAfter: Error?, isPaused: Bool) {
+        guard self.videoId == videoId else { return (nil, false) }
+        // Stopping clears it.
+        let isPaused = PlayerController.shared.pausedWhileLoading
+        // The previous song's audio must not go on under this title. Play tries again.
+        PlayerController.shared.stop()
+        // One bad song doesn't end the queue.
+        let skips = !error.isCancellation && (skipsOnFailure || error is URLError)
+        return (skips ? error : nil, isPaused)
     }
 
     /// Moves past a song that couldn't play. After a network error, or several failures

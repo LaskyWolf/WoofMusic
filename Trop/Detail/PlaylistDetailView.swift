@@ -93,20 +93,7 @@ final class PlaylistDetailViewModel {
         }
 
         do {
-            let browseId = playlistId.hasPrefix("VL") ? playlistId : "VL\(playlistId)"
-            let (firstPage, rows) = try await SyncBridge.playlistDetail.fetchPlaylistRows(playlistId: playlistId)
-            guard moves == moveCount else { return }
-            var parsed = PlaylistPageParser.parse(firstPage: firstPage, rows: rows, playlistId: playlistId)
-            // Keep the saved cover when the header has none, so the art doesn't switch to a mosaic.
-            if parsed.thumbnailUrl == nil { parsed.thumbnailUrl = playlist?.thumbnailUrl ?? saved?.thumbnailUrl }
-
-            // Show the playlist first, then save it: 200+ rows take a while to write.
-            playlist = parsed
-            hasCheckedOrder = false
-            isLoading = false
-            PlaylistHeaderCache.store(parsed, for: playlistId)
-            // Its own task: leaving the page must not roll back a save in progress.
-            await Task { await persist(parsed, rows: rows, browseId: browseId) }.value
+            try await fetchRemote(moves: moves, savedThumbnail: saved?.thumbnailUrl)
         } catch {
             // Leaving the page cancels the load: keep isLoading so the next appear retries.
             if error.isCancellation { return }
@@ -114,6 +101,24 @@ final class PlaylistDetailViewModel {
             if playlist == nil { self.error = error }
             isLoading = false
         }
+    }
+
+    /// Loads the playlist from YouTube, shows it, then saves it.
+    private func fetchRemote(moves: Int, savedThumbnail: String?) async throws {
+        let browseId = playlistId.hasPrefix("VL") ? playlistId : "VL\(playlistId)"
+        let (firstPage, rows) = try await SyncBridge.playlistDetail.fetchPlaylistRows(playlistId: playlistId)
+        guard moves == moveCount else { return }
+        var parsed = PlaylistPageParser.parse(firstPage: firstPage, rows: rows, playlistId: playlistId)
+        // Keep the saved cover when the header has none, so the art doesn't switch to a mosaic.
+        if parsed.thumbnailUrl == nil { parsed.thumbnailUrl = playlist?.thumbnailUrl ?? savedThumbnail }
+
+        // Show the playlist first, then save it: 200+ rows take a while to write.
+        playlist = parsed
+        hasCheckedOrder = false
+        isLoading = false
+        PlaylistHeaderCache.store(parsed, for: playlistId)
+        // Its own task: leaving the page must not roll back a save in progress.
+        await Task { await persist(parsed, rows: rows, browseId: browseId) }.value
     }
 
     /// A synced playlist needs the row ids from YouTube, which the saved copy doesn't have.
