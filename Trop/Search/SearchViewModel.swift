@@ -347,13 +347,16 @@ final class SearchViewModel {
             guard !hasResults, !Task.isCancelled, query == submittedQuery else { return }
             phase = results.isEmpty ? .noResults : .results
         } catch {
-            guard query == submittedQuery else { return }
-            if !error.isCancellation {
-                Log.search.error("Submit failed: \(error)")
-                self.error = error
-                phase = .failed
-            }
+            searchFailed(error, for: query)
         }
+    }
+
+    /// Shows the error of the latest search; a cancelled or outdated one is dropped.
+    private func searchFailed(_ error: Error, for query: String) {
+        guard query == submittedQuery, !error.isCancellation else { return }
+        Log.search.error("Submit failed: \(error)")
+        self.error = error
+        phase = .failed
     }
 
     private func show(_ searchRaw: [String: Any], local: SearchService.LocalSearchResults?, for query: String) {
