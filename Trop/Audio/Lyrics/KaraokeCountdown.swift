@@ -201,8 +201,14 @@ private struct KaraokeBarkBubble: View {
     }
 
     /// Slow bubbles float higher and linger.
-    private var motionTiming: (rise: Double, riseTime: Double, hold: Double, fade: Double) {
-        isSlow ? (-60, 1.8, 1.0, 0.8) : (-34, 0.6, 0.35, 0.25)
+    private struct MotionTiming {
+        let rise, riseTime, hold, fade: Double
+    }
+
+    private var motionTiming: MotionTiming {
+        isSlow
+            ? MotionTiming(rise: -60, riseTime: 1.8, hold: 1, fade: 0.8)
+            : MotionTiming(rise: -34, riseTime: 0.6, hold: 0.35, fade: 0.25)
     }
 
     @ViewBuilder

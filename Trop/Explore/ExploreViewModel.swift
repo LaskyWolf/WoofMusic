@@ -171,9 +171,14 @@ final class ExploreViewModel {
 
     /// One new release card's browseId, and the kind, artists and year read
     /// from its subtitle runs. Nil when the card has no link or no subtitle.
-    private static func newReleaseCard(
-        _ content: [String: Any]
-    ) -> (browseId: String, kind: String?, artists: [YTArtist], year: Int?)? {
+    private struct NewReleaseCard {
+        let browseId: String
+        let kind: String?
+        let artists: [YTArtist]
+        let year: Int?
+    }
+
+    private static func newReleaseCard(_ content: [String: Any]) -> NewReleaseCard? {
         guard let twoRow = content["musicTwoRowItemRenderer"] as? [String: Any],
               let browseId = ((twoRow["navigationEndpoint"] as? [String: Any])?["browseEndpoint"]
                   as? [String: Any])?["browseId"] as? String,
@@ -190,7 +195,7 @@ final class ExploreViewModel {
             return trimmed.count == 4 ? Int(trimmed) : nil
         }
         let artists = ArtistCredits.parse(runs: runs).map { YTArtist(name: $0.name, id: $0.browseId) }
-        return (browseId, kind, artists, year)
+        return NewReleaseCard(browseId: browseId, kind: kind, artists: artists, year: year)
     }
 
     /// Fills an album's missing artists and year from its card details; other items pass through.
