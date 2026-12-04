@@ -2,7 +2,7 @@
 
 WoofMusic iOS is rewritten feature by feature into the shared `Core/` + `UI/` layout of `WoofMusicDesktop/docs/STRUCTURE.md`, with WoofPlay as the style target. Users update from 2.x to the rebuilt app without losing data or settings.
 
-Status: plan only. Feature scope is decided (all kept except CarPlay). Work starts when D7 is answered and `release/2.0` is merged.
+Status: plan only. Feature scope is decided (all kept except CarPlay). Work starts when `release/2.0` is merged into `main`.
 
 Numbers below were measured on `release/2.0` at `a2e8491` (`git blame` against `upstream/main` for the Trop share). Targets are estimates.
 
@@ -187,7 +187,7 @@ No Swift compiler on the Linux machine. Every build and test runs on GitHub Acti
 - `checks.yml` job `app-tests`: `build_ipa.sh` with `RUN_APP_TESTS=1`, runs `TropAppTests` in Simulator.
 - `nightly.yml`: builds the IPA for a device test.
 
-`checks.yml` runs on pull requests and on `workflow_dispatch`. Pushing a branch and opening PRs needs the user's OK (decision D7).
+`checks.yml` runs on pull requests and on `workflow_dispatch`. Pushing `rebuild/*` branches and opening PRs into `rebuild/main` is allowed (section Decisions).
 
 Rust ports: a slice that ports logic with Rust tests copies the Rust test cases (inputs and expected outputs) into the Swift test.
 
@@ -212,9 +212,4 @@ Decided:
 - All features stay, including lyric share cards, the romanizer with its own rules, Crate Dig, the sleep-end animation, all five lyrics providers, podcasts, devices handoff and Listen Together. Each is rewritten in the new structure.
 - CarPlay is dropped: its entitlement is not available to sideloaded ad-hoc builds.
 - Target size is ~33k lines. Consistency with WoofPlay and the desktop comes before line count.
-
-Open:
-
-| # | Decision | Proposal | Reason |
-|---|---|---|---|
-| D7 | CI access | standing OK to push `rebuild/*` branches, open PRs into `rebuild/main` (never `main`), and run `checks.yml` on them | no local compiler; every slice needs a macOS build |
+- CI access: standing OK to push `rebuild/*` branches, open PRs into `rebuild/main` (never `main`), and run `checks.yml` on them. Merging still needs a separate OK per PR.
