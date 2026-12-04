@@ -126,32 +126,36 @@ struct GeniusProvider: LyricsProvider {
 
         while let markerRange = html.range(of: marker, range: scan..<html.endIndex) {
             // Find the closing '>' of the opening tag
-            let afterMarker = html[markerRange.upperBound...]
-            guard let tagClose = afterMarker.firstIndex(of: ">") else { break }
-            var pos = html.index(after: tagClose)
-            var depth = 1
-            let innerStart = pos
-
-            while pos < html.endIndex, depth > 0 {
-                let rest = html[pos...]
-                if rest.hasPrefix("<div") {
-                    depth += 1
-                    if let gt = rest.firstIndex(of: ">") { pos = html.index(after: gt) } else { break }
-                } else if rest.hasPrefix("</div>") {
-                    depth -= 1
-                    pos = html.index(pos, offsetBy: 6)
-                    if depth == 0 {
-                        let inner = String(html[innerStart..<html.index(before: pos)])
-                        results.append(inner)
-                    }
-                } else {
-                    pos = html.index(after: pos)
-                }
-            }
-
-            scan = pos
+            guard let tagClose = html[markerRange.upperBound...].firstIndex(of: ">") else { break }
+            let (inner, end) = containerContents(html, from: html.index(after: tagClose))
+            if let inner { results.append(inner) }
+            scan = end
         }
         return results
+    }
+
+    /// Walks nested divs from just inside a container's opening tag. Returns
+    /// the container's contents when its closing tag is found, and where the
+    /// walk stopped.
+    private func containerContents(_ html: String, from innerStart: String.Index) -> (inner: String?, end: String.Index) {
+        var pos = innerStart
+        var depth = 1
+        while pos < html.endIndex, depth > 0 {
+            let rest = html[pos...]
+            if rest.hasPrefix("<div") {
+                depth += 1
+                guard let gt = rest.firstIndex(of: ">") else { break }
+                pos = html.index(after: gt)
+            } else if rest.hasPrefix("</div>") {
+                depth -= 1
+                pos = html.index(pos, offsetBy: 6)
+            } else {
+                pos = html.index(after: pos)
+            }
+        }
+        guard depth == 0 else { return (nil, pos) }
+        // `pos` is past the closing `</div>`: cut before it.
+        return (String(html[innerStart..<html.index(pos, offsetBy: -6)]), pos)
     }
 
     /// Convert a fragment of Genius lyrics HTML into plain text.
