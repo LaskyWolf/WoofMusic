@@ -144,68 +144,10 @@ struct BulkSongActionsMenu: View {
 
     var body: some View {
         Menu {
-            Section {
-                Button("Play", systemImage: "play.fill") {
-                    PlaybackQueue.play(songs, log: Log.playlistDetail, context: "bulk play")
-                    finish()
-                }
-                Button("Shuffle", systemImage: "shuffle") {
-                    PlaybackQueue.playShuffled(songs, log: Log.playlistDetail, context: "bulk shuffle")
-                    finish()
-                }
-            }
-
-            Section {
-                Button("Play Next", systemImage: "text.insert") {
-                    Haptics.success()
-                    songs.forEach(NowPlaying.shared.enqueueNext)
-                    finish()
-                }
-                Button("Add to Queue", systemImage: "text.append") {
-                    Haptics.success()
-                    NowPlaying.shared.appendToQueue(songs)
-                    finish()
-                }
-            }
-
-            Section {
-                Button(allLiked ? "Unlike" : "Like", systemImage: allLiked ? "heart.slash" : "heart") {
-                    let target = !allLiked
-                    let changing = songs.filter { likeStore.isLiked(videoId: $0.videoId) != target }
-                    Task { for song in changing { await likeStore.toggle(song: song) } }
-                    finish()
-                }
-                Button("Add to Playlist…", systemImage: "text.badge.plus") { showPlaylistSheet = true }
-            }
-
-            if !toDownload.isEmpty {
-                Section {
-                    Button("Download", systemImage: "arrow.down.to.line") {
-                        downloadManager.download(songs: toDownload)
-                        finish()
-                    }
-                }
-            }
-
-            if onRemove != nil || !downloaded.isEmpty {
-                Section {
-                    Menu("Remove from…", systemImage: "minus.circle") {
-                        if onRemove != nil {
-                            Button("from Playlist", systemImage: "music.note.list", role: .destructive) {
-                                confirmRemove = true
-                            }
-                            .tint(.red)
-                        }
-                        if !downloaded.isEmpty {
-                            Button("from Downloads", systemImage: "arrow.down.to.line", role: .destructive) {
-                                confirmRemoveDownloads = true
-                            }
-                            .tint(.red)
-                        }
-                    }
-                    .tint(.red)
-                }
-            }
+            playSection
+            queueSection
+            likeSection
+            downloadAndRemoveSections
         } label: {
             Image(systemName: "ellipsis.circle")
                 .accessibilityLabel("Actions for \(songs.count) selected")
@@ -227,6 +169,78 @@ struct BulkSongActionsMenu: View {
             Button("Remove from Playlist", role: .destructive) {
                 onRemove?()
                 finish()
+            }
+        }
+    }
+
+    private var playSection: some View {
+        Section {
+            Button("Play", systemImage: "play.fill") {
+                PlaybackQueue.play(songs, log: Log.playlistDetail, context: "bulk play")
+                finish()
+            }
+            Button("Shuffle", systemImage: "shuffle") {
+                PlaybackQueue.playShuffled(songs, log: Log.playlistDetail, context: "bulk shuffle")
+                finish()
+            }
+        }
+    }
+
+    private var queueSection: some View {
+        Section {
+            Button("Play Next", systemImage: "text.insert") {
+                Haptics.success()
+                songs.forEach(NowPlaying.shared.enqueueNext)
+                finish()
+            }
+            Button("Add to Queue", systemImage: "text.append") {
+                Haptics.success()
+                NowPlaying.shared.appendToQueue(songs)
+                finish()
+            }
+        }
+    }
+
+    private var likeSection: some View {
+        Section {
+            Button(allLiked ? "Unlike" : "Like", systemImage: allLiked ? "heart.slash" : "heart") {
+                let target = !allLiked
+                let changing = songs.filter { likeStore.isLiked(videoId: $0.videoId) != target }
+                Task { for song in changing { await likeStore.toggle(song: song) } }
+                finish()
+            }
+            Button("Add to Playlist…", systemImage: "text.badge.plus") { showPlaylistSheet = true }
+        }
+    }
+
+    @ViewBuilder
+    private var downloadAndRemoveSections: some View {
+        if !toDownload.isEmpty {
+            Section {
+                Button("Download", systemImage: "arrow.down.to.line") {
+                    downloadManager.download(songs: toDownload)
+                    finish()
+                }
+            }
+        }
+
+        if onRemove != nil || !downloaded.isEmpty {
+            Section {
+                Menu("Remove from…", systemImage: "minus.circle") {
+                    if onRemove != nil {
+                        Button("from Playlist", systemImage: "music.note.list", role: .destructive) {
+                            confirmRemove = true
+                        }
+                        .tint(.red)
+                    }
+                    if !downloaded.isEmpty {
+                        Button("from Downloads", systemImage: "arrow.down.to.line", role: .destructive) {
+                            confirmRemoveDownloads = true
+                        }
+                        .tint(.red)
+                    }
+                }
+                .tint(.red)
             }
         }
     }
