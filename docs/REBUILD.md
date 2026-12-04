@@ -2,7 +2,7 @@
 
 WoofMusic iOS is rewritten feature by feature into the shared `Core/` + `UI/` layout of `WoofMusicDesktop/docs/STRUCTURE.md`, with WoofPlay as the style target. Users update from 2.x to the rebuilt app without losing data or settings.
 
-Status: plan only. No app code changes until the decisions in [Decisions needed](#decisions-needed) are made.
+Status: plan only. Feature scope is decided (all kept except CarPlay). Work starts when D7 is answered and `release/2.0` is merged.
 
 Numbers below were measured on `release/2.0` at `a2e8491` (`git blame` against `upstream/main` for the Trop share). Targets are estimates.
 
@@ -22,12 +22,23 @@ What "from scratch" means here:
 
 | | Today | WoofPlay | Target |
 |---|---|---|---|
-| Swift lines (app target) | 45.7k | 27k | 28–33k |
-| Swift files (app target) | 284 | 86 | 90–110 |
+| Swift lines (app target) | 45.7k | 27k | ~33k |
+| Swift files (app target) | 284 | 86 | ~110 |
 | Lines per file | ~160 | ~300 | ~300 |
 | Trop (upstream) share | 29% | — | 0% (rewritten) |
 
-The lower target assumes the recommended drops; the upper one keeps every feature.
+Every feature stays except CarPlay. The size comes from rewriting, not from dropping features. The goal is the same structure as WoofPlay and WoofMusic Desktop (section 2.1); the line count is secondary.
+
+### 2.1 Same structure in every Woof app
+
+- Feature folders: the ones in `STRUCTURE.md`, `Trop/Core/<Feature>/` for logic and `Trop/UI/<Feature>/` for screens. No other top-level folders.
+- Core file names mirror the desktop's Rust files: `Core/Player/MixPlanner.swift` ↔ `crates/trop/src/player/mix_planner.rs`. Where the Rust crate has one file for a topic, Swift has one file too. A Swift-only topic gets a name a Rust port would reuse.
+- UI file names follow WoofPlay: one screen per file, named after the screen (`HomeView.swift`, `SearchScreen.swift` style), shared widgets in `UI/Design/`.
+- A file over ~700 lines is split by topic, not by type (no `Models.swift` + `Helpers.swift` pairs).
+- No layer folders inside a feature (`Models/`, `ViewModels/`, `Services/`). Subfolders only where `STRUCTURE.md` names one (`Player/Lyrics`, `Integrations/<Service>`).
+- Same patterns as WoofPlay: `@Observable` models, `async`/`await` for network calls, settings read through one store.
+
+Before slice S2, check WoofPlay's and the desktop's moved trees (their moves are in progress) and copy any convention they settled on that this list doesn't cover.
 
 Not counted above and carried over as they are: `Shared/` (1.6k, used by the widget target), `WoofWidgets/` (0.7k), `WoofShare/` (0.06k).
 
@@ -37,20 +48,20 @@ Lines per feature after the folder map in `WoofMusicDesktop/docs/structure-plan/
 
 | Feature | Core lines | UI lines | Files | Trop % | Verdict | Target lines | Notes |
 |---|---:|---:|---:|---:|---|---:|---|
-| Player (engine, queue, AutoMix, crossfade, speed, sleep, EQ, music videos, SponsorBlock) | 5,104 | 4,716 | 36 | 23% | shrink | 6,000 | `PlayerController` 1,158 + `NowPlaying` 869 + `Crossfade` 838 hold most logic |
-| Player/Lyrics | 6,380 (Core + UI) | | 26 | 43% | shrink | 2,300 | see D2, D3 |
-| Design | — | 4,946 | 25 | 22% | shrink | 2,500 | `SongActionsMenu` alone is 1,007 |
-| Home | 782 | 1,806 | 10 | 24% | shrink | 1,300 | Crate Dig is 781 of it (D4) |
-| Detail (album, artist, playlist, podcast) | 913 | 2,582 | 12 | 31% | shrink | 2,000 | `PlaylistDetailView` 1,011 |
-| Library (library, sync bridge, playlist edits, history) | 1,661 | 1,476 | 20 | 29% | shrink | 2,000 | |
-| Downloads | 1,462 | 597 | 10 | 31% | shrink | 1,400 | `DownloadManager` 1,091 |
+| Player (engine, queue, AutoMix, crossfade, speed, sleep, EQ, music videos, SponsorBlock) | 5,104 | 4,716 | 36 | 23% | rewrite | 6,000 | `PlayerController` 1,158 + `NowPlaying` 869 + `Crossfade` 838 hold most logic |
+| Player/Lyrics | 6,380 (Core + UI) | | 26 | 43% | rewrite | 4,000 | romanizer keeps its own rules, same output as the desktop |
+| Design | — | 4,946 | 25 | 22% | rewrite | 2,500 | `SongActionsMenu` alone is 1,007 |
+| Home | 782 | 1,806 | 10 | 24% | rewrite | 1,900 | includes Crate Dig (781 today) |
+| Detail (album, artist, playlist, podcast) | 913 | 2,582 | 12 | 31% | rewrite | 2,000 | `PlaylistDetailView` 1,011 |
+| Library (library, sync bridge, playlist edits, history) | 1,661 | 1,476 | 20 | 29% | rewrite | 2,000 | |
+| Downloads | 1,462 | 597 | 10 | 31% | rewrite | 1,400 | `DownloadManager` 1,091 |
 | Search | 875 | 592 | 5 | 36% | keep | 1,000 | |
-| Explore | 321 | 1,131 | 4 | 15% | shrink | 700 | |
+| Explore | 321 | 1,131 | 4 | 15% | rewrite | 700 | |
 | Sync (Woof Cloud, settings sync, play sync, devices, welcome) | 2,904 | 654 | 14 | 0% | keep | 2,600 | format fixed by `docs/*.md` |
 | Together (Listen Together) | 1,520 | 283 | 4 | 0% | keep | 1,200 | protocol shared with Metrolist |
 | Recap | 788 | 1,117 | 5 | 0% | keep | 1,500 | badges sync, widget reads them |
 | Account (auth, cookies, profiles, keychain) | 374 | 976 | 11 | 24% | keep | 900 | per-profile storage paths are a contract |
-| Settings (store, screens, diagnostics, updater) | 607 | 1,414 | 14 | 54% | shrink | 1,200 | |
+| Settings (store, screens, diagnostics, updater) | 607 | 1,414 | 14 | 54% | rewrite | 1,200 | |
 | Activity (release bell) | 306 | 286 | 4 | 0% | keep | 450 | |
 | Comments | 284 | 307 | 3 | 0% | keep | 400 | |
 | Integrations/LastFM | 803 | 508 | 6 | 67% | keep | 700 | |
@@ -61,7 +72,7 @@ Lines per feature after the folder map in `WoofMusicDesktop/docs/structure-plan/
 | App (entry, router, tab shell, deep links) | — | 1,514 | 8 | 18% | rewrite | 900 | |
 | Data (GRDB, entities) | 1,314 | — | 15 | 82% | rewrite entities, **keep migrations file** | 900 | section 4.1 |
 | Network (InnerTube, models, parsers) | 1,553 | — | 10 | 55% | rewrite | 1,000 | |
-| Utilities | 655 | — | 12 | 43% | shrink | 400 | |
+| Utilities | 655 | — | 12 | 43% | rewrite | 400 | |
 
 Other findings:
 
@@ -134,7 +145,7 @@ Shared fixtures: Swift tests read the JSON in `WoofMusicDesktop/crates/fixtures/
 Each slice is one feature, one PR into the rebuild branch, and can be done by one subagent. Each slice:
 
 1. Reads the old files of the feature (listed in the CSV) and the matching Rust module first.
-2. Writes `Trop/Core/<Feature>/<Feature>.swift` (logic) and `Trop/UI/<Feature>/<Feature>View.swift` (screens), split further only past ~700 lines.
+2. Writes the feature into `Trop/Core/<Feature>/` and `Trop/UI/<Feature>/` following section 2.1 (Core names mirror the Rust files, UI names follow WoofPlay).
 3. Deletes the old files and fixes callers.
 4. Ports or adds tests: logic under `TropTests/` (listed in `Package.swift`, runs with `swift test`), view models under `TropAppTests/`.
 5. Passes CI (section 7) and the slice's device check.
@@ -194,16 +205,16 @@ Device upgrade checklist (S23):
 - `rebuild/main` merges into `main` once S23 passes, as release 3.0.
 - Until then `main` keeps shipping 2.x builds.
 
-## Decisions needed
+## Decisions
 
-| # | Feature | Lines | Proposal | Reason |
-|---|---|---:|---|---|
-| D1 | CarPlay | 177 | drop | decided: entitlement not available to sideloaded builds |
-| D2 | Lyric share card studio (`ShareCardStudio`, `LyricShareCard`) | 1,404 | drop; keep sharing the lyric line as text | largest single lyrics file, one share screen |
-| D3 | Romanizer (11 scripts, own rules) | 1,633 | replace with `String.applyingTransform(.toLatin)` and `CFStringTokenizer` for Japanese, ~150 lines | the system does the same job; output differs in some Hebrew, Arabic and Thai vowels and from the desktop |
-| D4 | Crate Dig offline game | 781 | drop | not a music feature; Home offline still shows downloads |
-| D5 | Sleep-end animation + Metal shader | 371 | shrink to a fade | |
-| D6 | Lyrics providers (5) | 1,111 | keep all five | `lyricsProviderOrder` sync requires all five ids on iPhone; dropping one changes the sync contract with the desktop |
-| D7 | CI access | — | standing OK to push `rebuild/*` branches and open PRs into `rebuild/main` (never `main`), and run `checks.yml` on them | no local compiler; every slice needs a macOS build |
-| D8 | Podcasts (detail page, episodes, speeds) | ~1,100 | keep | DB tables, synced `timeBender` badge, auto-download setting depend on it |
-| D9 | Devices handoff, Listen Together | 3,512 | keep, rewrite smaller | shared formats with desktop and Metrolist |
+Decided:
+
+- All features stay, including lyric share cards, the romanizer with its own rules, Crate Dig, the sleep-end animation, all five lyrics providers, podcasts, devices handoff and Listen Together. Each is rewritten in the new structure.
+- CarPlay is dropped: its entitlement is not available to sideloaded ad-hoc builds.
+- Target size is ~33k lines. Consistency with WoofPlay and the desktop comes before line count.
+
+Open:
+
+| # | Decision | Proposal | Reason |
+|---|---|---|---|
+| D7 | CI access | standing OK to push `rebuild/*` branches, open PRs into `rebuild/main` (never `main`), and run `checks.yml` on them | no local compiler; every slice needs a macOS build |
