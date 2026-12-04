@@ -46,7 +46,7 @@ struct MusixmatchProvider: LyricsProvider {
         applyHeaders(to: &request)
 
         let json = try await LyricsHTTP.getJSON(request)
-        return try parse(json)
+        return try Self.parse(json)
     }
 
     // MARK: - Token
@@ -69,78 +69,53 @@ struct MusixmatchProvider: LyricsProvider {
 
     // MARK: - Parsing
 
-    private func parse(_ json: [String: Any]) throws -> [LyricLine] {
-        guard let message = json["message"] as? [String: Any],
-              let body = message["body"] as? [String: Any],
-              let macro = body["macro_calls"] as? [String: Any] else {
-            throw LyricsError.notFound
-        }
-
-        // Matcher must ==
-        guard let matcher = macro["matcher.track.get"] as? [String: Any],
-              let mMessage = matcher["message"] as? [String: Any],
-              let mHeader = mMessage["header"] as? [String: Any],
-              (mHeader["status_code"] as? Int) == 200 else {
-            throw LyricsError.notFound
-        }
-
-        let mBody = mMessage["body"] as? [String: Any] ?? [:]
-        let track = mBody["track"] as? [String: Any] ?? [:]
-        if track["instrumental"] as? Bool == true {
+    /// The best lyrics in a macro response: word-synced, then line-synced, then plain.
+    /// Restricted lyrics, and a track the matcher did not find, are not found.
+    static func parse(_ json: [String: Any]) throws -> [LyricLine] {
+        let macro = ((json["message"] as? [String: Any])?["body"] as? [String: Any])?["macro_calls"] as? [String: Any] ?? [:]
+        let matcher = call("matcher.track.get", in: macro)
+        guard matcher.status == 200 else { throw LyricsError.notFound }
+        if (matcher.body["track"] as? [String: Any])?["instrumental"] as? Bool == true {
             return [LyricLine(text: "♪ Instrumental ♪", startTime: nil)]
         }
+        let lyrics = call("track.lyrics.get", in: macro).body["lyrics"] as? [String: Any]
+        if lyrics?["restricted"] as? Bool == true { throw LyricsError.notFound }
 
-        // Restricted lyrics cannot be shown
-        if let lyricsCall = macro["track.lyrics.get"] as? [String: Any],
-           let lMessage = lyricsCall["message"] as? [String: Any],
-           let lBody = lMessage["body"] as? [String: Any],
-           let lyrics = lBody["lyrics"] as? [String: Any],
-           (lyrics["restricted"] as? Bool) == true {
-            throw LyricsError.notFound
-        }
-
-        // Word-synced
-        if let richCall = macro["track.richsync.get"] as? [String: Any],
-           let rMessage = richCall["message"] as? [String: Any],
-           let rHeader = rMessage["header"] as? [String: Any],
-           (rHeader["status_code"] as? Int) == 200,
-           let rBody = rMessage["body"] as? [String: Any],
-           let richsync = rBody["richsync"] as? [String: Any],
-           let richBody = richsync["richsync_body"] as? String {
-            let lines = LyricsParsing.parseRichsync(richBody)
+        let candidates: [() -> [LyricLine]] = [
+            { richsyncLines(call("track.richsync.get", in: macro)) },
+            { subtitleLines(call("track.subtitles.get", in: macro).body) },
+            { (lyrics?["lyrics_body"] as? String).map(LyricsText.plainLines) ?? [] }
+        ]
+        for candidate in candidates {
+            let lines = candidate()
             if !lines.isEmpty { return lines }
         }
-
-        // Synced
-        if let subsCall = macro["track.subtitles.get"] as? [String: Any],
-           let sMessage = subsCall["message"] as? [String: Any],
-           let sBody = sMessage["body"] as? [String: Any],
-           let subList = sBody["subtitle_list"] as? [[String: Any]],
-           let first = subList.first,
-           let subtitle = first["subtitle"] as? [String: Any],
-           let bodyStr = subtitle["subtitle_body"] as? String,
-           let data = bodyStr.data(using: .utf8),
-           let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-            let lines = arr.compactMap { item -> LyricLine? in
-                guard let text = item["text"] as? String,
-                      !text.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-                let time = (item["time"] as? [String: Any])?["total"] as? Double ?? 0
-                return LyricLine(text: text, startTime: time > 0 ? time : nil)
-            }
-            if !lines.isEmpty { return lines }
-        }
-
-        // Unsynced
-        if let lyricsCall = macro["track.lyrics.get"] as? [String: Any],
-           let lMessage = lyricsCall["message"] as? [String: Any],
-           let lBody = lMessage["body"] as? [String: Any],
-           let lyrics = lBody["lyrics"] as? [String: Any],
-           let bodyStr = lyrics["lyrics_body"] as? String {
-            let lines = LyricsText.plainLines(bodyStr)
-            if !lines.isEmpty { return lines }
-        }
-
         throw LyricsError.notFound
+    }
+
+    /// One call of the macro response: its status code and body.
+    private static func call(_ name: String, in macro: [String: Any]) -> (status: Int?, body: [String: Any]) {
+        let message = (macro[name] as? [String: Any])?["message"] as? [String: Any]
+        return ((message?["header"] as? [String: Any])?["status_code"] as? Int, message?["body"] as? [String: Any] ?? [:])
+    }
+
+    private static func richsyncLines(_ call: (status: Int?, body: [String: Any])) -> [LyricLine] {
+        guard call.status == 200,
+              let body = (call.body["richsync"] as? [String: Any])?["richsync_body"] as? String else { return [] }
+        return LyricsParsing.parseRichsync(body)
+    }
+
+    /// Lines from the first subtitle, a JSON list of `{text, time: {total}}`.
+    private static func subtitleLines(_ body: [String: Any]) -> [LyricLine] {
+        let subtitle = ((body["subtitle_list"] as? [[String: Any]])?.first?["subtitle"] as? [String: Any])?["subtitle_body"] as? String
+        guard let data = subtitle?.data(using: .utf8),
+              let items = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        return items.compactMap { item in
+            guard let text = item["text"] as? String,
+                  !text.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+            let time = (item["time"] as? [String: Any])?["total"] as? Double ?? 0
+            return LyricLine(text: text, startTime: time > 0 ? time : nil)
+        }
     }
 
     // MARK: - Headers
