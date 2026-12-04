@@ -49,42 +49,65 @@ final class DownloadCovers {
     func load(for songs: [Song], in downloads: URL) {
         fillTask?.cancel()
         let covers = downloads.appending(path: ".covers", directoryHint: .isDirectory)
-        if folder != covers {
-            folder = covers
-            ids = []
-            withoutCover = []
-        }
-        fillTask = Task {
-            let saved = await Task.detached(priority: .utility) {
-                try? FileManager.default.createDirectory(at: covers, withIntermediateDirectories: true)
-                let names = (try? FileManager.default.contentsOfDirectory(atPath: covers.path)) ?? []
-                return Set(names.map { ($0 as NSString).deletingPathExtension })
-            }.value
-            guard !Task.isCancelled else { return }
-            let current = saved.intersection(songs.map(\.id))
-            if ids != current { ids = current }
+        use(covers)
+        fillTask = Task { await fill(songs, downloads: downloads, covers: covers) }
+    }
 
-            for song in songs where !ids.contains(song.id) && !withoutCover.contains(song.id) {
-                let file = downloads.appending(path: song.file)
-                var image = await Self.embeddedImage(in: file)
-                if image == nil, LocalSong.isLocal(song.id) { image = await SongFiles.picture(in: file) }
-                if image == nil { image = await Self.remoteImage(for: song.id, thumbnailUrl: song.thumbnailUrl) }
-                guard !Task.isCancelled else { return }
-                guard let image else {
-                    if !Connectivity.shared.isOffline { withoutCover.insert(song.id) }
-                    continue
-                }
-                let cover = Self.file(song.id, in: covers)
-                let isSaved = await Task.detached(priority: .utility) { Self.save(image, to: cover) }.value
-                guard !Task.isCancelled else { return }
-                // Deleted while its cover was loading.
-                guard DownloadManager.shared.downloadedIds.contains(song.id) else {
-                    try? FileManager.default.removeItem(at: cover)
-                    continue
-                }
-                if isSaved { ids.insert(song.id) }
-            }
+    /// Forgets what was known about another folder's covers.
+    private func use(_ covers: URL) {
+        guard folder != covers else { return }
+        folder = covers
+        ids = []
+        withoutCover = []
+    }
+
+    private func fill(_ songs: [Song], downloads: URL, covers: URL) async {
+        let saved = await Self.savedIds(in: covers)
+        guard !Task.isCancelled else { return }
+        let current = saved.intersection(songs.map(\.id))
+        if ids != current { ids = current }
+
+        for song in songs where !ids.contains(song.id) && !withoutCover.contains(song.id) {
+            guard await fetchCover(for: song, downloads: downloads, covers: covers) else { return }
         }
+    }
+
+    /// Ids of the covers already in the folder, which is created when missing.
+    private static func savedIds(in covers: URL) async -> Set<String> {
+        await Task.detached(priority: .utility) {
+            try? FileManager.default.createDirectory(at: covers, withIntermediateDirectories: true)
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: covers.path)) ?? []
+            return Set(names.map { ($0 as NSString).deletingPathExtension })
+        }.value
+    }
+
+    /// Finds, saves and shows one song's cover. False when the load was
+    /// cancelled, so the caller stops.
+    private func fetchCover(for song: Song, downloads: URL, covers: URL) async -> Bool {
+        let image = await Self.findImage(for: song, file: downloads.appending(path: song.file))
+        guard !Task.isCancelled else { return false }
+        guard let image else {
+            if !Connectivity.shared.isOffline { withoutCover.insert(song.id) }
+            return true
+        }
+        let cover = Self.file(song.id, in: covers)
+        let isSaved = await Task.detached(priority: .utility) { Self.save(image, to: cover) }.value
+        guard !Task.isCancelled else { return false }
+        // Deleted while its cover was loading.
+        guard DownloadManager.shared.downloadedIds.contains(song.id) else {
+            try? FileManager.default.removeItem(at: cover)
+            return true
+        }
+        if isSaved { ids.insert(song.id) }
+        return true
+    }
+
+    /// The picture inside the song file as iOS reads it, then (for a song
+    /// from Files) as FFmpeg reads it, then one from the web.
+    private static func findImage(for song: Song, file: URL) async -> UIImage? {
+        if let image = await embeddedImage(in: file) { return image }
+        if LocalSong.isLocal(song.id), let image = await SongFiles.picture(in: file) { return image }
+        return await remoteImage(for: song.id, thumbnailUrl: song.thumbnailUrl)
     }
 
     func remove(_ videoId: String) {

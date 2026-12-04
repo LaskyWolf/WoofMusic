@@ -83,38 +83,46 @@ struct LyricShareComposer: View {
             ContentUnavailableView("No Lyrics", systemImage: "text.alignleft",
                                    description: Text("Lyrics are unavailable for this song."))
         } else {
-            ScrollViewReader { proxy in
-                List(lines) { line in
-                    let isOn = selected.contains(line.id)
-                    Button { toggle(line) } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
-                                .font(.title3)
-                                .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
-                                .contentTransition(.symbolEffect(.replace))
-                                .glyphMotion(isOn ? .pop : .deflate, trigger: isOn)
-                                .accessibilityHidden(true)
-                            Text(line.text)
-                                .font(.body.weight(isOn ? .semibold : .regular))
-                                .foregroundStyle(isOn ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .padding(.vertical, 4)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(line.text)
-                    .accessibilityAddTraits(isOn ? .isSelected : [])
-                    .id(line.id)
-                }
-                .listStyle(.plain)
-                .onAppear {
-                    if let first = lines.first(where: { selected.contains($0.id) }) {
-                        proxy.scrollTo(first.id, anchor: .center)
-                    }
+            lineList
+        }
+    }
+
+    private var lineList: some View {
+        ScrollViewReader { proxy in
+            List(lines) { line in
+                lineRow(line)
+            }
+            .listStyle(.plain)
+            .onAppear {
+                if let first = lines.first(where: { selected.contains($0.id) }) {
+                    proxy.scrollTo(first.id, anchor: .center)
                 }
             }
         }
+    }
+
+    private func lineRow(_ line: LyricLine) -> some View {
+        let isOn = selected.contains(line.id)
+        return Button { toggle(line) } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                    .contentTransition(.symbolEffect(.replace))
+                    .glyphMotion(isOn ? .pop : .deflate, trigger: isOn)
+                    .accessibilityHidden(true)
+                Text(line.text)
+                    .font(.body.weight(isOn ? .semibold : .regular))
+                    .foregroundStyle(isOn ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(line.text)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .id(line.id)
     }
 
     private var counter: some View {

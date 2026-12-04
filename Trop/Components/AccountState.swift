@@ -126,28 +126,37 @@ final class AccountState {
         isFetchingAccountInfo = true
         defer { isFetchingAccountInfo = false }
         let startedEpoch = sessionEpoch
-        for attempt in 1...3 {
-            guard let info = await requestAccountInfo(attempt: attempt) else { return }
-            // The answer belongs to the profile that asked.
-            guard startedEpoch == sessionEpoch else { return }
-            guard !info.name.isEmpty, info.name != "Guest" else {
-                if attempt < 3 {
-                    try? await Task.sleep(nanoseconds: 2_000_000_000)
-                    continue
-                }
-                await giveUpOnGuestMenu()
-                return
-            }
-            accountName = info.name
-            accountInfo = info
-            if let url = info.thumbnailUrl {
-                accountImageUrl = url
-            }
-            await rememberCurrentProfile(info, epoch: startedEpoch)
-            if info.thumbnailUrl != nil { return }
-            if accountImageUrl != nil || attempt == 3 { return }
+        for attempt in 1...Self.accountInfoAttempts {
+            guard await tryAccountInfo(attempt: attempt, epoch: startedEpoch) else { return }
             try? await Task.sleep(nanoseconds: 2_000_000_000)
         }
+    }
+
+    private static let accountInfoAttempts = 3
+
+    /// One request for the account menu. True when it is worth asking again:
+    /// the menu looked like a guest's, or came without a picture.
+    private func tryAccountInfo(attempt: Int, epoch: Int) async -> Bool {
+        guard let info = await requestAccountInfo(attempt: attempt) else { return false }
+        // The answer belongs to the profile that asked.
+        guard epoch == sessionEpoch else { return false }
+        let isLastAttempt = attempt == Self.accountInfoAttempts
+        guard !info.name.isEmpty, info.name != "Guest" else {
+            if !isLastAttempt { return true }
+            await giveUpOnGuestMenu()
+            return false
+        }
+        await apply(info, epoch: epoch)
+        return info.thumbnailUrl == nil && accountImageUrl == nil && !isLastAttempt
+    }
+
+    private func apply(_ info: AccountInfo, epoch: Int) async {
+        accountName = info.name
+        accountInfo = info
+        if let url = info.thumbnailUrl {
+            accountImageUrl = url
+        }
+        await rememberCurrentProfile(info, epoch: epoch)
     }
 
     /// Nil when the request failed; a network error is expected, anything else is logged as an error.

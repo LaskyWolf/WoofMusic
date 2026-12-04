@@ -28,20 +28,29 @@ final class SponsorBlock {
     func tick() {
         let np = NowPlaying.shared
         guard SettingsStore.shared.skipNonMusic, let id = np.videoId, !LocalSong.isLocal(id) else { return }
-        if id != videoId {
-            videoId = id
-            segments = []
-            skipped = []
-            Task { [weak self] in
-                let found = await Self.fetchSegments(videoId: id)
-                guard let self, self.videoId == id else { return }
-                self.segments = found
-                if !found.isEmpty { Log.sponsorBlock.info("Found \(found.count) non-music segments") }
-            }
+        guard id == videoId else {
+            startVideo(id)
             return
         }
         guard np.isPlaying, !PlayerController.shared.isCrossfading else { return }
-        let position = np.currentTime
+        skipSegment(at: np.currentTime)
+    }
+
+    /// Forgets the last video's segments and looks up the new one's.
+    private func startVideo(_ id: String) {
+        videoId = id
+        segments = []
+        skipped = []
+        Task { [weak self] in
+            let found = await Self.fetchSegments(videoId: id)
+            guard let self, self.videoId == id else { return }
+            self.segments = found
+            if !found.isEmpty { Log.sponsorBlock.info("Found \(found.count) non-music segments") }
+        }
+    }
+
+    /// Jumps to the end of the segment playing at `position`, once per segment.
+    private func skipSegment(at position: Double) {
         for (index, segment) in segments.enumerated() where !skipped.contains(index) {
             // Within the last second the jump isn't worth it.
             guard position >= segment.start, position < segment.end - 1 else { continue }

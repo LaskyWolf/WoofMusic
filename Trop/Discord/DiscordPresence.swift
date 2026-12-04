@@ -28,14 +28,15 @@ struct ActivityPayload: Equatable {
     var endMs: Int64?
     var buttons: [(String, String)] = []
 
+    // Written by hand because tuples aren't Equatable, so `buttons` blocks
+    // the synthesized version.
     static func == (lhs: ActivityPayload, rhs: ActivityPayload) -> Bool {
-        lhs.name == rhs.name && lhs.type == rhs.type && lhs.details == rhs.details
-            && lhs.state == rhs.state && lhs.largeImage == rhs.largeImage
-            && lhs.largeText == rhs.largeText && lhs.smallImage == rhs.smallImage
-            && lhs.smallText == rhs.smallText && lhs.startMs == rhs.startMs
-            && lhs.endMs == rhs.endMs
-            && lhs.buttons.elementsEqual(rhs.buttons, by: { $0.0 == $1.0 && $0.1 == $1.1 })
+        lhs.type == rhs.type && lhs.texts == rhs.texts && lhs.times == rhs.times
+            && lhs.buttons.elementsEqual(rhs.buttons, by: ==)
     }
+
+    private var texts: [String?] { [name, details, state, largeImage, largeText, smallImage, smallText] }
+    private var times: [Int64?] { [startMs, endMs] }
 }
 
 enum DiscordPresence {
