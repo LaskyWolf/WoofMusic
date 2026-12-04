@@ -472,19 +472,11 @@ final class Crossfade {
         let mix = plan.mix
         guard begin(), let incoming, let outgoing else { return }
         startEffects(plan.style, outgoing: outgoing)
-        // Counted in the outgoing song's beats, with the incoming beat locked to them. Off for a timed
-        // mix (no common beat) and a tape stop (the outgoing song slows, so its position stops counting).
-        let locked = mix.isBeatMatched && plan.style != .tapeStop
-        let loop = plan.style == .loop ? MixPlanner.loopBar(for: mix) : nil
-        if let loop { startLoop(loop, on: outgoing) }
+        var counter = startCounting(plan, beats: beats, period: period, outgoing: outgoing)
         let start = Date()
         var bassSwapped = false
         var lastSpeed = mix.speed
         var lastLockUpdate = Date.distantPast
-        var counter = MixFrame.BeatCounter(
-            fadeStart: mix.fadeStart, period: period, beats: beats, locked: locked,
-            loopClock: loop.map { MixFrame.LoopClock(length: $0.bar.upperBound - $0.bar.lowerBound) }
-        )
         var style = plan.style
 
         while !Task.isCancelled {
@@ -506,11 +498,32 @@ final class Crossfade {
             try? await Task.sleep(for: .milliseconds(50))
         }
         guard !Task.isCancelled else { return }
+        await finishBeatMix(plan, style: style, period: period, speed: lastSpeed, outgoing: outgoing, incoming: incoming)
+    }
+
+    /// Counted in the outgoing song's beats, with the incoming beat locked to them. Off for a timed
+    /// mix (no common beat) and a tape stop (the outgoing song slows, so its position stops counting).
+    /// A loop mix starts looping the outgoing song's last bar here.
+    private func startCounting(_ plan: Plan, beats: Int, period: Double, outgoing: MpvDeck) -> MixFrame.BeatCounter {
+        let mix = plan.mix
+        let loop = plan.style == .loop ? MixPlanner.loopBar(for: mix) : nil
+        if let loop { startLoop(loop, on: outgoing) }
+        return MixFrame.BeatCounter(
+            fadeStart: mix.fadeStart, period: period, beats: beats,
+            locked: mix.isBeatMatched && plan.style != .tapeStop,
+            loopClock: loop.map { MixFrame.LoopClock(length: $0.bar.upperBound - $0.bar.lowerBound) }
+        )
+    }
+
+    /// Echo and wash let their tail ring before the outgoing deck stops.
+    private func finishBeatMix(
+        _ plan: Plan, style: MixPlanner.Style, period: Double, speed: Double, outgoing: MpvDeck, incoming: MpvDeck
+    ) async {
         if let tail = MixFrame.tailSeconds(style, period: period), !outgoingFinished {
             await ringTail(tail, style: style, plan: plan, outgoing: outgoing, incoming: incoming)
             guard !Task.isCancelled else { return }
         }
-        complete(speed: lastSpeed)
+        complete(speed: speed)
     }
 
     /// mpv dropped the effect filters mid-song: without them the dry
