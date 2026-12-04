@@ -29,6 +29,7 @@ let package = Package(
                 "Trop/Detail/ArtistPageParser.swift",
                 "Trop/Detail/DetailModels.swift",
                 "Trop/Detail/PlaylistPageParser.swift",
+                "Trop/Detail/PodcastPageParser.swift",
                 "Trop/History/ShelfDates.swift",
                 "Trop/Home/CrateDigRound.swift",
                 "Trop/Networking/Models/HomePage.swift",
