@@ -459,49 +459,59 @@ extension DownloadManager {
         ensureDirectories()
         setProgress(0.88, for: videoId)
         let ffmpegStart = CFAbsoluteTimeGetCurrent()
+        let tags = Tags(title: song.title, artist: artist, artwork: artwork, videoId: videoId, duration: song.duration)
         if isAACStream {
-            // AVFoundation can open AAC/MP4; validate before remux.
-            let validateStart = CFAbsoluteTimeGetCurrent()
-            try await validateDownloadedFile(at: tempDownload, expectedDuration: song.duration)
-            Log.downloadManager.debug("VALIDATE \(String(format: "%.1f", CFAbsoluteTimeGetCurrent() - validateStart))s")
-
-            Log.downloadManager.debug("FFMPEG remux (AAC passthrough)...")
-            try await attachMetadata(
-                to: tempDownload,
-                title: song.title,
-                artist: artist,
-                artworkData: artwork,
-                videoId: videoId
-            )
-            // A superseded run may have left its copy here.
-            try? fileManager.removeItem(at: fileURL)
-            try fileManager.moveItem(at: tempDownload, to: fileURL)
+            try await saveAAC(tempDownload, to: fileURL, tags: tags)
         } else {
-            // WebM/Opus is not readable by AVFoundation — transcode first,
-            // then validate the generated .m4a.
-            Log.downloadManager.debug("FFMPEG transcode (Opus -> AAC)...")
-            try await processAudio(
-                TranscodeRequest(
-                    inputURL: tempDownload,
-                    outputURL: fileURL,
-                    title: song.title,
-                    artist: artist,
-                    artworkData: artwork
-                ),
-                videoId: videoId
-            )
-            let validateStart = CFAbsoluteTimeGetCurrent()
-            do {
-                try await validateDownloadedFile(at: fileURL, expectedDuration: song.duration)
-            } catch {
-                try? fileManager.removeItem(at: fileURL)
-                throw error
-            }
-            Log.downloadManager.debug("VALIDATE \(String(format: "%.1f", CFAbsoluteTimeGetCurrent() - validateStart))s")
+            try await transcodeOpus(tempDownload, to: fileURL, tags: tags)
         }
-        Log.downloadManager.debug("FFMPEG \(String(format: "%.1f", CFAbsoluteTimeGetCurrent() - ffmpegStart))s")
+        Log.downloadManager.debug("FFMPEG \(Self.seconds(since: ffmpegStart))s")
 
         if downloadTokens[videoId] != token { throw CancellationError() }
+    }
+
+    /// What goes into the saved file's metadata, and the length to check it against.
+    private struct Tags {
+        var title: String
+        var artist: String
+        var artwork: Data?
+        var videoId: String
+        var duration: Int
+    }
+
+    /// AVFoundation opens AAC/MP4: validate, add the metadata, then move it into place.
+    private func saveAAC(_ download: URL, to fileURL: URL, tags: Tags) async throws {
+        let validateStart = CFAbsoluteTimeGetCurrent()
+        try await validateDownloadedFile(at: download, expectedDuration: tags.duration)
+        Log.downloadManager.debug("VALIDATE \(Self.seconds(since: validateStart))s")
+        Log.downloadManager.debug("FFMPEG remux (AAC passthrough)...")
+        try await attachMetadata(
+            to: download, title: tags.title, artist: tags.artist, artworkData: tags.artwork, videoId: tags.videoId
+        )
+        // A superseded run may have left its copy here.
+        try? fileManager.removeItem(at: fileURL)
+        try fileManager.moveItem(at: download, to: fileURL)
+    }
+
+    /// AVFoundation can't read WebM/Opus: transcode to .m4a first, then validate the result.
+    private func transcodeOpus(_ download: URL, to fileURL: URL, tags: Tags) async throws {
+        Log.downloadManager.debug("FFMPEG transcode (Opus -> AAC)...")
+        try await processAudio(
+            TranscodeRequest(inputURL: download, outputURL: fileURL, title: tags.title, artist: tags.artist, artworkData: tags.artwork),
+            videoId: tags.videoId
+        )
+        let validateStart = CFAbsoluteTimeGetCurrent()
+        do {
+            try await validateDownloadedFile(at: fileURL, expectedDuration: tags.duration)
+        } catch {
+            try? fileManager.removeItem(at: fileURL)
+            throw error
+        }
+        Log.downloadManager.debug("VALIDATE \(Self.seconds(since: validateStart))s")
+    }
+
+    private static func seconds(since start: CFAbsoluteTime) -> String {
+        String(format: "%.1f", CFAbsoluteTimeGetCurrent() - start)
     }
 
     /// Resets a cancelled download, or shows why it failed. A newer run for the id owns the state and the file.
