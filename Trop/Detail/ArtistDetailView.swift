@@ -143,35 +143,40 @@ struct ArtistDetailView: View {
                 header(for: artist)
             }
 
-            if !artist.songs.isEmpty {
-                songsSection(songs: artist.songs)
-            }
-
-            if !artist.albums.isEmpty {
-                albumCarousel(title: "Albums", albums: artist.albums)
-            }
-
-            if !artist.singles.isEmpty {
-                albumCarousel(title: "Singles & EPs", albums: artist.singles)
-            }
-
-            if !artist.videos.isEmpty {
-                videosSection(videos: artist.videos)
-            }
-
-            if !artist.playlists.isEmpty {
-                playlistsSection(playlists: artist.playlists)
-            }
-
-            if !artist.relatedArtists.isEmpty {
-                relatedArtistsSection(artists: artist.relatedArtists)
-            }
+            musicShelves(for: artist)
+            moreShelves(for: artist)
 
             about(for: artist)
 
             if artist.hasNoShelves {
                 DetailEmptyLabel(text: artist.hasMusic ? "No content found" : "Nothing public on this profile yet")
             }
+        }
+    }
+
+    @ViewBuilder
+    private func musicShelves(for artist: ArtistDetailInfo) -> some View {
+        if !artist.songs.isEmpty {
+            songsSection(songs: artist.songs)
+        }
+        if !artist.albums.isEmpty {
+            albumCarousel(title: "Albums", albums: artist.albums)
+        }
+        if !artist.singles.isEmpty {
+            albumCarousel(title: "Singles & EPs", albums: artist.singles)
+        }
+    }
+
+    @ViewBuilder
+    private func moreShelves(for artist: ArtistDetailInfo) -> some View {
+        if !artist.videos.isEmpty {
+            videosSection(videos: artist.videos)
+        }
+        if !artist.playlists.isEmpty {
+            playlistsSection(playlists: artist.playlists)
+        }
+        if !artist.relatedArtists.isEmpty {
+            relatedArtistsSection(artists: artist.relatedArtists)
         }
     }
 

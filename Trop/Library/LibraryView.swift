@@ -425,40 +425,9 @@ struct LibraryView: View {
 
     private func loadContent() async {
         do {
-            async let artistsFetch = DatabaseService.shared.fetchAll(
-                ArtistEntity.self,
-                sql: "SELECT * FROM artist WHERE bookmarked_at IS NOT NULL ORDER BY name"
-            )
-            async let playlistsFetch = DatabaseService.shared.fetchAll(
-                PlaylistEntity.self,
-                sql: "SELECT * FROM playlist WHERE bookmarked_at IS NOT NULL ORDER BY name"
-            )
-            async let albumsFetch = DatabaseService.shared.fetchAllAlbums()
-            async let podcastsFetch = DatabaseService.shared.fetchAllPodcasts()
-            // This runs on every appear: assign only what changed, since each
-            // assignment redraws the whole library.
-            let newArtists = try await artistsFetch
-            if artists != newArtists { artists = newArtists }
-            let newPlaylists = try await playlistsFetch.filter { !PlaylistEntity.hiddenIds.contains($0.id) }
-            if playlists != newPlaylists { playlists = newPlaylists }
-            let newAlbums = try await albumsFetch
-            if albums != newAlbums { albums = newAlbums }
-            let newPodcasts = try await podcastsFetch.filter { !PlaylistEntity.hiddenIds.contains($0.id) }
-            if podcasts != newPodcasts { podcasts = newPodcasts }
-
-            let rows: [(String, Int)] = try await DatabaseService.shared.read { db in
-                try Row.fetchAll(
-                    db,
-                    sql: "SELECT playlist_id, COUNT(*) as cnt "
-                        + "FROM playlist_song_map "
-                        + "WHERE EXISTS (SELECT 1 FROM song WHERE id = song_id) "
-                        + "GROUP BY playlist_id"
-                )
-                .map { ($0["playlist_id"] as String, $0["cnt"] as Int) }
-            }
-            let newCounts = Dictionary(uniqueKeysWithValues: rows)
+            try await loadCollections()
+            let newCounts = try await Self.playlistSongCounts()
             if playlistSongCounts != newCounts { playlistSongCounts = newCounts }
-
             if isLoading { isLoading = false }
         } catch {
             // Leaving the tab cancels the load; the next appear runs it again.
@@ -466,6 +435,45 @@ struct LibraryView: View {
             Log.libraryView.error("Failed to load: \(error)")
             isLoading = false
         }
+    }
+
+    /// Saved artists, playlists, albums and podcasts.
+    private func loadCollections() async throws {
+        async let artistsFetch = DatabaseService.shared.fetchAll(
+            ArtistEntity.self,
+            sql: "SELECT * FROM artist WHERE bookmarked_at IS NOT NULL ORDER BY name"
+        )
+        async let playlistsFetch = DatabaseService.shared.fetchAll(
+            PlaylistEntity.self,
+            sql: "SELECT * FROM playlist WHERE bookmarked_at IS NOT NULL ORDER BY name"
+        )
+        async let albumsFetch = DatabaseService.shared.fetchAllAlbums()
+        async let podcastsFetch = DatabaseService.shared.fetchAllPodcasts()
+        // This runs on every appear: assign only what changed, since each
+        // assignment redraws the whole library.
+        let newArtists = try await artistsFetch
+        if artists != newArtists { artists = newArtists }
+        let newPlaylists = try await playlistsFetch.filter { !PlaylistEntity.hiddenIds.contains($0.id) }
+        if playlists != newPlaylists { playlists = newPlaylists }
+        let newAlbums = try await albumsFetch
+        if albums != newAlbums { albums = newAlbums }
+        let newPodcasts = try await podcastsFetch.filter { !PlaylistEntity.hiddenIds.contains($0.id) }
+        if podcasts != newPodcasts { podcasts = newPodcasts }
+    }
+
+    /// Songs per playlist, counting only songs still in the library.
+    private static func playlistSongCounts() async throws -> [String: Int] {
+        let rows: [(String, Int)] = try await DatabaseService.shared.read { db in
+            try Row.fetchAll(
+                db,
+                sql: "SELECT playlist_id, COUNT(*) as cnt "
+                    + "FROM playlist_song_map "
+                    + "WHERE EXISTS (SELECT 1 FROM song WHERE id = song_id) "
+                    + "GROUP BY playlist_id"
+            )
+            .map { ($0["playlist_id"] as String, $0["cnt"] as Int) }
+        }
+        return Dictionary(uniqueKeysWithValues: rows)
     }
 
     private func removeDownloads(of playlist: PlaylistEntity) async {
