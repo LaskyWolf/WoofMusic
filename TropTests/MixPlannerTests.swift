@@ -3,38 +3,15 @@ import XCTest
 
 /// AutoMix and crossfade plans, styles, loops and sweeps on synthetic analysis results.
 final class MixPlannerTests: XCTestCase {
-    func testPlansAndStyles() {
-        // MixPlanner: a 200 s song at 128 BPM whose last 60 s are analysed, going
-        // quiet at 196 s; the next song at 124 BPM starts after 1.5 s of silence.
-        let period = 60.0 / 128
-        let tail = TrackAnalyzer.Result(soundStart: 0, soundEnd: 56, bpm: 128, firstBeat: 0.2, downbeat: 0.2 + period)
-        let head = TrackAnalyzer.Result(soundStart: 1.5, soundEnd: 45, bpm: 124, firstBeat: 0.1, downbeat: 0.1)
-        guard let mix = MixPlanner.autoMix(duration: 200, tail: tail, tailStart: 140, head: head) else {
-            fatalError("AutoMix: no mix for compatible songs")
-        }
-        precondition(mix.beats == 32, "AutoMix: \(String(describing: mix.beats)) beats")
-        precondition(mix.fadeStart + mix.fadeLength <= 196 + 1e-9, "AutoMix ends after the song goes quiet")
-        let barsFromDownbeat = (mix.fadeStart - (140 + tail.downbeat)) / (4 * period)
-        precondition(abs(barsFromDownbeat - barsFromDownbeat.rounded()) < 1e-9, "AutoMix starts off a downbeat")
-        precondition(196 - (mix.fadeStart + mix.fadeLength) < 4 * period, "AutoMix starts more than a bar early")
-        let inBar = 4 * 60.0 / 124
-        precondition(abs(mix.inStart - (0.1 + inBar)) < 1e-9, "AutoMix: incoming starts at \(mix.inStart)")
-        precondition(abs(mix.speed - 128.0 / 124) < 1e-9, "AutoMix: speed \(mix.speed)")
+    // MARK: - Styles, loops and sweeps
+    // `mix` is the 32-beat AutoMix from `tail` into `head`, with a 3% tempo change.
 
-        var far = head
-        far.bpm = 100
-        precondition(MixPlanner.autoMix(duration: 200, tail: tail, tailStart: 140, head: far) == nil, "AutoMix across 28% tempo gap")
-        var beatless = head
-        beatless.bpm = nil
-        precondition(MixPlanner.autoMix(duration: 200, tail: tail, tailStart: 140, head: beatless) == nil, "AutoMix without a beat")
+    private var mix: MixPlanner.Mix { autoMix(tail, head, "AutoMix: no mix for compatible songs") }
 
-        let fade = MixPlanner.smart(duration: 200, fadeLength: 8, tail: tail, tailStart: 140, head: far)
-        precondition(fade.fadeStart + 8 <= 196 && fade.fadeStart > 196 - 8 - period, "Smart fade at \(fade.fadeStart)")
-        precondition(fade.speed == 1, "Smart fade nudged a 28% tempo gap")
-        let plain = MixPlanner.smart(duration: 200, fadeLength: 8, tail: nil, tailStart: 140, head: nil)
-        precondition(plain == MixPlanner.Mix(fadeStart: 192, fadeLength: 8, inStart: 0, speed: 1), "Plain fade \(plain)")
-        // AutoMix styles: the 32-beat mix above, 3% tempo change.
+    func testStylesRotate() {
+        let mix = mix
         let flat = MixPlanner.Cues()
+        let plain = MixPlanner.smart(duration: 200, fadeLength: 8, tail: nil, tailStart: 140, head: nil)
         precondition(MixPlanner.style(for: plain, echoPeriod: nil, room: 10, cues: flat, variety: 0) == .blend, "Style for a timed fade")
         let styles = Set((0..<40).map { MixPlanner.style(for: mix, echoPeriod: period, room: 10, cues: flat, variety: $0) })
         precondition(styles == [.sweep, .swap, .tapeStop, .loop, .echo, .wash, .riser], "Styles rotated: \(styles)")
@@ -45,31 +22,46 @@ final class MixPlannerTests: XCTestCase {
         var stretched = mix
         stretched.speed = 1.06
         precondition(MixPlanner.style(for: stretched, echoPeriod: nil, room: 10, cues: flat, variety: 0) == .wash, "Big tempo change without a wash")
-        // Style from the music (even mixes): a falling outgoing song, a loud one meeting a rising one, a long outro, clashing keys.
-        var falling = flat
+    }
+
+    /// Even mixes: a falling outgoing song, a loud one meeting a rising one, a long outro, clashing keys.
+    func testStyleFromTheMusic() {
+        let mix = mix
+        var falling = MixPlanner.Cues()
         falling.outFalling = true
         precondition(MixPlanner.style(for: mix, echoPeriod: period, room: 10, cues: falling, variety: 0) == .echo, "Falling energy: echo first")
         precondition(MixPlanner.style(for: mix, echoPeriod: period, room: 10, cues: falling, variety: 2) == .wash, "Falling energy: wash second")
         precondition(MixPlanner.style(for: mix, echoPeriod: nil, room: 0.5, cues: falling, variety: 0) == .sweep, "Falling energy without tails")
-        var peak = flat
+        var peak = MixPlanner.Cues()
         peak.outHigh = true
         peak.inRising = true
         precondition(MixPlanner.style(for: mix, echoPeriod: period, room: 10, cues: peak, variety: 0) == .sweep, "High into rising: sweep")
-        var outro = flat
+        var outro = MixPlanner.Cues()
         outro.longOutro = true
         precondition(MixPlanner.style(for: mix, echoPeriod: period, room: 10, cues: outro, variety: 0) == .loop, "Long outro: loop")
         var clash = mix
         clash.keysCompatible = false
         precondition(MixPlanner.style(for: clash, echoPeriod: period, room: 10, cues: peak, variety: 0) == .wash, "Key clash: wash hides it")
-        // Half or double tempo still matches.
+    }
+
+    func testHalfOrDoubleTempoStillMatches() {
         precondition(MixPlanner.matchingBPM(140, 70) == 140, "Half tempo")
         precondition(MixPlanner.matchingBPM(70, 138) == 69, "Double tempo")
         precondition(MixPlanner.matchingBPM(128, 124) == 124, "Same tempo")
-        // Timed AutoMix (no common beat) rotates through every effect; echo only when it fits.
+    }
+
+    /// A timed AutoMix has no common beat. It rotates through every effect, and has echo only when it fits.
+    func testTimedStyles() {
         let timed = Set((0..<12).map { MixPlanner.timedStyle(echo: true, variety: $0) })
         precondition(timed == [.sweep, .swap, .tapeStop, .wash, .riser, .echo], "Timed styles: \(timed)")
         precondition(!(0..<12).contains { MixPlanner.timedStyle(echo: false, variety: $0) == .echo }, "Timed echo without its beat")
-        // A style sits out the next 3 AutoMixes, beat-matched and timed.
+    }
+
+    /// A style sits out the next 3 AutoMixes, beat-matched and timed.
+    func testStyleSitsOutThreeMixes() {
+        let mix = mix
+        var outro = MixPlanner.Cues()
+        outro.longOutro = true
         var beatMatchedRun: [MixPlanner.Style] = []
         var timedRun: [MixPlanner.Style] = []
         for variety in 1...30 {
@@ -82,6 +74,10 @@ final class MixPlannerTests: XCTestCase {
                 precondition(!run[(index + 1)...(index + 3)].contains(run[index]), "Style back within 3 mixes: \(run)")
             }
         }
+    }
+
+    func testLoopBar() {
+        let mix = mix
         var short = mix
         short.beats = 8
         short.fadeLength = 8 * period
@@ -91,6 +87,9 @@ final class MixPlannerTests: XCTestCase {
         let mixEnd = mix.fadeStart + mix.fadeLength
         precondition(abs(loop.bar.upperBound + 2 * 4 * period - mixEnd) < 1e-9, "Loop repeats don't end with the mix")
         precondition(abs(loop.bar.upperBound - loop.bar.lowerBound - 4 * period) < 1e-9, "Loop isn't one bar")
+    }
+
+    func testSweepIsEvenInPitch() {
         precondition(MixPlanner.sweep(from: 300, to: 16_000, progress: 0) == 300, "Sweep start")
         precondition(abs(MixPlanner.sweep(from: 300, to: 16_000, progress: 1) - 16_000) < 1e-6, "Sweep end")
         precondition(abs(MixPlanner.sweep(from: 100, to: 10_000, progress: 0.5) - 1_000) < 1e-6, "Sweep isn't even in pitch")

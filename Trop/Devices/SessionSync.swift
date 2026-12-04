@@ -74,24 +74,41 @@ final class SessionSync {
         let devices = Devices.shared
         guard code != nil, !devices.isArriving, let id = devices.sharedSongId else { return }
         let isPlaying = devices.isPlaying
-        // A restored song that hasn't played doesn't count.
-        if playedId != id {
-            guard isPlaying, !NowPlaying.shared.isLoadingTrack, PlayerController.shared.isAudible else { return }
-            playedId = id
+        guard hasPlayed(id, isPlaying: isPlaying) else { return }
+        let isNew = changed(to: id, isPlaying: isPlaying)
+        if isNew || isDue(isPlaying) || isLeaving, let queue = devices.queue, isPlaying || !isRecorded(queue) {
+            save(queue)
         }
+        if isLeaving { sync() }
+    }
+
+    /// A restored song that hasn't played doesn't count.
+    private func hasPlayed(_ id: String, isPlaying: Bool) -> Bool {
+        guard playedId != id else { return true }
+        guard isPlaying, !NowPlaying.shared.isLoadingTrack, PlayerController.shared.isAudible else { return false }
+        playedId = id
+        return true
+    }
+
+    /// True when the song changed or just stopped.
+    private func changed(to id: String, isPlaying: Bool) -> Bool {
         let isNew = id != songId || (wasPlaying && !isPlaying)
         songId = id
         wasPlaying = isPlaying
-        let isDue = isPlaying && recordedAt.duration(to: .now) >= Self.interval
-        if isNew || isDue || isLeaving, let queue = devices.queue, isPlaying || !isRecorded(queue) {
-            recorded = queue
-            recordedAt = .now
-            // After `unsaved` too: with the same `at`, the second one would be dropped.
-            let at = SavedSession.newAt(after: [last, unsaved], now: Self.now)
-            unsaved = SavedSession(at: at, device: devices.me, queue: queue)
-            sync(after: Self.delay)
-        }
-        if isLeaving { sync() }
+        return isNew
+    }
+
+    private func isDue(_ isPlaying: Bool) -> Bool {
+        isPlaying && recordedAt.duration(to: .now) >= Self.interval
+    }
+
+    private func save(_ queue: DeviceQueue) {
+        recorded = queue
+        recordedAt = .now
+        // After `unsaved` too: with the same `at`, the second one would be dropped.
+        let at = SavedSession.newAt(after: [last, unsaved], now: Self.now)
+        unsaved = SavedSession(at: at, device: Devices.shared.me, queue: queue)
+        sync(after: Self.delay)
     }
 
     nonisolated private static var now: Int { Int(Date().timeIntervalSince1970 * 1000) }

@@ -32,6 +32,12 @@ static NSString *DiscordString(const std::string &value) {
 - (void)stopCallbackPump;
 - (void)pumpCallbacks;
 - (void)authorizationTimedOut;
+- (void)exchangeCode:(const std::string &)code redirectUri:(const std::string &)redirectUri;
+- (void)useAccessToken:(const std::string &)accessToken
+          refreshToken:(const std::string &)refreshToken
+             expiresIn:(int32_t)expiresIn
+                scopes:(const std::string &)scopes;
+- (void)startAuthorizationTimeout;
 @end
 
 @implementation DiscordSocialBridge
@@ -113,46 +119,63 @@ static NSString *DiscordString(const std::string &value) {
             [strongSelf fail:result.ToString()];
             return;
         }
-
-        NSLog(@"[DiscordSocialSDK] authorize returned code redirect=%s", redirectUri.c_str());
-        strongSelf->_client->GetToken(1563918327238107187ULL,
-                                      code,
-                                      strongSelf->_verifier->Verifier(),
-                                      redirectUri,
-                                      [weakSelf](discordpp::ClientResult tokenResult,
-                                                 std::string accessToken,
-                                                 std::string refreshToken,
-                                                 discordpp::AuthorizationTokenType,
-                                                 int32_t expiresIn,
-                                                 std::string scopes) {
-            DiscordSocialBridge *self = weakSelf;
-            if (!self) return;
-            if (!tokenResult.Successful() || accessToken.empty()) {
-                [self fail:tokenResult.ToString()];
-                return;
-            }
-            NSLog(@"[DiscordSocialSDK] token exchange succeeded expiresIn=%d", expiresIn);
-            self->_client->UpdateToken(discordpp::AuthorizationTokenType::Bearer,
-                                       accessToken,
-                                       [self, accessToken, refreshToken, expiresIn, scopes](discordpp::ClientResult updateResult) {
-                if (!updateResult.Successful()) {
-                    [self fail:updateResult.ToString()];
-                    return;
-                }
-                [self->_authorizationTimeoutTimer invalidate];
-                self->_authorizationTimeoutTimer = nil;
-                self->_authorizing = NO;
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    [self.delegate discordSocialAuthorizationSucceededWithAccessToken:DiscordString(accessToken)
-                                                                           refreshToken:DiscordString(refreshToken)
-                                                                             expiresIn:expiresIn
-                                                                                  scope:DiscordString(scopes)];
-                });
-                self->_client->Connect();
-            });
-        });
+        [strongSelf exchangeCode:code redirectUri:redirectUri];
     });
     NSLog(@"[DiscordSocialSDK] authorize request submitted");
+    [self startAuthorizationTimeout];
+}
+
+/// Trades the code from Discord for a token.
+- (void)exchangeCode:(const std::string &)code redirectUri:(const std::string &)redirectUri {
+    NSLog(@"[DiscordSocialSDK] authorize returned code redirect=%s", redirectUri.c_str());
+    _client->GetToken(1563918327238107187ULL,
+                      code,
+                      _verifier->Verifier(),
+                      redirectUri,
+                      [weakSelf = self](discordpp::ClientResult tokenResult,
+                                        std::string accessToken,
+                                        std::string refreshToken,
+                                        discordpp::AuthorizationTokenType,
+                                        int32_t expiresIn,
+                                        std::string scopes) {
+        DiscordSocialBridge *self = weakSelf;
+        if (!self) return;
+        if (!tokenResult.Successful() || accessToken.empty()) {
+            [self fail:tokenResult.ToString()];
+            return;
+        }
+        NSLog(@"[DiscordSocialSDK] token exchange succeeded expiresIn=%d", expiresIn);
+        [self useAccessToken:accessToken refreshToken:refreshToken expiresIn:expiresIn scopes:scopes];
+    });
+}
+
+/// Gives the new token to the client, then tells the delegate and connects.
+- (void)useAccessToken:(const std::string &)accessToken
+          refreshToken:(const std::string &)refreshToken
+             expiresIn:(int32_t)expiresIn
+                scopes:(const std::string &)scopes {
+    _client->UpdateToken(discordpp::AuthorizationTokenType::Bearer,
+                         accessToken,
+                         [self, accessToken, refreshToken, expiresIn, scopes](discordpp::ClientResult updateResult) {
+        if (!updateResult.Successful()) {
+            [self fail:updateResult.ToString()];
+            return;
+        }
+        [self->_authorizationTimeoutTimer invalidate];
+        self->_authorizationTimeoutTimer = nil;
+        self->_authorizing = NO;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self.delegate discordSocialAuthorizationSucceededWithAccessToken:DiscordString(accessToken)
+                                                                   refreshToken:DiscordString(refreshToken)
+                                                                     expiresIn:expiresIn
+                                                                          scope:DiscordString(scopes)];
+        });
+        self->_client->Connect();
+    });
+}
+
+/// Fails the login if Discord does not call back within 60 seconds.
+- (void)startAuthorizationTimeout {
     dispatch_async(dispatch_get_main_queue(), ^{
         [self->_authorizationTimeoutTimer invalidate];
         self->_authorizationTimeoutTimer = [NSTimer scheduledTimerWithTimeInterval:60.0
