@@ -153,48 +153,7 @@ struct PodcastDetailView: View {
                         .padding(.top, 4)
                 }
             } buttons: {
-                Menu {
-                    Button(
-                        viewModel.isSubscribed ? "Unsubscribe" : "Subscribe",
-                        systemImage: viewModel.isSubscribed ? "minus.circle" : "plus.circle"
-                    ) { Task { await viewModel.toggleSubscribe() } }
-                    if let url = URL(string: "https://music.youtube.com/browse/\(podcast.browseId)") {
-                        ShareLink(item: url) {
-                            Label("Share", systemImage: "square.and.arrow.up")
-                        }
-                    }
-                    Section {
-                        Button("Play All", systemImage: "play.fill") { playAll(podcast) }
-                        SongsMenuActions(songs: podcast.episodes.map { $0.toSongItem() })
-                    }
-                    .disabled(podcast.episodes.isEmpty)
-                } label: {
-                    HeaderRoundIcon(systemImage: "ellipsis")
-                        .accessibilityLabel("More options")
-                }
-                .menuOrder(.fixed)
-                .bouncesOnTap()
-
-                Button(action: {
-                    tappedSubscribe = true
-                    Task { await viewModel.toggleSubscribe() }
-                }, label: {
-                    HeaderRoundIcon(
-                        systemImage: viewModel.isSubscribed ? "bookmark.fill" : "bookmark",
-                        tint: viewModel.isSubscribed ? SettingsStore.shared.accentColor : .primary,
-                        motion: tappedSubscribe ? (viewModel.isSubscribed ? .bookmarkDrop : .deflate) : nil,
-                        trigger: viewModel.isSubscribed
-                    )
-                })
-                .accessibilityLabel(viewModel.isSubscribed ? "Unsubscribe from podcast" : "Subscribe to podcast")
-
-                if !podcast.episodes.isEmpty {
-                    Button(action: { playOrResume(podcast) }, label: {
-                        HeaderRoundIcon(systemImage: "play.fill", primary: SettingsStore.shared.accentColor)
-                    })
-                    .buttonStyle(IconPressStyle(motion: .playAll))
-                    .accessibilityLabel("Play")
-                }
+                headerButtons(for: podcast)
             }
 
             if let desc = podcast.descriptionText, !desc.isEmpty {
@@ -204,6 +163,53 @@ struct PodcastDetailView: View {
             }
         }
         .detailHeaderBackdrop(url: podcast.thumbnailUrl)
+    }
+
+    /// More options, subscribe, and play or resume.
+    @ViewBuilder
+    private func headerButtons(for podcast: PodcastDetailInfo) -> some View {
+        Menu {
+            Button(
+                viewModel.isSubscribed ? "Unsubscribe" : "Subscribe",
+                systemImage: viewModel.isSubscribed ? "minus.circle" : "plus.circle"
+            ) { Task { await viewModel.toggleSubscribe() } }
+            if let url = URL(string: "https://music.youtube.com/browse/\(podcast.browseId)") {
+                ShareLink(item: url) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+            }
+            Section {
+                Button("Play All", systemImage: "play.fill") { playAll(podcast) }
+                SongsMenuActions(songs: podcast.episodes.map { $0.toSongItem() })
+            }
+            .disabled(podcast.episodes.isEmpty)
+        } label: {
+            HeaderRoundIcon(systemImage: "ellipsis")
+                .accessibilityLabel("More options")
+        }
+        .menuOrder(.fixed)
+        .bouncesOnTap()
+
+        Button(action: {
+            tappedSubscribe = true
+            Task { await viewModel.toggleSubscribe() }
+        }, label: {
+            HeaderRoundIcon(
+                systemImage: viewModel.isSubscribed ? "bookmark.fill" : "bookmark",
+                tint: viewModel.isSubscribed ? SettingsStore.shared.accentColor : .primary,
+                motion: tappedSubscribe ? (viewModel.isSubscribed ? .bookmarkDrop : .deflate) : nil,
+                trigger: viewModel.isSubscribed
+            )
+        })
+        .accessibilityLabel(viewModel.isSubscribed ? "Unsubscribe from podcast" : "Subscribe to podcast")
+
+        if !podcast.episodes.isEmpty {
+            Button(action: { playOrResume(podcast) }, label: {
+                HeaderRoundIcon(systemImage: "play.fill", primary: SettingsStore.shared.accentColor)
+            })
+            .buttonStyle(IconPressStyle(motion: .playAll))
+            .accessibilityLabel("Play")
+        }
     }
 
     private func kindLine(for podcast: PodcastDetailInfo) -> String {
