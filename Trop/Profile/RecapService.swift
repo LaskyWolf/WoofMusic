@@ -218,35 +218,10 @@ enum RecapService {
             )
         }
         let inPeriod = local + remotePlays
-        let totalMs = inPeriod.reduce(Int64(0)) { $0 + $1.ms }
-
-        let dayCount = max(1, calendar.dateComponents([.day], from: interval.start, to: interval.end).day ?? 1)
-        // Whole weeks; the last one takes the month's leftover days.
-        var weekly = Array(repeating: Int64(0), count: max(1, dayCount / 7))
-        for play in inPeriod {
-            let day = calendar.dateComponents([.day], from: interval.start, to: play.date).day ?? 0
-            weekly[min(max(0, day / 7), weekly.count - 1)] += play.ms
-        }
-
-        let music = inPeriod.filter { !$0.isEpisode }
-        let songPlays = Dictionary(grouping: music, by: \.songId).mapValues(\.count)
-        let topSongId = songPlays.max { $0.value < $1.value || ($0.value == $1.value && $0.key > $1.key) }?.key
-
-        var artistMs: [String: Int64] = [:]
-        var artistPlays: [String: Int] = [:]
-        var artistSongPlays: [String: [String: Int]] = [:]
-        for play in music {
-            guard let artist = play.artist else { continue }
-            artistMs[artist, default: 0] += play.ms
-            artistPlays[artist, default: 0] += 1
-            artistSongPlays[artist, default: [:]][play.songId, default: 0] += 1
-        }
-        let topArtistNames = artistMs.sorted { $0.value > $1.value || ($0.value == $1.value && $0.key < $1.key) }
-            .prefix(5).map(\.key)
-        var artistTopSong: [String: String] = [:]
-        for name in topArtistNames {
-            artistTopSong[name] = artistSongPlays[name]?.max { $0.value < $1.value }?.key
-        }
+        let tally = RecapTally(plays: inPeriod, interval: interval, calendar: calendar)
+        let songPlays = tally.songPlays
+        let topSongId = tally.topSongId
+        let artistTopSong = tally.artistTopSong
 
         let songIds = Set(Array(artistTopSong.values) + [topSongId].compactMap { $0 })
         let songs = try DatabaseService.fetchSongMapByIds(Array(songIds), db: db)
@@ -257,7 +232,7 @@ enum RecapService {
                 RecapStats.Song(id: id, title: $0.title, artist: $0.artists.first?.name, thumbnailUrl: $0.thumbnailUrl, plays: songPlays[id] ?? 0)
             }
         }
-        let topArtists = try topArtistNames.map { name in
+        let topArtists = try tally.topArtistNames.map { name in
             let picture = try String.fetchOne(
                 db,
                 sql: "SELECT thumbnail_url FROM artist WHERE name = ? AND thumbnail_url IS NOT NULL LIMIT 1",
@@ -266,8 +241,8 @@ enum RecapService {
             let songCover = artistTopSong[name].flatMap { songs[$0]?.thumbnailUrl ?? remoteSongs[$0]?.thumbnailUrl }
             return RecapStats.Artist(
                 name: name,
-                minutes: Int((artistMs[name] ?? 0) / 60_000),
-                plays: artistPlays[name] ?? 0,
+                minutes: Int((tally.artistMs[name] ?? 0) / 60_000),
+                plays: tally.artistPlays[name] ?? 0,
                 thumbnailUrl: picture ?? songCover
             )
         }
@@ -276,9 +251,9 @@ enum RecapService {
 
         return RecapStats(
             interval: interval,
-            totalMinutes: Int(totalMs / 60_000),
+            totalMinutes: Int(tally.totalMs / 60_000),
             plays: inPeriod.count,
-            weeklyMinutes: weekly.map { Int($0 / 60_000) },
+            weeklyMinutes: tally.weeklyMs.map { Int($0 / 60_000) },
             topSong: topSong,
             topArtists: topArtists,
             badges: badges,

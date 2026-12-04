@@ -58,6 +58,7 @@ let package = Package(
                 "Trop/Networking/Models/YTItem.swift",
                 "Trop/Networking/SwiftyTubeShared.swift",
                 "Trop/Profile/BadgeTally.swift",
+                "Trop/Profile/RecapTally.swift",
                 "Trop/Search/SearchParser.swift",
                 "Trop/Services/DownloadFiles.swift",
                 "Trop/Services/LocalSong.swift",
