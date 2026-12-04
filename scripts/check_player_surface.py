@@ -241,12 +241,12 @@ try:
             "CFBundleVersion": "1", "CFBundleShortVersionString": "1.0",
             "MinimumOSVersion": "26.2", "UILaunchScreen": {},
         }))
-        host = (root / "Trop/ContentView.swift").read_text().split("#Preview")[0]
+        host = (root / "Trop/UI/App/ContentView.swift").read_text().split("#Preview")[0]
         (work / "ContentView.swift").write_text(host)
         (work / "Fixture.swift").write_text(fixture)
         sdk = run("xcrun", "--sdk", "iphonesimulator", "--show-sdk-path")
-        sources = [work / "Fixture.swift", work / "ContentView.swift", root / "Trop/Components/PressFeedback.swift", root / "Trop/Components/GlyphMotion.swift", root / "Trop/Utilities/Haptics.swift"] + [
-            root / "Trop/Audio" / name for name in ["MiniPlayerScrollState.swift", "PlayerTrackSwipeGesture.swift", "PlayerComponents.swift", "AnimatedSkipLabel.swift"]
+        sources = [work / "Fixture.swift", work / "ContentView.swift", root / "Trop/UI/Design/PressFeedback.swift", root / "Trop/UI/Design/GlyphMotion.swift", root / "Trop/Core/Platform/Haptics.swift"] + [
+            root / "Trop/UI/Player" / name for name in ["MiniPlayerScrollState.swift", "PlayerTrackSwipeGesture.swift", "PlayerComponents.swift", "AnimatedSkipLabel.swift"]
         ]
         run("xcrun", "--sdk", "iphonesimulator", "swiftc", "-parse-as-library", "-sdk", sdk,
             "-target", f"{platform.machine()}-apple-ios26.2-simulator", *sources, "-o", app / "SurfaceCheck")
