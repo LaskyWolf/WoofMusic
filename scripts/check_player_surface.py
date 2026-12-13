@@ -152,7 +152,7 @@ struct FullPlayerView: View {
             Text("Surface continuity").font(.title.bold())
             Text("Offline simulator check")
             ProgressBar(progress: $progress, accentColor: .white, isPlaying: false, onEditingChanged: { _ in })
-            PlaybackControlsRow(isPlaying: false, hasPrevious: true, hasNext: true,
+            PlaybackControlsRow(isPlaying: false, hasNext: true,
                                 onPrevious: {}, onPlayPause: {}, onNext: {})
             Button("Close", action: onCollapse)
             Spacer()
