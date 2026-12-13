@@ -16,10 +16,13 @@ struct PlaylistActionsMenu<MenuLabel: View>: View {
     var isOwned = false
     /// Shown as "Delete Playlist" for owned playlists and "Remove from Library" for saved ones.
     var onDelete: (() -> Void)?
+    /// Liked Songs and Top Songs have no YouTube playlist: Share sends the song links.
+    var sharesSongLinks = false
     @ViewBuilder var label: () -> MenuLabel
 
     @Environment(\.dismiss) private var dismissScreen
     @State private var showEdit = false
+    @State private var showAddToPlaylist = false
     @State private var showRemoveDownloads = false
     @State private var showDelete = false
 
@@ -32,7 +35,12 @@ struct PlaylistActionsMenu<MenuLabel: View>: View {
                     .tint(isOwned ? SettingsStore.shared.accentColor : Color.gray)
                 Button("Sync", systemImage: "arrow.triangle.2.circlepath") { onSync?() }
                     .disabled(onSync == nil)
-                if let url = URL.playlistShareURL(id: playlist.playlistId) {
+                if sharesSongLinks {
+                    ShareLink(item: songLinksText(playlist.songs)) {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(playlist.songs.isEmpty)
+                } else if let url = URL.playlistShareURL(id: playlist.playlistId) {
                     ShareLink(item: url) {
                         Label("Share", systemImage: "square.and.arrow.up")
                     }
@@ -42,6 +50,7 @@ struct PlaylistActionsMenu<MenuLabel: View>: View {
 
             Section {
                 SongsMenuActions(songs: playlist.songs)
+                Button("Add to a Playlist", systemImage: "text.badge.plus") { showAddToPlaylist = true }
                 Button("Remove Downloads", systemImage: "trash", role: .destructive) {
                     showRemoveDownloads = true
                 }
@@ -62,6 +71,9 @@ struct PlaylistActionsMenu<MenuLabel: View>: View {
         }
         .menuOrder(.fixed)
         .bouncesOnTap()
+        .sheet(isPresented: $showAddToPlaylist) {
+            AddSongToPlaylistSheet(songs: playlist.songs)
+        }
         .sheet(isPresented: $showEdit) {
             PlaylistEditSheet(playlist: playlist, onSaved: { onSync?() }, onUploaded: { dismissScreen() })
         }
