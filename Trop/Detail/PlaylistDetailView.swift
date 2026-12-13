@@ -502,7 +502,8 @@ struct PlaylistDetailView: View {
                     playlist: playlist,
                     onSync: { Task { await viewModel.load(); await fetchEntity() } },
                     isOwned: ownsPlaylist,
-                    onDelete: viewModel.autoRoute == nil ? { Task { await deletePlaylist() } } : nil
+                    onDelete: viewModel.autoRoute == nil ? { Task { await deletePlaylist() } } : nil,
+                    sharesSongLinks: viewModel.autoRoute != nil
                 ) {
                     HeaderRoundIcon(systemImage: "ellipsis")
                         .accessibilityLabel("More options")
