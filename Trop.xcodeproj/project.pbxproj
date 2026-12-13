@@ -963,10 +963,10 @@
 		};
 		14B578F12FF21000006B3990 /* XCRemoteSwiftPackageReference "SwiftyTube" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/686udjie/SwiftyTube.git";
+			repositoryURL = "https://github.com/SwiftyMedia/SwiftyTube.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 0.0.9;
+				minimumVersion = 0.1.5;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
