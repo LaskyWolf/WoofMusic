@@ -95,7 +95,7 @@ struct EqualizerView: View {
         HStack(spacing: 14) {
             EqualizerCurveThumbnail(gains: gains, color: isSelected ? settings.accentColor : .secondary)
                 .frame(width: 64, height: 30)
-            Text(name)
+            Text(name.localized)
                 .foregroundStyle(.primary)
             Spacer()
             if isSelected {

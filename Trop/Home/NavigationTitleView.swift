@@ -26,11 +26,11 @@ struct NavigationTitleView: View {
 
                     VStack(alignment: .leading, spacing: 1) {
                         if let label {
-                            Text(label)
+                            Text(label.localized)
                                 .font(.caption2)
                                 .foregroundColor(.secondary)
                         }
-                        Text(title)
+                        Text(title.localized)
                             .font(.title3)
                             .fontWeight(.bold)
                             .foregroundColor(.primary)

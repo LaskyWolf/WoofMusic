@@ -983,7 +983,7 @@ struct SongDetailsView: View {
 
     private func row(_ label: String, _ value: String, monospaced: Bool = false) -> some View {
         HStack(alignment: .top) {
-            Text(label)
+            Text(label.localized)
                 .font(.callout)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 16)
