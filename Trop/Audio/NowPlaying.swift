@@ -322,6 +322,21 @@ final class NowPlaying {
         persistQueueState()
     }
 
+    /// The Cast device moved on to its queued song: shows it without loading it again.
+    func followCast(to videoId: String) {
+        let next = nextIndex.flatMap { queueSongs[$0].videoId == videoId ? $0 : nil }
+        guard let index = next ?? queueSongs.firstIndex(where: { $0.videoId == videoId }) else { return }
+        queueIndex = index
+        update(with: queueSongs[index])
+        persistQueueState()
+        PlayerController.shared.setNowPlayingMetadata()
+        Task {
+            await PlaybackStateService.shared.stopTracking()
+            await PlaybackStateService.shared.startTracking(videoId: videoId)
+            await PlaybackStateService.shared.setPlaying(PlayerController.shared.desiredPlaying)
+        }
+    }
+
     func playPrevious() {
         guard let previous = previousIndex, !isResolvingNext else { return }
         lastManualSkipTime = Date()
@@ -752,7 +767,8 @@ final class NowPlaying {
         // Also writes currentTime and duration.
         PlayerController.shared.updateNowPlayingProgress(onlyIfDrifted: true)
         checkForStall()
-        Crossfade.shared.tick()
+        // The Cast device plays its queued songs back to back, with no crossfade.
+        if !CastController.shared.isCasting { Crossfade.shared.tick() }
         SponsorBlock.shared.tick()
         ListenBrainz.shared.tick()
         if let videoId, duration >= 600 || musicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" {
@@ -776,7 +792,9 @@ final class NowPlaying {
     private func checkForStall() {
         // Only a deck that says it plays can stall; a pause (user or interruption) is not one.
         let player = PlayerController.shared
-        guard !isLoadingTrack, !player.isCrossfading, player.playState.value == .playing, let videoId else {
+        // The Cast device buffers and reports its own failures.
+        guard !isLoadingTrack, !player.isCrossfading, !CastController.shared.isCasting,
+              player.playState.value == .playing, let videoId else {
             stallWatch = nil
             return
         }

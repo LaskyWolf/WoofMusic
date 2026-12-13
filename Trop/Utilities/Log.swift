@@ -111,6 +111,7 @@ enum Log {
 
     static let player = AppLogger(logger: Logger(subsystem: subsystem, category: "Player"), category: "player", redact: false)
     static let nowPlaying = AppLogger(logger: Logger(subsystem: subsystem, category: "NowPlaying"), category: "nowPlaying")
+    static let cast = AppLogger(logger: Logger(subsystem: subsystem, category: "Cast"), category: "cast", redact: false)
     static let login = AppLogger(logger: Logger(subsystem: subsystem, category: "Login"), category: "login")
     static let loginViewModel = AppLogger(logger: Logger(subsystem: subsystem, category: "LoginViewModel"), category: "loginViewModel")
     static let db = AppLogger(logger: Logger(subsystem: subsystem, category: "DB"), category: "db")
