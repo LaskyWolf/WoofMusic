@@ -13,6 +13,7 @@ struct QueueView: View {
     @Binding var showQueue: Bool
     @Binding var isShuffleOn: Bool
     @Binding var isRepeatOn: Bool
+    @State private var isExtending = false
 
     var body: some View {
         queueContent
@@ -67,6 +68,7 @@ struct QueueView: View {
                             queueRow(song: row.song, index: index)
                         }
                         .onMove(perform: np.moveQueueSongs)
+                        moreSongsRow
                     }
                 }
                 .listStyle(.plain)
@@ -106,9 +108,26 @@ struct QueueView: View {
                 }
             }
             pillButton(isOn: $isRepeatOn, icon: "repeat")
+            QueueDownloadButton(songs: np.queueSongs)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 8)
+    }
+
+    /// The end of the list: reaching it adds similar songs, again each time the queue grows.
+    private var moreSongsRow: some View {
+        ProgressView()
+            .tint(.white)
+            .opacity(isExtending ? 1 : 0)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .task(id: np.queueSongs.count) {
+                isExtending = true
+                await np.extendQueue()
+                isExtending = false
+            }
     }
 
     private func pillButton(isOn: Binding<Bool>, icon: String, action: (() -> Void)? = nil) -> some View {
@@ -211,6 +230,36 @@ struct QueueView: View {
         if !wasCurrent && removedVideoId == np.videoId {
             np.repairQueueIndex()
         }
+    }
+}
+
+// MARK: - Download All
+
+/// Downloads every song of the queue; shows how many are left, then a checkmark.
+private struct QueueDownloadButton: View {
+    let songs: [SongItem]
+    @ObservedObject private var downloads = DownloadManager.shared
+
+    var body: some View {
+        let missing = songs.filter { $0.isAvailable && !LocalSong.isLocal($0.videoId) && !downloads.downloadedIds.contains($0.videoId) }
+        let running = missing.filter { downloads.state(for: $0.videoId).isDownloading }.count
+        Button {
+            downloads.download(songs: missing)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: missing.isEmpty ? "checkmark" : "arrow.down.to.line")
+                if running > 0 { Text("\(running)").monospacedDigit() }
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
+            .background(Capsule().fill(.white.opacity(running > 0 ? 0.15 : 0.07)))
+        }
+        .buttonStyle(ZoomPressStyle())
+        .disabled(missing.count == running)
+        .accessibilityLabel("Download all songs")
+        .accessibilityValue(missing.isEmpty ? "Downloaded" : "\(missing.count) left")
     }
 }
 

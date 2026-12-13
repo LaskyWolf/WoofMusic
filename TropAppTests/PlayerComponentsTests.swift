@@ -50,7 +50,7 @@ final class PlayerComponentsTests: XCTestCase {
 
     func testPlaybackControlsRender() {
         let row = PlaybackControlsRow(
-            isPlaying: true, hasPrevious: false, hasNext: true,
+            isPlaying: true, hasNext: true,
             onPrevious: {}, onPlayPause: {}, onNext: {}
         )
         XCTAssertNotNil(ImageRenderer(content: row.frame(width: 390, height: 300)).uiImage)

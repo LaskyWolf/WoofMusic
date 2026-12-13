@@ -1079,7 +1079,7 @@ extension PlayerController {
         Self.handle(center.pauseCommand, "pause") { [weak self] in self?.setPaused(true) }
         Self.handle(center.togglePlayPauseCommand, "togglePlayPause") { [weak self] in self?.togglePlayPause() }
         Self.handle(center.nextTrackCommand, "next") { NowPlaying.shared.playNext() }
-        Self.handle(center.previousTrackCommand, "previous") { NowPlaying.shared.playPrevious() }
+        Self.handle(center.previousTrackCommand, "previous") { NowPlaying.shared.restartOrPlayPrevious() }
 
         center.changePlaybackPositionCommand.removeTarget(nil)
         center.changePlaybackPositionCommand.isEnabled = true
