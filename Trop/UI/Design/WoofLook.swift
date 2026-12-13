@@ -81,7 +81,7 @@ struct PupLabel: View {
             .frame(width: Self.size.width * scale, height: Self.size.height * scale)
             .stickerShadow()
             .accessibilityHidden(true)
-            Text(title)
+            Text(title.localized)
                 .font(.title2.bold())
                 .foregroundStyle(Color.primary)
                 .multilineTextAlignment(.center)

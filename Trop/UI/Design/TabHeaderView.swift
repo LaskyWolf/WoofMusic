@@ -54,7 +54,7 @@ struct TabHeaderView<Filters: View>: View {
                 OfflineTitle()
                     .transition(offlineTransition)
             } else {
-                Text(title)
+                Text(title.localized)
                     .font(isLandscape ? .title2 : .largeTitle)
                     .fontWeight(.bold)
                     .lineLimit(1)

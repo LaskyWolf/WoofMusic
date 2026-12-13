@@ -195,6 +195,16 @@ final class NowPlaying {
         persistQueueState()
     }
 
+    /// Adds songs similar to the queue's last one, when the Up Next list is scrolled to its end.
+    func extendQueue() async {
+        guard SettingsStore.shared.autoplaySimilar, let last = queueSongs.last?.videoId,
+              let radio = try? await PersonalizationService.shared.fetchRadio(videoId: last, options: RadioOptions(limit: 50)),
+              // The queue changed while the radio loaded.
+              queueSongs.last?.videoId == last else { return }
+        let queued = Set(queueSongs.map(\.videoId))
+        appendToQueue(radio.songs.filter { !queued.contains($0.videoId) })
+    }
+
     /// Keeps manual additions when an in-flight radio request completes.
     func replaceWithRadio(_ songs: [SongItem], currentIndex: Int) {
         queue.replaceWithRadio(songs, currentIndex: currentIndex)
@@ -320,6 +330,33 @@ final class NowPlaying {
         coverDissolves = true
         isPlaying = true
         persistQueueState()
+    }
+
+    /// "Previous" restarts the song once it has played 5 seconds, or when there's no song before it.
+    static func previousRestarts(at time: TimeInterval, hasPrevious: Bool) -> Bool {
+        time > 5 || !hasPrevious
+    }
+
+    var previousRestarts: Bool { Self.previousRestarts(at: currentTime, hasPrevious: hasPrevious) }
+
+    /// The previous button, lock screen and remote control.
+    func restartOrPlayPrevious() {
+        if previousRestarts { PlayerController.shared.seek(to: 0) } else { playPrevious() }
+    }
+
+    /// The Cast device moved on to its queued song: shows it without loading it again.
+    func followCast(to videoId: String) {
+        let next = nextIndex.flatMap { queueSongs[$0].videoId == videoId ? $0 : nil }
+        guard let index = next ?? queueSongs.firstIndex(where: { $0.videoId == videoId }) else { return }
+        queueIndex = index
+        update(with: queueSongs[index])
+        persistQueueState()
+        PlayerController.shared.setNowPlayingMetadata()
+        Task {
+            await PlaybackStateService.shared.stopTracking()
+            await PlaybackStateService.shared.startTracking(videoId: videoId)
+            await PlaybackStateService.shared.setPlaying(PlayerController.shared.desiredPlaying)
+        }
     }
 
     func playPrevious() {
@@ -594,7 +631,7 @@ final class NowPlaying {
 
     private static let maxFailuresInARow = 3
 
-    static func artworkURL(for videoId: String) -> String {
+    nonisolated static func artworkURL(for videoId: String) -> String {
         ArtworkURLs.fallback(for: videoId)
     }
 
@@ -738,8 +775,10 @@ final class NowPlaying {
         stopTimer()
         // Add to `.common` so progress keeps updating while the user scrolls
         // or drags the slider (the default mode pauses the timer).
+        // The timer is on the main run loop, so the tick runs inline instead
+        // of allocating and scheduling a Task four times a second.
         let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 self?.timerTick()
             }
         }
@@ -752,7 +791,8 @@ final class NowPlaying {
         // Also writes currentTime and duration.
         PlayerController.shared.updateNowPlayingProgress(onlyIfDrifted: true)
         checkForStall()
-        Crossfade.shared.tick()
+        // The Cast device plays its queued songs back to back, with no crossfade.
+        if !CastController.shared.isCasting { Crossfade.shared.tick() }
         SponsorBlock.shared.tick()
         ListenBrainz.shared.tick()
         if let videoId, duration >= 600 || musicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" {
@@ -776,7 +816,9 @@ final class NowPlaying {
     private func checkForStall() {
         // Only a deck that says it plays can stall; a pause (user or interruption) is not one.
         let player = PlayerController.shared
-        guard !isLoadingTrack, !player.isCrossfading, player.playState.value == .playing, let videoId else {
+        // The Cast device buffers and reports its own failures.
+        guard !isLoadingTrack, !player.isCrossfading, !CastController.shared.isCasting,
+              player.playState.value == .playing, let videoId else {
             stallWatch = nil
             return
         }

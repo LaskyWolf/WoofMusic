@@ -137,7 +137,7 @@ struct HistoryScreenView: View {
                             .listRowSeparator(.hidden)
                     }
                 } header: {
-                    Text(day.title)
+                    Text(day.title.localized)
                         .font(.title3)
                         .fontWeight(.bold)
                         .foregroundColor(.primary)

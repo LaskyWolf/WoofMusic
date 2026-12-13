@@ -539,7 +539,7 @@ final class Devices {
         case .next:
             np.playNext()
         case .previous:
-            np.playPrevious()
+            np.restartOrPlayPrevious()
         case .seek:
             guard let position = message.position, !np.isLoadingTrack, np.duration > 0 else { return }
             player.seek(to: min(max(position, 0), np.duration))

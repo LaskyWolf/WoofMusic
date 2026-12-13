@@ -27,6 +27,7 @@
 		14B578DC2FF20002006B3990 /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = 14B578DB2FF20001006B3990 /* GRDB */; };
 		14B578DF2FF20DCD006B3990 /* Nuke in Frameworks */ = {isa = PBXBuildFile; productRef = 14B578DE2FF20DCC006B3990 /* Nuke */; };
 		14B578F32FF21002006B3990 /* SwiftyTube in Frameworks */ = {isa = PBXBuildFile; productRef = 14B578F22FF21001006B3990 /* SwiftyTube */; };
+		14B579032FF30003006B3990 /* GoogleCastDynamic in Frameworks */ = {isa = PBXBuildFile; productRef = 14B579022FF30002006B3990 /* GoogleCastDynamic */; };
 		3112BB2A415EE13CE091285B /* WoofWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B70244B26F0C866E3505D33A /* WoofWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		5A11E0010000000000000001 /* WoofShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5A11E0010000000000000003 /* WoofShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -183,6 +184,7 @@
 				14B578DC2FF20002006B3990 /* GRDB in Frameworks */,
 				14B578DF2FF20DCD006B3990 /* Nuke in Frameworks */,
 				14B578F32FF21002006B3990 /* SwiftyTube in Frameworks */,
+				14B579032FF30003006B3990 /* GoogleCastDynamic in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -280,6 +282,7 @@
 				14B578DB2FF20001006B3990 /* GRDB */,
 				14B578DE2FF20DCC006B3990 /* Nuke */,
 				14B578F22FF21001006B3990 /* SwiftyTube */,
+				14B579022FF30002006B3990 /* GoogleCastDynamic */,
 			);
 			productName = Music;
 			productReference = 14B5762F2FF190EF006B3990 /* Music.app */;
@@ -384,6 +387,7 @@
 			knownRegions = (
 				en,
 				Base,
+				zh,
 			);
 			mainGroup = 14B576262FF190EF006B3990;
 			minimizedProjectReferenceProxies = 1;
@@ -392,6 +396,7 @@
 				14B578DA2FF20000006B3990 /* XCRemoteSwiftPackageReference "GRDB.swift" */,
 				14B578DD2FF20DCC006B3990 /* XCRemoteSwiftPackageReference "Nuke" */,
 				14B578F12FF21000006B3990 /* XCRemoteSwiftPackageReference "SwiftyTube" */,
+				14B579012FF30001006B3990 /* XCRemoteSwiftPackageReference "google-cast-ios-sdk" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 14B576302FF190EF006B3990 /* Products */;
@@ -653,7 +658,7 @@
 		14B5763B2FF190F0006B3990 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "Amber Brown Cyan Green Indigo Lime Orange Pink Purple Red Teal";
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "Amber Brown Cobalt Coral Crimson Cyan Emerald Gold Green Indigo Lavender Lime Magenta Mint Navy Orange Peach Pink Purple Red Rose Sakura Sky Slate Teal Turquoise Violet";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Trop/Trop.entitlements;
@@ -688,7 +693,7 @@
 		14B5763C2FF190F0006B3990 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "Amber Brown Cyan Green Indigo Lime Orange Pink Purple Red Teal";
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "Amber Brown Cobalt Coral Crimson Cyan Emerald Gold Green Indigo Lavender Lime Magenta Mint Navy Orange Peach Pink Purple Red Rose Sakura Sky Slate Teal Turquoise Violet";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Trop/Trop.entitlements;
@@ -951,10 +956,18 @@
 		};
 		14B578F12FF21000006B3990 /* XCRemoteSwiftPackageReference "SwiftyTube" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/686udjie/SwiftyTube.git";
+			repositoryURL = "https://github.com/SwiftyMedia/SwiftyTube.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 0.0.9;
+				minimumVersion = 0.1.5;
+			};
+		};
+		14B579012FF30001006B3990 /* XCRemoteSwiftPackageReference "google-cast-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/googlecast/google-cast-ios-sdk";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 4.8.6;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
@@ -979,6 +992,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 14B578F12FF21000006B3990 /* XCRemoteSwiftPackageReference "SwiftyTube" */;
 			productName = SwiftyTube;
+		};
+		14B579022FF30002006B3990 /* GoogleCastDynamic */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 14B579012FF30001006B3990 /* XCRemoteSwiftPackageReference "google-cast-ios-sdk" */;
+			productName = GoogleCastDynamic;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

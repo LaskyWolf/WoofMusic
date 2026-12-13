@@ -19,7 +19,7 @@ struct LoadingStateView: View {
         VStack(spacing: 16) {
             Spacer()
             ProgressView()
-            Text(message)
+            Text(message.localized)
                 .font(.subheadline)
                 .foregroundColor(.secondary)
             Spacer()
@@ -37,7 +37,7 @@ struct RetryStateView: View {
         ContentUnavailableView {
             PupLabel(title: title, page: .error)
         } description: {
-            Text(message)
+            Text(message.localized)
         } actions: {
             Button("Try Again") { Task { await retry() } }
                 .buttonStyle(.bordered)
@@ -106,7 +106,7 @@ struct DetailEmptyLabel: View {
     var body: some View {
         VStack(spacing: 8) {
             Spacer().frame(height: 40)
-            Text(text)
+            Text(text.localized)
                 .font(.subheadline)
                 .foregroundColor(.secondary)
         }

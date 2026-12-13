@@ -128,7 +128,7 @@ struct MiniPlayerBarView: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { onExpand() }
             .accessibilityAction(named: "Next song") { np.playNext() }
-            .accessibilityAction(named: "Previous song") { np.playPrevious() }
+            .accessibilityAction(named: "Previous song") { np.restartOrPlayPrevious() }
         }
         .frame(height: barHeight)
     }

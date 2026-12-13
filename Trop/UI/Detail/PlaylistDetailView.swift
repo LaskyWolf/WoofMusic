@@ -502,7 +502,8 @@ struct PlaylistDetailView: View {
                     playlist: playlist,
                     onSync: { Task { await viewModel.load(); await fetchEntity() } },
                     isOwned: ownsPlaylist,
-                    onDelete: viewModel.autoRoute == nil ? { Task { await deletePlaylist() } } : nil
+                    onDelete: viewModel.autoRoute == nil ? { Task { await deletePlaylist() } } : nil,
+                    sharesSongLinks: viewModel.autoRoute != nil
                 ) {
                     HeaderRoundIcon(systemImage: "ellipsis")
                         .accessibilityLabel("More options")
@@ -560,7 +561,7 @@ struct PlaylistDetailView: View {
                     set: { viewModel.autoSongSort = $0 }
                 )) {
                     ForEach(LibrarySongSort.allCases) { sort in
-                        Text(sort.displayName).tag(sort)
+                        Text(sort.displayName.localized).tag(sort)
                     }
                 }
                 .pickerStyle(.menu)
@@ -573,7 +574,7 @@ struct PlaylistDetailView: View {
                     set: { viewModel.autoTopPeriod = $0 }
                 )) {
                     ForEach(TopPeriod.allCases) { period in
-                        Text(period.displayName).tag(period)
+                        Text(period.displayName.localized).tag(period)
                     }
                 }
                 .pickerStyle(.menu)
