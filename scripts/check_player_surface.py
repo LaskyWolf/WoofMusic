@@ -99,6 +99,10 @@ import UIKit
     func playNext() {}
     func playPrevious() {}
 }
+/// The real one lives with the Cast code, which this check doesn't build.
+struct PlayerAirPlayControl: View {
+    var body: some View { Image(systemName: "airplayaudio").frame(width: 44, height: 44) }
+}
 @Observable @MainActor final class AppRouter {
     static let shared = AppRouter()
     var playerCollapseToken = 0
