@@ -1,6 +1,6 @@
 # Rebuild plan
 
-WoofMusic iOS is rewritten feature by feature into the shared `Core/` + `UI/` layout of `WoofMusicDesktop/docs/STRUCTURE.md`, with WoofPlay as the style target. Users update from 2.x to the rebuilt app without losing data or settings.
+WoofMusic iOS is audited and trimmed feature by feature into the shared `Core/` + `UI/` layout of `WoofMusicDesktop/docs/STRUCTURE.md`, with WoofPlay as the style target. Users update from 2.x to the rebuilt app without losing data or settings.
 
 Status: approved. Feature scope is decided (all kept except CarPlay). Work happens on `rebuild/main`.
 
@@ -8,14 +8,15 @@ Numbers below were measured on `release/2.0` at `a2e8491` (now in `main` as `7cf
 
 ## 1. Approach
 
-The rebuild happens inside the existing Xcode target, one feature at a time. Each slice writes the feature fresh in its new folder, deletes the old files of that feature, and must build and pass CI before the next slice starts.
+The rebuild happens inside the existing Xcode target, one feature at a time. Each slice audits one feature against its Rust module and WoofPlay's naming, trims it, and must build and pass CI before the next slice starts.
 
 Why not an empty new project: there is no Swift compiler on the Linux machine, so an empty project could not be run or tested until every feature exists. Replacing one feature at a time keeps a working app after each slice, and each slice is verified on its own.
 
-What "from scratch" means here:
+What a slice does:
 
-- New code is written from the behaviour of today's code and the Rust `trop` crate, not copied and trimmed.
-- Fewer, larger files: one logic file and one or two screen files per feature (WoofPlay: 86 files, ~300 lines each; today: 284 files, ~160 lines each).
+- The Rust `trop` crate was ported from this Swift code, so most Core files already match it by name and behaviour. Code that matches and works stays.
+- Delete dead and duplicated code, split files over ~700 lines by topic, rename files that break section 2.1, and add tests where a behaviour has none.
+- Rewrite a part only when it is wrong, hard to read, or far from the Rust or WoofPlay shape. The PR says why.
 - Data formats stay byte-compatible (section 4). The database migrations file is carried over unchanged.
 
 ## 2. Today vs target
@@ -25,9 +26,9 @@ What "from scratch" means here:
 | Swift lines (app target) | 45.7k | 27k | ~33k |
 | Swift files (app target) | 284 | 86 | ~110 |
 | Lines per file | ~160 | ~300 | ~300 |
-| Trop (upstream) share | 29% | — | 0% (rewritten) |
+| Trop (upstream) share | 29% | — | — |
 
-Every feature stays except CarPlay. The size comes from rewriting, not from dropping features. The goal is the same structure as WoofPlay and WoofMusic Desktop (section 2.1); the line count is secondary.
+Every feature stays except CarPlay. The size comes from trimming, not from dropping features. The goal is the same structure as WoofPlay and WoofMusic Desktop (section 2.1); the line count is secondary.
 
 ### 2.1 Same structure in every Woof app
 
@@ -48,20 +49,20 @@ Lines per feature after the folder map in `WoofMusicDesktop/docs/structure-plan/
 
 | Feature | Core lines | UI lines | Files | Trop % | Verdict | Target lines | Notes |
 |---|---:|---:|---:|---:|---|---:|---|
-| Player (engine, queue, AutoMix, crossfade, speed, sleep, EQ, music videos, SponsorBlock) | 5,104 | 4,716 | 36 | 23% | rewrite | 6,000 | `PlayerController` 1,158 + `NowPlaying` 869 + `Crossfade` 838 hold most logic |
-| Player/Lyrics | 6,380 (Core + UI) | | 26 | 43% | rewrite | 4,000 | romanizer keeps its own rules, same output as the desktop |
-| Design | — | 4,946 | 25 | 22% | rewrite | 2,500 | `SongActionsMenu` alone is 1,007 |
-| Home | 782 | 1,806 | 10 | 24% | rewrite | 1,900 | includes Crate Dig (781 today) |
-| Detail (album, artist, playlist, podcast) | 913 | 2,582 | 12 | 31% | rewrite | 2,000 | `PlaylistDetailView` 1,011 |
-| Library (library, sync bridge, playlist edits, history) | 1,661 | 1,476 | 20 | 29% | rewrite | 2,000 | |
-| Downloads | 1,462 | 597 | 10 | 31% | rewrite | 1,400 | `DownloadManager` 1,091 |
+| Player (engine, queue, AutoMix, crossfade, speed, sleep, EQ, music videos, SponsorBlock) | 5,104 | 4,716 | 36 | 23% | trim | 6,000 | `PlayerController` 1,158 + `NowPlaying` 869 + `Crossfade` 838 hold most logic |
+| Player/Lyrics | 6,380 (Core + UI) | | 26 | 43% | trim | 4,000 | romanizer keeps its own rules, same output as the desktop |
+| Design | — | 4,946 | 25 | 22% | trim | 2,500 | `SongActionsMenu` alone is 1,007 |
+| Home | 782 | 1,806 | 10 | 24% | trim | 1,900 | includes Crate Dig (781 today) |
+| Detail (album, artist, playlist, podcast) | 913 | 2,582 | 12 | 31% | trim | 2,000 | `PlaylistDetailView` 1,011 |
+| Library (library, sync bridge, playlist edits, history) | 1,661 | 1,476 | 20 | 29% | trim | 2,000 | |
+| Downloads | 1,462 | 597 | 10 | 31% | trim | 1,400 | `DownloadManager` 1,091 |
 | Search | 875 | 592 | 5 | 36% | keep | 1,000 | |
-| Explore | 321 | 1,131 | 4 | 15% | rewrite | 700 | |
+| Explore | 321 | 1,131 | 4 | 15% | trim | 700 | |
 | Sync (Woof Cloud, settings sync, play sync, devices, welcome) | 2,904 | 654 | 14 | 0% | keep | 2,600 | format fixed by `docs/*.md` |
 | Together (Listen Together) | 1,520 | 283 | 4 | 0% | keep | 1,200 | protocol shared with Metrolist |
 | Recap | 788 | 1,117 | 5 | 0% | keep | 1,500 | badges sync, widget reads them |
 | Account (auth, cookies, profiles, keychain) | 374 | 976 | 11 | 24% | keep | 900 | per-profile storage paths are a contract |
-| Settings (store, screens, diagnostics, updater) | 607 | 1,414 | 14 | 54% | rewrite | 1,200 | |
+| Settings (store, screens, diagnostics, updater) | 607 | 1,414 | 14 | 54% | trim | 1,200 | |
 | Activity (release bell) | 306 | 286 | 4 | 0% | keep | 450 | |
 | Comments | 284 | 307 | 3 | 0% | keep | 400 | |
 | Integrations/LastFM | 803 | 508 | 6 | 67% | keep | 700 | |
@@ -69,10 +70,10 @@ Lines per feature after the folder map in `WoofMusicDesktop/docs/structure-plan/
 | Integrations/ListenBrainz, Odesli, Shazam, SponsorBlock | 515 | 138 | 10 | 0% | keep | 500 | |
 | Platform (widget data, intents, Now Playing info) | 278 | 235 | 4 | 6% | keep | 450 | |
 | CarPlay | 177 | | 1 | 0% | **drop** | 0 | needs Apple's CarPlay entitlement; sideloaded ad-hoc builds can't have it |
-| App (entry, router, tab shell, deep links) | — | 1,514 | 8 | 18% | rewrite | 900 | |
-| Data (GRDB, entities) | 1,314 | — | 15 | 82% | rewrite entities, **keep migrations file** | 900 | section 4.1 |
-| Network (InnerTube, models, parsers) | 1,553 | — | 10 | 55% | rewrite | 1,000 | |
-| Utilities | 655 | — | 12 | 43% | rewrite | 400 | |
+| App (entry, router, tab shell, deep links) | — | 1,514 | 8 | 18% | trim | 900 | |
+| Data (GRDB, entities) | 1,314 | — | 15 | 82% | trim entities, **keep migrations file** | 900 | section 4.1 |
+| Network (InnerTube, models, parsers) | 1,553 | — | 10 | 55% | trim | 1,000 | |
+| Utilities | 655 | — | 12 | 43% | trim | 400 | |
 
 Other findings:
 
@@ -120,20 +121,20 @@ Specified in `docs/settings-sync.md`, `docs/play-sync.md`, `docs/devices.md`, ch
 
 - Downloads: `Documents/Downloads/` (first profile) or `Documents/Profiles/<uuid>/Downloads/`. `downloaded_track.local_path` points into it.
 
-## 5. Rewrite vs carry over
+## 5. Trim vs carry over
 
 | Layer | Trop % | Plan | Spec |
 |---|---:|---|---|
-| Data | 82% | carry over `DatabaseMigrations.swift`; rewrite service and entities | `crates/trop/src/database/`, `tests/database_test.rs` |
-| Integrations/LastFM | 67–75% | rewrite | `last_fm/`, `tests/scrobbling_test.rs`, `fixtures/last_fm/` |
-| Network | 55–63% | rewrite on SwiftyTube; parsers one file per page kind | `networking/`, `home/`, `search/`, `detail/`, `tests/*_parser_test.rs`, `fixtures/trop/*.json` |
-| Account | 57–60% | rewrite; keep keychain and profile paths (4.3) | — (desktop uses its own keyring) |
-| Settings | 53–62% | rewrite store as one table of keys + defaults | `settings/settings_store.rs`, `settings_defaults.json`, 31 tests |
-| Player transitions | 23% | rewrite | `audio/mix_planner.rs`, `crossfade.rs`, `track_analyzer.rs`, `tests/crossfade_test.rs` |
-| Lyrics | 43% | rewrite | `audio/lyrics/`, `tests/lyrics_test.rs`, `tests/lyrics_romanizer_test.rs`, `fixtures/lyrics/` |
-| Sync | 0% | rewrite smaller, same format | `settings/*sync*.rs`, `woof_cloud.rs`, `tests/woof_cloud_test.rs`, `tests/sync_services_test.rs` |
-| Library edits, downloads | 29–31% | rewrite | `services/`, `tests/playlist_edits_test.rs`, `tests/download_manager_test.rs` |
-| Recap | 0% | rewrite | `profile/` (13 tests), `fixtures/trop/recap_cases.json` |
+| Data | 82% | carry over `DatabaseMigrations.swift`; trim service and entities | `crates/trop/src/database/`, `tests/database_test.rs` |
+| Integrations/LastFM | 67–75% | trim | `last_fm/`, `tests/scrobbling_test.rs`, `fixtures/last_fm/` |
+| Network | 55–63% | trim; parsers one file per page kind | `networking/`, `home/`, `search/`, `detail/`, `tests/*_parser_test.rs`, `fixtures/trop/*.json` |
+| Account | 57–60% | trim; keep keychain and profile paths (4.3) | — (desktop uses its own keyring) |
+| Settings | 53–62% | trim store toward one table of keys + defaults | `settings/settings_store.rs`, `settings_defaults.json`, 31 tests |
+| Player transitions | 23% | trim | `audio/mix_planner.rs`, `crossfade.rs`, `track_analyzer.rs`, `tests/crossfade_test.rs` |
+| Lyrics | 43% | trim | `audio/lyrics/`, `tests/lyrics_test.rs`, `tests/lyrics_romanizer_test.rs`, `fixtures/lyrics/` |
+| Sync | 0% | trim, same format | `settings/*sync*.rs`, `woof_cloud.rs`, `tests/woof_cloud_test.rs`, `tests/sync_services_test.rs` |
+| Library edits, downloads | 29–31% | trim | `services/`, `tests/playlist_edits_test.rs`, `tests/download_manager_test.rs` |
+| Recap | 0% | trim | `profile/` (13 tests), `fixtures/trop/recap_cases.json` |
 | Shared, widgets, share extension | 0% | carry over | — |
 
 The Rust files have the same names in snake_case (`MixPlanner.swift` ↔ `mix_planner.rs`). The crate has 358 tests. Where Swift and Rust disagree, today's Swift behaviour wins for iOS, and the difference is noted in the slice's PR.
@@ -145,8 +146,8 @@ Shared fixtures: Swift tests read the JSON in `WoofMusicDesktop/crates/fixtures/
 Each slice is one feature, one PR into the rebuild branch, and can be done by one subagent. Each slice:
 
 1. Reads the old files of the feature (listed in the CSV) and the matching Rust module first.
-2. Writes the feature into `Trop/Core/<Feature>/` and `Trop/UI/<Feature>/` following section 2.1 (Core names mirror the Rust files, UI names follow WoofPlay).
-3. Deletes the old files and fixes callers.
+2. Trims the feature in `Trop/Core/<Feature>/` and `Trop/UI/<Feature>/` following section 1 and 2.1 (Core names mirror the Rust files, UI names follow WoofPlay).
+3. Fixes the callers of anything renamed or deleted.
 4. Ports or adds tests: logic under `TropTests/` (listed in `Package.swift`, runs with `swift test`), view models under `TropAppTests/`.
 5. Passes CI (section 7) and the slice's device check.
 
@@ -208,7 +209,7 @@ Device upgrade checklist (S23):
 
 Decided:
 
-- All features stay, including lyric share cards, the romanizer with its own rules, Crate Dig, the sleep-end animation, all five lyrics providers, podcasts, devices handoff and Listen Together. Each is rewritten in the new structure.
+- All features stay, including lyric share cards, the romanizer with its own rules, Crate Dig, the sleep-end animation, all five lyrics providers, podcasts, devices handoff and Listen Together. Each is trimmed in the new structure.
 - CarPlay is dropped: its entitlement is not available to sideloaded ad-hoc builds.
 - Target size is ~33k lines. Consistency with WoofPlay and the desktop comes before line count.
 - CI access: standing OK to push `rebuild/*` branches, open PRs into `rebuild/main` (never `main`), and run `checks.yml` on them. Merging still needs a separate OK per PR.
