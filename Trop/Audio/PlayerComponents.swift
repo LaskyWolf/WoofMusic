@@ -326,39 +326,3 @@ private struct PanelToggle: View {
         .accessibilityLabel(label)
     }
 }
-
-struct PlayerAirPlayControl: View {
-    @State private var output = Self.currentOutput
-
-    private static var currentOutput: String? {
-        AVAudioSession.sharedInstance().currentRoute.outputs.first?.uid
-    }
-
-    var body: some View {
-        Image(systemName: "airplayaudio")
-            .font(.title3)
-            // The system picker above takes the tap, so it moves when the output changes.
-            .glyphMotion(.routeShift, trigger: output)
-            .foregroundStyle(.white.opacity(0.7))
-            .frame(width: 44, height: 44)
-            .accessibilityHidden(true)
-            // VoiceOver reads the system picker, the control that works.
-            .overlay(AirPlayButton())
-            .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification).receive(on: DispatchQueue.main)) { _ in
-                output = Self.currentOutput
-            }
-    }
-}
-
-// MARK: - AirPlayButton
-struct AirPlayButton: UIViewRepresentable {
-    func makeUIView(context: UIViewRepresentableContext<Self>) -> AVRoutePickerView {
-        let picker = AVRoutePickerView()
-        picker.tintColor = UIColor.clear
-        picker.activeTintColor = UIColor.clear
-        picker.prioritizesVideoDevices = false
-        return picker
-    }
-
-    func updateUIView(_ uiView: AVRoutePickerView, context: UIViewRepresentableContext<Self>) {}
-}

@@ -21,6 +21,7 @@ struct TropApp: App {
         configureNuke()
         ensureDirectories()
         PlayerController.registerRemoteControlSupport()
+        CastController.configure()
         ActivityNotifier.register()
         observePlaybackSettings()
         Task { await InnerTubeClient.tropShared.syncTropLocale() }
