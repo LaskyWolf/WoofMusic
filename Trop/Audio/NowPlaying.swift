@@ -738,8 +738,10 @@ final class NowPlaying {
         stopTimer()
         // Add to `.common` so progress keeps updating while the user scrolls
         // or drags the slider (the default mode pauses the timer).
+        // The timer is on the main run loop, so the tick runs inline instead
+        // of allocating and scheduling a Task four times a second.
         let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 self?.timerTick()
             }
         }
