@@ -609,7 +609,7 @@ final class NowPlaying {
 
     private static let maxFailuresInARow = 3
 
-    static func artworkURL(for videoId: String) -> String {
+    nonisolated static func artworkURL(for videoId: String) -> String {
         ArtworkURLs.fallback(for: videoId)
     }
 
