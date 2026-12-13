@@ -15,6 +15,7 @@ let package = Package(
             name: "TropLogic",
             dependencies: ["SwiftyTube"],
             path: ".",
+            exclude: ["Trop/Resources"],
             sources: [
                 "Shared/BadgeKind.swift",
                 "Trop/Core/Network/ActivityJSON.swift",
