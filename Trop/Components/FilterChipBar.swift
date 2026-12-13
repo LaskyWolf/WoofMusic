@@ -25,7 +25,7 @@ struct FilterChipBar<Item, ID: Hashable>: View {
                         Haptics.selection()
                         onTap(item)
                     } label: {
-                        Text(title(item))
+                        Text(title(item).localized)
                             .font(.subheadline)
                             .fontWeight(.medium)
                             .padding(.horizontal, 16)

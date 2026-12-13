@@ -155,7 +155,7 @@ actor PersonalizationService {
             guard let json = try? await innerTube.browse(browseId: artist.id) else { continue }
 
             if let items = RadioParser.relatedItems(json), !items.isEmpty {
-                sections.append(.similarRecommendation(items: items, title: "Similar to \(artist.name)"))
+                sections.append(.similarRecommendation(items: items, title: String(format: "Similar to %@".localized, artist.name)))
             }
 
             guard communityPlaylists.count < 5 else { continue }

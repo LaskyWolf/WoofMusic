@@ -21,7 +21,7 @@ struct TextPromptAlert<FieldContent: View>: ViewModifier {
     func body(content: Content) -> some View {
         content.alert(title, isPresented: $isPresented) {
             field()
-            Button(okTitle, action: onOK)
+            Button(okTitle.localized, action: onOK)
             Button("Cancel", role: .cancel) {}
         } message: {
             message
@@ -40,7 +40,7 @@ struct DestructiveConfirm: ViewModifier {
     func body(content: Content) -> some View {
         content.alert(title, isPresented: $isPresented) {
             Button("Cancel", role: .cancel) {}
-            Button(confirmTitle, role: .destructive, action: onConfirm)
+            Button(confirmTitle.localized, role: .destructive, action: onConfirm)
         } message: {
             message
         }

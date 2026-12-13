@@ -224,7 +224,7 @@ struct SearchResultsView: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Text(title)
+                Text(title.localized)
                     .font(.headline)
                     .fontWeight(.bold)
                     .foregroundStyle(.primary)
@@ -418,9 +418,9 @@ struct SearchResultsView: View {
                     viewModel.sort = option
                 } label: {
                     if viewModel.sort == option {
-                        Label(option.title, systemImage: "checkmark")
+                        Label(option.title.localized, systemImage: "checkmark")
                     } else {
-                        Text(option.title)
+                        Text(option.title.localized)
                     }
                 }
             }

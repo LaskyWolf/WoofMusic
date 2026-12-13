@@ -74,7 +74,7 @@ struct KeepListeningStrip: View {
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title)
+            Text(title.localized)
                 .font(.title3)
                 .fontWeight(.bold)
                 .foregroundStyle(.primary)

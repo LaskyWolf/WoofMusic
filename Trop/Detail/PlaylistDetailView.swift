@@ -560,7 +560,7 @@ struct PlaylistDetailView: View {
                     set: { viewModel.autoSongSort = $0 }
                 )) {
                     ForEach(LibrarySongSort.allCases) { sort in
-                        Text(sort.displayName).tag(sort)
+                        Text(sort.displayName.localized).tag(sort)
                     }
                 }
                 .pickerStyle(.menu)
@@ -573,7 +573,7 @@ struct PlaylistDetailView: View {
                     set: { viewModel.autoTopPeriod = $0 }
                 )) {
                     ForEach(TopPeriod.allCases) { period in
-                        Text(period.displayName).tag(period)
+                        Text(period.displayName.localized).tag(period)
                     }
                 }
                 .pickerStyle(.menu)

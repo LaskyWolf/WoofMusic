@@ -251,7 +251,9 @@ struct ArtistDetailView: View {
     }
 
     private func subscriberLabel(for count: String) -> String {
-        count.localizedCaseInsensitiveContains("subscriber") ? count : "\(count) subscribers"
+        count.localizedCaseInsensitiveContains("subscriber")
+            ? count
+            : String(format: "%@ subscribers".localized, count)
     }
 
     @ViewBuilder
@@ -368,7 +370,7 @@ struct ArtistDetailView: View {
         @ViewBuilder content: () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title)
+            Text(title.localized)
                 .font(.title2)
                 .fontWeight(.bold)
                 .padding(.horizontal, 16)
