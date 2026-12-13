@@ -186,7 +186,6 @@ struct PlayerPlayPauseButton: View {
 
 struct PlaybackControlsRow: View {
     let isPlaying: Bool
-    let hasPrevious: Bool
     let hasNext: Bool
 
     let onPrevious: () -> Void
@@ -209,8 +208,6 @@ struct PlaybackControlsRow: View {
                     .foregroundStyle(.white)
             }
             .buttonStyle(PlayerSkipButtonStyle())
-            .disabled(!hasPrevious)
-            .opacity(hasPrevious ? 1 : 0.3)
             .accessibilityLabel("Previous")
 
             PlayerPlayPauseButton(isPlaying: isPlaying, action: { Haptics.impact(); onPlayPause() })

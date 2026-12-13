@@ -195,6 +195,16 @@ final class NowPlaying {
         persistQueueState()
     }
 
+    /// Adds songs similar to the queue's last one, when the Up Next list is scrolled to its end.
+    func extendQueue() async {
+        guard SettingsStore.shared.autoplaySimilar, let last = queueSongs.last?.videoId,
+              let radio = try? await PersonalizationService.shared.fetchRadio(videoId: last, options: RadioOptions(limit: 50)),
+              // The queue changed while the radio loaded.
+              queueSongs.last?.videoId == last else { return }
+        let queued = Set(queueSongs.map(\.videoId))
+        appendToQueue(radio.songs.filter { !queued.contains($0.videoId) })
+    }
+
     /// Keeps manual additions when an in-flight radio request completes.
     func replaceWithRadio(_ songs: [SongItem], currentIndex: Int) {
         queue.replaceWithRadio(songs, currentIndex: currentIndex)
@@ -320,6 +330,18 @@ final class NowPlaying {
         coverDissolves = true
         isPlaying = true
         persistQueueState()
+    }
+
+    /// "Previous" restarts the song once it has played 5 seconds, or when there's no song before it.
+    static func previousRestarts(at time: TimeInterval, hasPrevious: Bool) -> Bool {
+        time > 5 || !hasPrevious
+    }
+
+    var previousRestarts: Bool { Self.previousRestarts(at: currentTime, hasPrevious: hasPrevious) }
+
+    /// The previous button, lock screen and remote control.
+    func restartOrPlayPrevious() {
+        if previousRestarts { PlayerController.shared.seek(to: 0) } else { playPrevious() }
     }
 
     func playPrevious() {

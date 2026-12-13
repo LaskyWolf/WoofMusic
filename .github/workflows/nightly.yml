@@ -11,7 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: iphone-build
+  # One queue per runner type, so an Intel and an arm64 build can run at the same time.
+  group: iphone-build-${{ inputs.runner }}
   cancel-in-progress: false
 
 env:
