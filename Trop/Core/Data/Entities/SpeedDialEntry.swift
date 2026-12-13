@@ -40,18 +40,6 @@ struct SpeedDialEntry: Codable, Hashable, FetchableRecord, MutablePersistableRec
         self.pinnedAt = Date()
     }
 
-    /// Decodable init for GRDB.
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        videoId = try c.decode(String.self, forKey: .videoId)
-        title = try c.decode(String.self, forKey: .title)
-        artist = try c.decode(String.self, forKey: .artist)
-        album = try c.decodeIfPresent(String.self, forKey: .album)
-        thumbnailUrl = try c.decodeIfPresent(String.self, forKey: .thumbnailUrl)
-        duration = try c.decode(Int.self, forKey: .duration)
-        pinnedAt = try c.decode(Date.self, forKey: .pinnedAt)
-    }
-
     func toSongItem() -> SongItem {
         SongItem(
             videoId: videoId,
