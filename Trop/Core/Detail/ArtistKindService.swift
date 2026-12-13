@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftUI
 
 /// Describes what kind of act an artist is ("Band", "Singer", "Rapper"…).
 /// YouTube Music only says "Artist", so the type comes from MusicBrainz.
@@ -166,22 +165,5 @@ actor ArtistKindService {
 
     private struct MBTag: Decodable {
         let name: String
-    }
-}
-
-/// Subtitle under an artist name: shows `fallback` until the artist's kind
-/// resolves, and keeps it when MusicBrainz has no confident match.
-struct ArtistKindLabel: View {
-    let name: String
-    var fallback: String = "Artist"
-
-    @State private var kind: String?
-
-    var body: some View {
-        Text(kind ?? fallback)
-            .task(id: name) {
-                kind = nil
-                kind = await ArtistKindService.shared.kind(for: name)
-            }
     }
 }
