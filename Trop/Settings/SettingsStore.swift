@@ -141,19 +141,36 @@ struct AccentPreset: Identifiable, Hashable {
         return name
     }
 
+    /// Ordered by hue, so the grid reads like a color wheel.
     static let all: [AccentPreset] = [
         AccentPreset(name: "Default Blue", color: Color(red: 0, green: 0.48, blue: 1)),
-        AccentPreset(name: "Red", color: Color(red: 0.91, green: 0.22, blue: 0.22)),
-        AccentPreset(name: "Orange", color: Color(red: 0.95, green: 0.45, blue: 0.13)),
-        AccentPreset(name: "Amber", color: Color(red: 0.98, green: 0.70, blue: 0.15)),
-        AccentPreset(name: "Green", color: Color(red: 0.18, green: 0.72, blue: 0.32)),
-        AccentPreset(name: "Teal", color: Color(red: 0.12, green: 0.65, blue: 0.60)),
+        AccentPreset(name: "Sky", color: Color(red: 0.08, green: 0.62, blue: 0.94)),
         AccentPreset(name: "Cyan", color: Color(red: 0.15, green: 0.70, blue: 0.90)),
-        AccentPreset(name: "Purple", color: Color(red: 0.60, green: 0.35, blue: 0.90)),
-        AccentPreset(name: "Pink", color: Color(red: 0.94, green: 0.35, blue: 0.66)),
+        AccentPreset(name: "Turquoise", color: Color(red: 0.03, green: 0.57, blue: 0.70)),
+        AccentPreset(name: "Cobalt", color: Color(red: 0.12, green: 0.34, blue: 0.88)),
+        AccentPreset(name: "Navy", color: Color(red: 0.14, green: 0.25, blue: 0.62)),
         AccentPreset(name: "Indigo", color: Color(red: 0.33, green: 0.40, blue: 0.95)),
+        AccentPreset(name: "Lavender", color: Color(red: 0.55, green: 0.47, blue: 0.94)),
+        AccentPreset(name: "Violet", color: Color(red: 0.48, green: 0.22, blue: 0.92)),
+        AccentPreset(name: "Purple", color: Color(red: 0.60, green: 0.35, blue: 0.90)),
+        AccentPreset(name: "Magenta", color: Color(red: 0.78, green: 0.18, blue: 0.85)),
+        AccentPreset(name: "Sakura", color: Color(red: 0.93, green: 0.29, blue: 0.60)),
+        AccentPreset(name: "Pink", color: Color(red: 0.94, green: 0.35, blue: 0.66)),
+        AccentPreset(name: "Rose", color: Color(red: 0.98, green: 0.18, blue: 0.28)),
+        AccentPreset(name: "Red", color: Color(red: 0.91, green: 0.22, blue: 0.22)),
+        AccentPreset(name: "Crimson", color: Color(red: 0.73, green: 0.11, blue: 0.11)),
+        AccentPreset(name: "Coral", color: Color(red: 0.96, green: 0.36, blue: 0.30)),
+        AccentPreset(name: "Orange", color: Color(red: 0.95, green: 0.45, blue: 0.13)),
+        AccentPreset(name: "Peach", color: Color(red: 0.98, green: 0.56, blue: 0.22)),
+        AccentPreset(name: "Amber", color: Color(red: 0.98, green: 0.70, blue: 0.15)),
+        AccentPreset(name: "Gold", color: Color(red: 0.85, green: 0.61, blue: 0.04)),
         AccentPreset(name: "Lime", color: Color(red: 0.55, green: 0.75, blue: 0.20)),
-        AccentPreset(name: "Brown", color: Color(red: 0.62, green: 0.43, blue: 0.30))
+        AccentPreset(name: "Green", color: Color(red: 0.18, green: 0.72, blue: 0.32)),
+        AccentPreset(name: "Emerald", color: Color(red: 0.03, green: 0.63, blue: 0.43)),
+        AccentPreset(name: "Mint", color: Color(red: 0.11, green: 0.73, blue: 0.66)),
+        AccentPreset(name: "Teal", color: Color(red: 0.12, green: 0.65, blue: 0.60)),
+        AccentPreset(name: "Brown", color: Color(red: 0.62, green: 0.43, blue: 0.30)),
+        AccentPreset(name: "Slate", color: Color(red: 0.38, green: 0.45, blue: 0.55))
     ]
 }
 
