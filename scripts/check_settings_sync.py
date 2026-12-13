@@ -13,13 +13,13 @@ root = Path(__file__).resolve().parents[1]
 # The app syncs exactly the keys in the document.
 listed = re.search(r"^`settings\.` followed by: (.+?)\. Also `lyricsProviderOrder`\.$", (root / "docs/settings-sync.md").read_text(), re.M)
 documented = set(re.findall(r"`(\w+)`", listed[1]))
-source = (root / "Trop/Sync/SyncedSetting.swift").read_text()
+source = (root / "Trop/Core/Sync/SyncedSetting.swift").read_text()
 table = source.split("private static let all: [SyncedSetting] = [")[1].split("\n    ]\n")[0]
 names = re.findall(r'^        (?:(?:toggle|option|text|number)\("(\w+)", \\\.(\w+)|(\w+)),?', table, re.M)
 synced = [name or other for name, _, other in names]
 assert all(name == path for name, path, _ in names if name), "a key doesn't match its setting"
 assert len(synced) == len(set(synced)) and set(synced) == documented | {"lyricsProviderOrder"}, set(synced) ^ documented
-store = (root / "Trop/Settings/SettingsStore.swift").read_text()
+store = (root / "Trop/Core/Settings/SettingsStore.swift").read_text()
 assert all(f'static let {name} = "settings.{name}"' in store for name in documented), "a synced key isn't a saved key"
 print("PASS: synced keys match the document and the saved keys")
 
@@ -130,5 +130,5 @@ print("PASS: typed sync codes")
 '''
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory) / "main.swift"
-    path.write_text((root / "Trop/Sync/SyncState.swift").read_text() + checks)
+    path.write_text((root / "Trop/Core/Sync/SyncState.swift").read_text() + checks)
     subprocess.run([swift, str(path), str(root / "scripts/settings_sync_cases.json")], cwd=directory, check=True)
