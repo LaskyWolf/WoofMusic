@@ -30,6 +30,19 @@ final class DatabaseServiceTests: XCTestCase {
         XCTAssertEqual(DatabaseService.chunked([]), [])
     }
 
+    func testSpeedDialRowReadsBackAsSaved() throws {
+        let db = try makeDatabase()
+        let item = SongItem(videoId: "v1", title: "Night Drive", artists: [YTArtist(name: "Band", id: nil)], duration: 157, isExplicit: false)
+        var pinned = SpeedDialEntry(song: item)
+        pinned.thumbnailUrl = nil
+        try db.write { try pinned.insert($0) }
+        let read = try db.read { try SpeedDialEntry.fetchOne($0, key: "v1") }
+        XCTAssertEqual(read?.title, "Night Drive")
+        XCTAssertEqual(read?.artist, "Band")
+        XCTAssertNil(read?.thumbnailUrl)
+        XCTAssertEqual(read?.duration, 157)
+    }
+
     func testDefaultChunkHoldsFiveHundred() {
         let ids = (0..<1_001).map(String.init)
         XCTAssertEqual(DatabaseService.chunked(ids).map(\.count), [500, 500, 1])

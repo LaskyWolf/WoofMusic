@@ -47,27 +47,15 @@ actor DatabaseService {
         for suffix in ["", "-wal", "-shm"] {
             try? FileManager.default.removeItem(atPath: fallbackURL.path + suffix)
         }
-        if let tempPool = try? DatabasePool(path: fallbackURL.path) {
+        for path in [fallbackURL.path, ":memory:"] {
+            guard let pool = try? DatabasePool(path: path) else { continue }
             var migrator = DatabaseMigrator()
             registerMigrations(&migrator)
-            try? migrator.migrate(tempPool)
-            return tempPool
+            try? migrator.migrate(pool)
+            return pool
         }
-        var migrator = DatabaseMigrator()
-        registerMigrations(&migrator)
-        guard let memoryPool = try? DatabasePool(path: ":memory:") else {
-            Log.db.error("Unable to create any database pool - attempting Configuration fallback")
-            var config = Configuration()
-            config.readonly = false
-            if let fallback = try? DatabasePool(path: ":memory:", configuration: config) {
-                try? migrator.migrate(fallback)
-                return fallback
-            }
-            Log.db.error("All in-memory fallbacks failed")
-            fatalError("Unable to create any database pool")
-        }
-        try? migrator.migrate(memoryPool)
-        return memoryPool
+        Log.db.error("Unable to open a temporary or in-memory database")
+        fatalError("Unable to create any database pool")
     }
 
     static func registerMigrations(_ migrator: inout DatabaseMigrator) {
