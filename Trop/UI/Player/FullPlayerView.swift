@@ -419,9 +419,8 @@ struct FullPlayerView: View {
     private var transportRow: some View {
         PlaybackControlsRow(
             isPlaying: np.isPlaying,
-            hasPrevious: np.hasPrevious,
             hasNext: np.hasNext,
-            onPrevious: { skip(.previous) },
+            onPrevious: previousTapped,
             onPlayPause: { player.togglePlayPause() },
             onNext: { skip(.next) },
             hidesPlayPause: karaokeReplacesPlay || radioReplacesPlay
@@ -487,6 +486,11 @@ struct FullPlayerView: View {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { pullDistance = 0 }
             }
         }
+    }
+
+    /// Past a few seconds, or on the first song, the previous button restarts the song without sliding.
+    private func previousTapped() {
+        if np.previousRestarts { np.restartOrPlayPrevious() } else { skip(.previous) }
     }
 
     /// The skip buttons slide the covers like a swipe. A tap during a slide,

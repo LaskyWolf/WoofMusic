@@ -20,11 +20,11 @@ struct RadioOptionsSheet: View {
                 Section {
                     Picker("Style", selection: $options.style) {
                         ForEach(RadioStyle.allCases) { style in
-                            Text(style.displayName).tag(style)
+                            Text(style.displayName.localized).tag(style)
                         }
                     }
                     .pickerStyle(.segmented)
-                    Text(options.style.description)
+                    Text(options.style.description.localized)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 } header: {

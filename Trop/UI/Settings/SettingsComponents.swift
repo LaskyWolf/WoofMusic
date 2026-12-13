@@ -23,7 +23,7 @@ struct SettingsNavigationRow<Destination: View>: View {
         NavigationLink {
             destination()
         } label: {
-            Label(title, systemImage: icon)
+            Label(title.localized, systemImage: icon)
         }
         .tint(settings.accentColor)
     }
@@ -44,9 +44,9 @@ struct SettingsToggleRow: View {
     var body: some View {
         Toggle(isOn: $isOn) {
             if let icon {
-                Label(title, systemImage: icon)
+                Label(title.localized, systemImage: icon)
             } else {
-                Text(title)
+                Text(title.localized)
             }
         }
         .tint(settings.accentColor)
@@ -68,13 +68,13 @@ struct SettingsPickerRow<T: SettingsOption>: View {
     var body: some View {
         Picker(selection: $selection) {
             ForEach(Array(T.allCases)) { option in
-                Text(option.displayName).tag(option)
+                Text(option.displayName.localized).tag(option)
             }
         } label: {
             if let icon {
-                Label(title, systemImage: icon)
+                Label(title.localized, systemImage: icon)
             } else {
-                Text(title)
+                Text(title.localized)
             }
         }
         .id(settings.accentName)

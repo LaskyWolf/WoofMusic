@@ -56,3 +56,14 @@ extension URL {
         URL(string: "https://music.youtube.com/playlist?list=\(id)")
     }
 }
+
+/// Song links to share a list that has no YouTube playlist: one temporary
+/// YouTube playlist per 50 songs (its limit), then each song's link.
+func songLinksText(_ songs: [SongItem]) -> String {
+    let ids = songs.map(\.videoId).filter { !LocalSong.isLocal($0) }
+    let playlists = stride(from: 0, to: ids.count, by: 50).map {
+        "https://www.youtube.com/watch_videos?video_ids=" + ids[$0..<min($0 + 50, ids.count)].joined(separator: ",")
+    }
+    let links = songs.filter { !LocalSong.isLocal($0.videoId) }.map(\.webUrl)
+    return (playlists + [""] + links).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+}

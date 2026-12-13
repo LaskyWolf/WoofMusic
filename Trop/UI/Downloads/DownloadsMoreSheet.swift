@@ -12,6 +12,7 @@ struct DownloadsMoreSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var showClearConfirmation = false
+    @State private var showAddToPlaylist = false
 
     var body: some View {
         SheetChrome {
@@ -26,6 +27,22 @@ struct DownloadsMoreSheet: View {
                 }
                 Divider()
                 MenuRow(
+                    icon: "text.badge.plus",
+                    title: "Add to a Playlist",
+                    subtitle: "Add every download to a playlist"
+                ) {
+                    showAddToPlaylist = true
+                }
+                Divider()
+                MenuRow(
+                    icon: "square.and.arrow.up",
+                    title: "Share",
+                    subtitle: "Send the YouTube links of every download"
+                ) {
+                    presentShareSheet(items: [songLinksText(songs)], afterDismiss: { dismiss() })
+                }
+                Divider()
+                MenuRow(
                     icon: "trash",
                     title: "Remove All Downloads",
                     subtitle: "Delete all offline tracks",
@@ -34,6 +51,9 @@ struct DownloadsMoreSheet: View {
                     showClearConfirmation = true
                 }
             }
+        }
+        .sheet(isPresented: $showAddToPlaylist) {
+            AddSongToPlaylistSheet(songs: songs)
         }
         .destructiveConfirm(
             "Remove All Downloads?",

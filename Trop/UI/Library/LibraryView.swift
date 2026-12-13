@@ -319,7 +319,7 @@ struct LibraryView: View {
 
     private func sectionTitle(_ title: String, count: Int? = nil) -> some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title)
+            Text(title.localized)
                 .font(.title3)
                 .fontWeight(.bold)
             Spacer()

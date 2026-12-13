@@ -145,7 +145,7 @@ struct AsyncImageView: View {
 }
 
 // Compiled once: `normalizeThumbnailURL` runs on every image render.
-/// ICU rejects a lookbehind of unbounded length, so the size is captured and put back.
+/// "=s120-c" → "=s120". A capture group, not a lookbehind: ICU rejects lookbehinds of unbounded length.
 private let thumbnailCropSuffixRegex = try? NSRegularExpression(pattern: "([sh]\\d+)-c")
 private let thumbnailSizeRegex = try? NSRegularExpression(pattern: "w(\\d+)-h(\\d+)")
 

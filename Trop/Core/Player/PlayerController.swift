@@ -159,6 +159,13 @@ extension PlayerController {
 
         let isNewSong = currentVideoId != nil && videoId != currentVideoId
         guard await startTracking(videoId, isNewSong: isNewSong, generation: generation) else { return }
+        if CastController.shared.isCasting {
+            let resume = resumeAfterLoad
+            resumeAfterLoad = nil
+            let startAt = resume?.videoId == videoId ? resume?.time ?? 0 : 0
+            await playOnCast(url: url, videoId: videoId, duration: duration, thumbnailUrl: thumbnailUrl, startAt: startAt)
+            return
+        }
         let podcastId = await PlaybackSpeed.show(ofEpisode: videoId)
         guard generation == playGeneration else { return }
         let speedValue = Self.fmt(PlaybackSpeed.shared.select(videoId: videoId, podcastId: podcastId))
@@ -242,6 +249,11 @@ extension PlayerController {
         Crossfade.shared.finishNow()
         pendingSeek = (time, Date().addingTimeInterval(1.5))
         NowPlaying.shared.currentTime = time
+        if CastController.shared.isCasting {
+            CastController.shared.seek(to: time)
+            updateNowPlayingProgress()
+            return
+        }
         // With nothing loaded the seek fails by design; the position is kept for `setPaused`.
         let isLoaded = playState.value != .stopped
         withMpv { mpv in
@@ -266,6 +278,7 @@ extension PlayerController {
         // No file loaded until now counts any more.
         lastEntry = .max
         Crossfade.shared.reset(reason: "playback stopped")
+        if CastController.shared.isCasting { CastController.shared.stop() }
         withMpv { mpv in _ = ["stop"].withUnsafeCArg { mpv_command(mpv, $0) } }
         playState.send(.stopped)
         NowPlaying.shared.isLoadingTrack = false
@@ -289,6 +302,15 @@ extension PlayerController {
         // After the queue ends mpv holds no file: unpausing it would play silence.
         if !paused, playState.value == .stopped, pendingVideoId == nil {
             if !isLoading { reloadStoppedSong() }
+            return
+        }
+        if CastController.shared.isCasting {
+            desiredPlaying = !paused
+            CastController.shared.setPaused(paused)
+            playState.send(paused ? .paused : .playing)
+            NowPlaying.shared.isPlaying = !paused
+            Task { await PlaybackStateService.shared.setPlaying(!paused) }
+            updateNowPlayingProgress()
             return
         }
         desiredPlaying = !paused
@@ -653,7 +675,8 @@ extension PlayerController {
     /// Starts the loaded file when play is wanted; true when it is playing.
     /// On the main actor, like every pause: none can come in between and be undone.
     private func unpauseIfWanted() -> Bool {
-        let shouldPlay = desiredPlaying
+        // A song that was loading when casting began stays paused on the phone.
+        let shouldPlay = desiredPlaying && !CastController.shared.isCasting
         return withMpv { mpv -> Bool in
             var pauseFlag = Int32(1)
             mpv_get_property(mpv, "pause", MPV_FORMAT_FLAG, &pauseFlag)
@@ -930,7 +953,8 @@ extension PlayerController {
         // iOS posts route changes off the main thread; read playState on main.
         guard reason == .oldDeviceUnavailable else { return }
         Task { @MainActor in
-            if self.playState.value == .playing { self.togglePlayPause() }
+            // Unplugging headphones doesn't concern the Cast device.
+            if self.playState.value == .playing, !CastController.shared.isCasting { self.togglePlayPause() }
         }
     }
 }
@@ -947,10 +971,11 @@ extension PlayerController {
         // Activating the session while paused would interrupt other apps' audio.
         if desiredPlaying { assertAudioSession() }
         let np = NowPlaying.shared
-        let liveDur = self.duration
+        let live = playbackProgress()
+        let liveDur = live?.dur ?? 0
         let duration = liveDur > 0 ? liveDur : np.duration
         if duration > 0 { np.duration = duration }
-        let livePos = self.currentTime
+        let livePos = live?.pos ?? 0
         let elapsed = livePos > 0 ? livePos : np.currentTime
 
         nowPlayingInfo = Self.lockScreenInfo(for: np, duration: duration, elapsed: elapsed)
@@ -1010,7 +1035,7 @@ extension PlayerController {
         if !onlyIfDrifted { WidgetSync.shared.refresh() }
         let np = NowPlaying.shared
         // While a song loads, mpv may still report the one before it.
-        guard let props = mpvProgress(), props.dur > 0, !np.isLoadingTrack else {
+        guard let props = playbackProgress(), props.dur > 0, !np.isLoadingTrack else {
             // Nothing is loaded after the last song, and the lock screen must stop counting.
             if !onlyIfDrifted, !nowPlayingInfo.isEmpty {
                 nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = Self.playbackRate(np)
@@ -1038,8 +1063,16 @@ extension PlayerController {
         publishNowPlaying(info, isPlaying: np.isPlaying)
     }
 
-    private func mpvProgress() -> (dur: Double, pos: Double)? {
-        withMpv { mpv in
+    /// Length and position of the song playing: on the Cast device while casting, otherwise in mpv.
+    private func playbackProgress() -> (dur: Double, pos: Double)? {
+        let cast = CastController.shared
+        if cast.isCasting {
+            // Until the device has the current song, its numbers belong to the one before.
+            guard cast.remoteVideoId == NowPlaying.shared.videoId else { return nil }
+            let progress = cast.position()
+            return (progress.dur, progress.pos)
+        }
+        return withMpv { mpv in
             var dur = Double(0)
             mpv_get_property(mpv, "duration", MPV_FORMAT_DOUBLE, &dur)
             var pos = Double(0)
@@ -1079,7 +1112,7 @@ extension PlayerController {
         Self.handle(center.pauseCommand, "pause") { [weak self] in self?.setPaused(true) }
         Self.handle(center.togglePlayPauseCommand, "togglePlayPause") { [weak self] in self?.togglePlayPause() }
         Self.handle(center.nextTrackCommand, "next") { NowPlaying.shared.playNext() }
-        Self.handle(center.previousTrackCommand, "previous") { NowPlaying.shared.playPrevious() }
+        Self.handle(center.previousTrackCommand, "previous") { NowPlaying.shared.restartOrPlayPrevious() }
 
         center.changePlaybackPositionCommand.removeTarget(nil)
         center.changePlaybackPositionCommand.isEnabled = true

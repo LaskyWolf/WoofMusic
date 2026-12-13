@@ -196,7 +196,7 @@ struct ActivityView: View {
                             .listRowSeparator(.hidden)
                     }
                 } header: {
-                    Text(section.title)
+                    Text(section.title.localized)
                         .font(.title3)
                         .fontWeight(.bold)
                         .foregroundColor(.primary)
