@@ -157,6 +157,13 @@ final class LastFMService: @unchecked Sendable {
         return try await perform(params, decode: LastFMAuthResponse.self)
     }
 
+    /// Exchanges an approved token for a session and saves it. Throws
+    /// `LastFMError.unauthorizedToken` while the user hasn't approved yet.
+    func completeSignIn(token: String) async throws {
+        let auth = try await getSession(token: token)
+        try LastFMTokenStore.shared.store(sessionKey: auth.session.key, username: auth.session.name)
+    }
+
     func updateNowPlaying(artist: String, track: String, album: String?, trackNumber: Int?, duration: Int?) async throws {
         guard let sk = LastFMTokenStore.shared.retrieveSessionKey(), !sk.isEmpty else {
             throw LastFMError.missingSession
