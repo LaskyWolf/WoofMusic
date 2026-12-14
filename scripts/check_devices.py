@@ -12,9 +12,14 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 
 
+def read(pattern: str) -> str:
+    """A file, or every file matching a glob, as one text."""
+    return "\n".join(p.read_text() for p in sorted(root.glob(pattern)))
+
+
 def function(file: str, start: str) -> str:
     """The code of the method that starts like this, without its comments."""
-    code = re.search(rf"^    (?:private )?func {re.escape(start)}.*?^    }}$", (root / file).read_text(), re.M | re.S)
+    code = re.search(rf"^    (?:private )?func {re.escape(start)}.*?^    }}$", read(file), re.M | re.S)
     assert code, f"{file} has no {start}"
     return re.sub(r"//.*", "", code[0])
 
@@ -24,8 +29,8 @@ def in_order(code: str, *parts: str) -> bool:
 
 
 devices = "Trop/Core/Sync/Devices.swift"
-now_playing = "Trop/Core/Player/NowPlaying.swift"
-player = "Trop/Core/Player/PlayerController.swift"
+now_playing = "Trop/Core/Player/NowPlaying*.swift"
+player = "Trop/Core/Player/PlayerController*.swift"
 times = dict(re.findall(r"let (\w+(?:Time|Interval)) = Duration\.seconds\((\d+)\)", (root / devices).read_text()))
 rules = {"answerTime": 15, "movingTime": 30, "arrivalTime": 25, "movedInterval": 3, "movedTime": 60, "sentTime": 90,
          "checkTime": 5, "stayTime": 25}
@@ -60,7 +65,7 @@ assert in_order(
 for name in ("setPaused(_ paused:", "stop()"):
     assert "wasPlayingBeforeInterruption = false" in function(player, name), "a paused song must stay paused after a call"
 assert in_order(
-    re.search(r"func handleFileLoaded\(.*?\n    }\n", (root / player).read_text(), re.S)[0],
+    re.search(r"func handleFileLoaded\(.*?\n    }\n", read(player), re.S)[0],
     "Task { @MainActor", "entry >= self.lastEntry", "return", "self.pendingVideoId", "self.unpauseIfWanted()", "isLoadingTrack = false"
 ) and "desiredPlaying" in function(player, "unpauseIfWanted("), "a late event must not count as the next song's, and a pause must not be undone"
 assert in_order(
