@@ -108,37 +108,3 @@ final class SongFiles {
         return UIImage(data: data)
     }
 }
-
-struct AddSongFilesButton: View {
-    var body: some View {
-        Button("Add Files…", systemImage: "folder.badge.plus") { SongFilePicker.shared.show() }
-    }
-}
-
-/// iOS's file picker. It hands over copies, and downloads iCloud files first.
-@MainActor
-private final class SongFilePicker: NSObject, UIDocumentPickerDelegate {
-    static let shared = SongFilePicker()
-
-    private static let retryDelay = Duration.milliseconds(100)
-    private static let maxRetries = 10
-
-    func show() {
-        Task {
-            var retries = 0
-            // A menu that's still closing blocks the picker.
-            while topViewController()?.presentedViewController != nil, retries < Self.maxRetries {
-                try? await Task.sleep(for: Self.retryDelay)
-                retries += 1
-            }
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: SongFiles.types, asCopy: true)
-            picker.allowsMultipleSelection = true
-            picker.delegate = self
-            topViewController()?.present(picker, animated: true)
-        }
-    }
-
-    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        SongFiles.shared.add(urls)
-    }
-}
