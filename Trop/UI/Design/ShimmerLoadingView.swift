@@ -368,7 +368,7 @@ struct ShimmerLoadingView: View {
                     ForEach(0..<8, id: \.self) { _ in
                         ShimmerListItem()
                             .containerRelativeFrame(.horizontal) { width, _ in
-                                width - HomeScreenView.songColumnPeek
+                                width - HomeView.songColumnPeek
                             }
                     }
                 }
