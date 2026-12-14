@@ -44,7 +44,7 @@ final class NowPlaying {
     var thumbnailImage: Image?
     var thumbnailUIImage: UIImage?
     /// The song `thumbnailUIImage` belongs to; it lags behind `videoId` while the new cover loads.
-    private(set) var thumbnailVideoId: String?
+    var thumbnailVideoId: String?
     var thumbnailVersion = 0
     var dominantColors: [Color] = [Color(red: 0.15, green: 0.15, blue: 0.2), Color(red: 0.05, green: 0.05, blue: 0.08)]
 
@@ -72,7 +72,7 @@ final class NowPlaying {
 
     /// The queue order rules live in `PlayQueue`. The fields stay separate stored
     /// properties so views observe each one; unchanged values aren't written back.
-    private var queue: PlayQueue {
+    var queue: PlayQueue {
         get { PlayQueue(songs: queueSongs, index: queueIndex, playNextEnd: playNextEnd, original: originalQueue) }
         set {
             if newValue.songs != queueSongs { queueSongs = newValue.songs }
@@ -112,7 +112,7 @@ final class NowPlaying {
         videoId != nil
     }
 
-    private var timer: Timer?
+    var timer: Timer?
     var lastManualSkipTime: Date?
     private var isResolvingNext = false
     /// Timestamps of the last mid-play failure per videoId, to bound retries.
@@ -120,9 +120,12 @@ final class NowPlaying {
     /// Songs that failed to start one after the other.
     private var failuresInARow = 0
     /// Position the progress timer last saw move, and since when it stands still.
-    private var stallWatch: (position: TimeInterval, since: Date)?
+    var stallWatch: (position: TimeInterval, since: Date)?
     /// Seconds a playing song may stand still before its stream is reloaded.
-    private static let stallTimeout: TimeInterval = 8
+    static let stallTimeout: TimeInterval = 8
+
+    var lastLoadedVideoId: String?
+    @ObservationIgnored var artworkRequest = 0
 
     private static let queueKey = "nowPlaying.queue"
     private static let queueIndexKey = "nowPlaying.queueIndex"
@@ -593,7 +596,7 @@ final class NowPlaying {
     /// A stream that died mid-play (not EOF, not a manual skip): drop the
     /// possibly-expired cached URL and re-resolve once. Repeated failures for
     /// the same video are only retried after a cooldown to avoid a loop.
-    private func recoverFromPlaybackFailure(videoId: String?) {
+    func recoverFromPlaybackFailure(videoId: String?) {
         guard let videoId else {
             isPlaying = false
             return
@@ -631,208 +634,7 @@ final class NowPlaying {
 
     private static let maxFailuresInARow = 3
 
-    nonisolated static func artworkURL(for videoId: String) -> String {
-        ArtworkURLs.fallback(for: videoId)
-    }
-
-    private var lastLoadedVideoId: String?
-
-    private func loadThumbnail(videoId: String, thumbnailUrl: String? = nil) {
-        guard videoId != lastLoadedVideoId else { return }
-        lastLoadedVideoId = videoId
-        // Safety net: callers that resolve without song metadata pass nil.
-        // The queue usually still knows this track's artwork — use it rather
-        // than falling back to the low-res ytimg default.
-        var thumb = thumbnailUrl
-        if thumb == nil {
-            thumb = queueSongs.first { $0.videoId == videoId }?.thumbnailUrl
-        }
-
-        Task {
-            // For downloaded songs, try to extract embedded artwork from the local file first.
-            let localURL = await DownloadManager.shared.localURL(for: videoId)
-            guard lastLoadedVideoId == videoId else { return }
-            if let localURL {
-                loadArtworkFromLocalFile(localURL, videoId: videoId, thumbnailUrl: thumb)
-                return
-            }
-            loadThumbnailFromCDN(videoId: videoId, thumbnailUrl: thumb)
-        }
-    }
-
-    private func loadArtworkFromLocalFile(_ fileURL: URL, videoId: String, thumbnailUrl: String?) {
-        Task {
-            var artworkImage = await DownloadCovers.embeddedImage(in: fileURL)
-            if artworkImage == nil, let cover = DownloadCovers.shared.fileURL(for: videoId) {
-                artworkImage = try? await ArtworkLoader.image(for: cover)
-            }
-
-            await MainActor.run {
-                guard lastLoadedVideoId == videoId else { return }
-                // Older downloads embedded a small row thumbnail; prefer the
-                // CDN cover unless the embedded one is player-sized.
-                if let artworkImage {
-                    publishArtwork(artworkImage, videoId: videoId)
-                    let isSharp = min(artworkImage.size.width, artworkImage.size.height) * artworkImage.scale >= 600
-                    if isSharp || Connectivity.shared.isOffline { return }
-                }
-                loadThumbnailFromCDN(videoId: videoId, thumbnailUrl: thumbnailUrl)
-            }
-        }
-    }
-
-    @ObservationIgnored private var artworkRequest = 0
-
-    /// Publishes a loaded image as the current artwork (cropped square).
-    /// Cropping and color extraction run off the main thread; the newest
-    /// request wins, so a slow crop can't replace a better image.
-    private func publishArtwork(_ image: UIImage, videoId: String) {
-        artworkRequest &+= 1
-        let request = artworkRequest
-        Task {
-            let (cropped, colors) = await Task.detached(priority: .userInitiated) { () -> (UIImage, [Color]) in
-                let cropped = image.centerCroppedSquare()
-                return (cropped, cropped.extractDominantColors())
-            }.value
-            guard request == artworkRequest, lastLoadedVideoId == videoId else { return }
-            thumbnailUIImage = cropped
-            thumbnailVideoId = videoId
-            thumbnailImage = Image(uiImage: cropped)
-            thumbnailVersion &+= 1
-            dominantColors = colors
-            PlayerController.shared.updateNowPlayingArtwork()
-        }
-    }
-
-    private func loadThumbnailFromCDN(videoId: String, thumbnailUrl: String? = nil) {
-        // Best source first: the track's own artwork upgraded to full
-        // resolution, then ytimg step-downs, then the guaranteed hqdefault.
-        let urls = DownloadCovers.remoteURLs(for: videoId, thumbnailUrl: thumbnailUrl)
-        guard !urls.isEmpty else {
-            showPlaceholderArtwork()
-            return
-        }
-
-        // Phase 1: instant paint from the best cached candidate. A lesser
-        // cached variant must not shadow a better one — Phase 2 upgrades.
-        let painted = urls.lazy.enumerated()
-            .compactMap { index, url in ArtworkLoader.cachedImage(for: url).map { (index, $0) } }
-            .first
-        if let painted { publishArtwork(painted.1, videoId: videoId) }
-        let paintedIndex = painted?.0
-
-        // Phase 2: fetch candidates better than the painted one (or all of
-        // them when nothing was painted). First success wins and swaps in.
-        let better = Array(urls.prefix(paintedIndex ?? urls.count))
-        guard !better.isEmpty else { return }
-        if paintedIndex == nil {
-            thumbnailImage = nil
-            thumbnailUIImage = nil
-        }
-        Task {
-            if await fetchFirstArtwork(better, videoId: videoId) { return }
-            await MainActor.run {
-                if paintedIndex == nil, lastLoadedVideoId == videoId { showPlaceholderArtwork() }
-            }
-        }
-    }
-
-    /// Publishes the first of `urls` that loads. False when none did, or the song changed meanwhile.
-    private func fetchFirstArtwork(_ urls: [URL], videoId: String) async -> Bool {
-        for url in urls {
-            guard lastLoadedVideoId == videoId else { return false }
-            guard let image = try? await ArtworkLoader.image(for: url) else { continue }
-            await MainActor.run {
-                guard self.lastLoadedVideoId == videoId else { return }
-                self.publishArtwork(image, videoId: videoId)
-            }
-            return true
-        }
-        return false
-    }
-
-    private func showPlaceholderArtwork() {
-        thumbnailImage = Image(systemName: "music.note")
-        thumbnailUIImage = nil
-        thumbnailVersion &+= 1
-        resetDominantColors()
-    }
-
-    private func preloadNextTrack() {
-        guard let nextId = nextSong?.videoId, !DownloadManager.shared.downloadedIds.contains(nextId) else { return }
-        Task {
-            do {
-                _ = try await PlaybackManager.shared.resolve(videoId: nextId)
-                Log.nowPlaying.debug("Pre-resolved next track: \(nextId)")
-            } catch where !error.isCancellation {
-                // Optional: the song resolves again when it is played.
-                Log.nowPlaying.notice("Pre-resolve failed: \(error)")
-            } catch {}
-        }
-    }
-
-    private func startTimer() {
-        stopTimer()
-        // Add to `.common` so progress keeps updating while the user scrolls
-        // or drags the slider (the default mode pauses the timer).
-        // The timer is on the main run loop, so the tick runs inline instead
-        // of allocating and scheduling a Task four times a second.
-        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.timerTick()
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
-    }
-
-    @MainActor
-    private func timerTick() {
-        // Also writes currentTime and duration.
-        PlayerController.shared.updateNowPlayingProgress(onlyIfDrifted: true)
-        checkForStall()
-        // The Cast device plays its queued songs back to back, with no crossfade.
-        if !CastController.shared.isCasting { Crossfade.shared.tick() }
-        SponsorBlock.shared.tick()
-        ListenBrainz.shared.tick()
-        if let videoId, duration >= 600 || musicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" {
-            let vid = videoId
-            let pos = currentTime
-            let dur = duration
-            Task {
-                await EpisodePlaybackStore.shared.savePosition(videoId: vid, position: pos, duration: dur)
-            }
-        }
-    }
-
-    private func stopTimer() {
-        timer?.invalidate()
-        timer = nil
-        stallWatch = nil
-    }
-
-    /// A song that should play but stopped moving (a stream that stopped
-    /// sending data): reload it from where it stands.
-    private func checkForStall() {
-        // Only a deck that says it plays can stall; a pause (user or interruption) is not one.
-        let player = PlayerController.shared
-        // The Cast device buffers and reports its own failures.
-        guard !isLoadingTrack, !player.isCrossfading, !CastController.shared.isCasting,
-              player.playState.value == .playing, let videoId else {
-            stallWatch = nil
-            return
-        }
-        guard let watch = stallWatch, watch.position == currentTime else {
-            stallWatch = (currentTime, Date())
-            return
-        }
-        guard Date().timeIntervalSince(watch.since) >= Self.stallTimeout else { return }
-        stallWatch = nil
-        Log.nowPlaying.notice("Playback stalled for \(Int(Self.stallTimeout))s, reloading \(videoId)")
-        recoverFromPlaybackFailure(videoId: videoId)
-    }
-
-    private func resetDominantColors() {
+    func resetDominantColors() {
         dominantColors = [Color(red: 0.15, green: 0.15, blue: 0.2), Color(red: 0.05, green: 0.05, blue: 0.08)]
     }
 
