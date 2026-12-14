@@ -146,8 +146,7 @@ struct LastFMAuthWebView: View {
                 // Don't poll while already exchanging
                 if await MainActor.run(body: { isExchanging }) { continue }
                 do {
-                    let auth = try await LastFMService.shared.getSession(token: tok)
-                    try LastFMTokenStore.shared.store(sessionKey: auth.session.key, username: auth.session.name)
+                    try await LastFMService.shared.completeSignIn(token: tok)
                     await MainActor.run {
                         pollingTask?.cancel()
                         pollingTask = nil
@@ -176,8 +175,7 @@ struct LastFMAuthWebView: View {
         guard let tok = token, !isExchanging else { return }
         // Silent probe — don't show overlay unless success
         do {
-            let auth = try await LastFMService.shared.getSession(token: tok)
-            try LastFMTokenStore.shared.store(sessionKey: auth.session.key, username: auth.session.name)
+            try await LastFMService.shared.completeSignIn(token: tok)
             await MainActor.run {
                 pollingTask?.cancel()
                 pollingTask = nil
