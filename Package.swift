@@ -66,7 +66,7 @@ let package = Package(
                 "Trop/Core/Library/PlaylistReorder.swift",
                 "Trop/Core/Player/RadioOptions.swift",
                 "Trop/Core/Player/RadioParser.swift",
-                "Trop/UI/Settings/AppVersion.swift",
+                "Trop/Core/Settings/AppVersion.swift",
                 "Trop/Core/Utilities/CoverPalette.swift",
                 "Trop/Core/Utilities/LetterboxBounds.swift",
                 "Trop/Core/Utilities/Log.swift",
