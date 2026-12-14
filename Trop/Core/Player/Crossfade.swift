@@ -52,12 +52,12 @@ final class Crossfade {
     private(set) var history: [Transition] = []
     private static let historyLength = 5
     /// Seconds a plan needs before its start to load the next song.
-    private static let minLead = 3.0
+    static let minLead = 3.0
 
-    private enum Phase { case idle, planning, planned, prepared, fading }
+    enum Phase { case idle, planning, planned, prepared, fading }
 
-    private var phase = Phase.idle
-    private var plan: Plan?
+    var phase = Phase.idle
+    var plan: Plan?
 
     /// The song a running mix is fading into: a Listen Together guest lets
     /// its own mix finish instead of jumping to the room's song.
@@ -65,35 +65,35 @@ final class Crossfade {
         phase == .fading ? plan?.toId : nil
     }
     /// Identifies the current planning run; a reset makes older runs stale.
-    private var planToken = UUID()
+    var planToken = UUID()
     /// The planning run, cancelled by a reset so its decodes stop too.
     private var planTask: Task<Void, Never>?
     private var incoming: MpvDeck?
-    private var outgoing: MpvDeck?
+    var outgoing: MpvDeck?
     private var incomingReady = false
     private var promoted = false
     private var outgoingFinished = false
     private var fadeTask: Task<Void, Never>?
     private var speedTask: Task<Void, Never>?
     /// Song whose transition failed, so the tick doesn't retry it every 0.25 s.
-    private var failedFor: String?
+    var failedFor: String?
     /// Transition settings read when the playing song started, so changing
     /// them takes effect from the next song.
     // swiftlint:disable:next large_tuple
-    private var songSettings: (songId: String, autoMix: Bool, crossfade: Bool, seconds: Double)?
+    var songSettings: (songId: String, autoMix: Bool, crossfade: Bool, seconds: Double)?
     /// AutoMixes planned so far, to rotate between styles.
-    private var mixCount = 0
+    var mixCount = 0
     /// The styles of the last AutoMixes, newest first: the next skips them.
-    private var recentStyles: [MixPlanner.Style] = []
+    var recentStyles: [MixPlanner.Style] = []
     /// How many AutoMixes a style sits out after it plays, when others fit.
-    private static let styleRest = 3
+    static let styleRest = 3
     /// Effect values sent during this mix, so unchanged ones aren't resent every 50 ms.
     private var sentEffects: [String: String] = [:]
 
     /// Seconds of audio analysed at the end of the outgoing song and the
     /// start of the incoming one.
-    private static let tailSeconds = 60.0
-    private static let headSeconds = 45.0
+    static let tailSeconds = 60.0
+    static let headSeconds = 45.0
     /// How far into a song analysis starts: reading the end of a stream over
     /// the network can take minutes, the analysis itself well under a second.
     /// Late enough that a song skipped at once costs no download.
@@ -109,7 +109,7 @@ final class Crossfade {
     /// The outgoing deck's speed before a tape stop slowed it, put back when the mix ends.
     private var tapeBaseSpeed: Double?
 
-    private var player: PlayerController { .shared }
+    var player: PlayerController { .shared }
 
     private var isEnabled: Bool {
         songSettings.map { $0.autoMix || $0.crossfade } ?? false
@@ -262,13 +262,13 @@ final class Crossfade {
         reset()
     }
 
-    private func record(_ plan: String, outcome: String = "running") {
+    func record(_ plan: String, outcome: String = "running") {
         history.insert(Transition(plan: plan, outcome: outcome), at: 0)
         history = Array(history.prefix(Self.historyLength))
     }
 
     /// How the transition in flight ended. Only the first outcome counts.
-    private func outcome(_ text: String) {
+    func outcome(_ text: String) {
         guard history.first?.outcome == "running" else { return }
         history[0].outcome = text
     }
@@ -297,137 +297,6 @@ final class Crossfade {
     }
 
     // MARK: Steps
-
-    private func makePlan(from current: String, to next: String, duration: Double, token: UUID) async {
-        let resolveStart = Date()
-        guard let source = await Self.source(for: next), let outURL = player.activePath else {
-            if token == planToken {
-                failPlan(for: current, to: next, outcome: "next song could not be resolved",
-                         log: "no source for the next song")
-            }
-            return
-        }
-        let resolveSeconds = Int(Date().timeIntervalSince(resolveStart).rounded())
-        let analysisStart = Date()
-        async let tail = Self.analyze(url: outURL, seconds: Self.tailSeconds, fromEnd: true)
-        async let head = Self.analyze(url: source.url, seconds: Self.headSeconds, fromEnd: false)
-        let (outInfo, inInfo) = await (tail, head)
-        guard token == planToken else { return }
-        let analysisSeconds = Int(Date().timeIntervalSince(analysisStart).rounded())
-
-        let tailStart = max(0, duration - Self.tailSeconds)
-        let wantsAutoMix = songSettings?.autoMix == true
-        let now = player.currentTime
-        let timing = "resolve \(resolveSeconds)s, analysis \(analysisSeconds)s"
-        let (mix, fallback) = pickMix(duration: duration, tailStart: tailStart, tail: outInfo, head: inInfo,
-                                      wantsAutoMix: wantsAutoMix, now: now, timing: timing)
-        if mix.fadeStart < now + Self.minLead {
-            failPlan(for: current, to: next,
-                     outcome: "finished too late (\(timing)), \(Int(duration - now))s left",
-                     log: "too late, \(Int(duration - now))s left in the song")
-            return
-        }
-        if let fallback { Log.player.warning("AutoMix fell back to a crossfade: \(fallback)") }
-        let style = chooseStyle(for: mix, duration: duration, tailStart: tailStart,
-                                tail: outInfo, head: inInfo, wantsAutoMix: wantsAutoMix)
-        let summary = Self.summary(of: mix, style: style, tail: outInfo, head: inInfo) +
-            ", resolved in \(resolveSeconds)s, analysed in \(analysisSeconds)s"
-        Log.player.info("Transition plan: \(summary)")
-        record(summary)
-        plan = Plan(
-            fromId: current, toId: next, url: source.url, loudness: source.loudness,
-            mix: mix, style: style, echoDelay: inInfo?.beatPeriod, duration: duration, fallback: fallback
-        )
-        phase = .planned
-    }
-
-    /// AutoMix when it is on and fits, otherwise a smart crossfade, with why AutoMix was given up.
-    private func pickMix(
-        duration: Double, tailStart: Double, tail: TrackAnalyzer.Result?, head: TrackAnalyzer.Result?,
-        wantsAutoMix: Bool, now: Double, timing: String
-    ) -> (mix: MixPlanner.Mix, fallback: String?) {
-        var autoMix = wantsAutoMix
-            ? MixPlanner.autoMix(duration: duration, tail: tail, tailStart: tailStart, head: head)
-            : nil
-        var fallback = wantsAutoMix && autoMix == nil ? Self.autoMixBlocker(tail: tail, head: head) : nil
-        // Analysis took too long (slow stream, first decode): a mix begun
-        // past its start would jump to its end. A plain fade may still fit.
-        if let late = autoMix, late.fadeStart < now + Self.minLead {
-            fallback = "finished too late for the mix (\(timing))"
-            autoMix = nil
-        }
-        let mix = autoMix ?? MixPlanner.smart(
-            duration: duration,
-            fadeLength: songSettings?.seconds ?? 6,
-            tail: tail,
-            tailStart: tailStart,
-            head: head
-        )
-        return (mix, fallback)
-    }
-
-    /// No transition this time: the song ends normally.
-    private func failPlan(for current: String, to next: String, outcome: String, log: String) {
-        record("Transition to \(next)", outcome: "failed: \(outcome)")
-        Log.player.warning("Transition plan failed: \(log); the song ends normally")
-        failedFor = current
-        phase = .idle
-    }
-
-    /// The AutoMix effect for this mix, remembered so the next mixes rest it.
-    /// A plain blend without effect filters, or for a crossfade the user didn't ask to AutoMix.
-    private func chooseStyle(
-        for mix: MixPlanner.Mix, duration: Double, tailStart: Double,
-        tail: TrackAnalyzer.Result?, head: TrackAnalyzer.Result?, wantsAutoMix: Bool
-    ) -> MixPlanner.Style {
-        guard player.hasEffectFilters, mix.isBeatMatched || wantsAutoMix else { return .blend }
-        mixCount += 1
-        let style: MixPlanner.Style
-        if mix.isBeatMatched {
-            let room = duration - mix.fadeStart - mix.fadeLength
-            var cues = MixPlanner.Cues()
-            if let tail, let head { cues = MixPlanner.cues(for: mix, tail: tail, tailStart: tailStart, head: head) }
-            style = MixPlanner.style(
-                for: mix, echoPeriod: player.currentEchoDelay, room: room, cues: cues, variety: mixCount, recent: recentStyles
-            )
-        } else {
-            // No common beat: still an AutoMix effect, timed by the clock.
-            style = MixPlanner.timedStyle(echo: player.currentEchoDelay != nil, variety: mixCount, recent: recentStyles)
-        }
-        if style != .blend {
-            recentStyles.insert(style, at: 0)
-            recentStyles = Array(recentStyles.prefix(Self.styleRest))
-        }
-        return style
-    }
-
-    /// One line for the log and Diagnostics: kind, timing, speed, tempo and keys.
-    static func summary(
-        of mix: MixPlanner.Mix, style: MixPlanner.Style, tail: TrackAnalyzer.Result?, head: TrackAnalyzer.Result?
-    ) -> String {
-        let keys = "\(tail?.key?.camelot ?? "?") → \(head?.key?.camelot ?? "?")"
-        // A crossfade doesn't check the keys itself; the analysis still knows them.
-        let compatible = mix.keysCompatible ?? tail?.key.flatMap { out in head?.key.map { out.isCompatible(with: $0) } }
-        let keyMatch = compatible.map { $0 ? "compatible" : "clash" } ?? "unknown"
-        func short(_ value: Double, _ digits: Int = 1) -> String { String(format: "%.\(digits)f", value) }
-        let kind = mix.isBeatMatched ? "AutoMix \(mix.beats ?? 0) beats, style \(style.rawValue),"
-            : style != .blend ? "AutoMix timed, style \(style.rawValue)," : "crossfade"
-        return "\(kind) " +
-            "at \(short(mix.fadeStart))s for \(short(mix.fadeLength))s, next from \(short(mix.inStart))s, " +
-            "speed \(short(mix.speed, 3)), bpm \(short(tail?.bpm ?? 0, 0)) → \(short(head?.bpm ?? 0, 0)), " +
-            "key \(keys) (\(keyMatch)), duck until \(mix.duckUntil.map { short($0, 2) } ?? "none")"
-    }
-
-    /// Why `MixPlanner.autoMix` found no mix, for the log and Diagnostics.
-    static func autoMixBlocker(tail: TrackAnalyzer.Result?, head: TrackAnalyzer.Result?) -> String {
-        guard let tail else { return "the outgoing song could not be analysed" }
-        guard let head else { return "the next song could not be analysed" }
-        guard let outBPM = tail.bpm else { return "no steady beat in the outgoing song" }
-        guard let inBPM = head.bpm else { return "no steady beat in the next song" }
-        let gap = abs(outBPM / MixPlanner.matchingBPM(outBPM, inBPM) - 1)
-        if gap > MixPlanner.maxTempoMatch { return "tempo gap of \(Int((gap * 100).rounded()))%" }
-        return "no room for a mix before the song goes quiet"
-    }
 
     private func loadIncoming(_ plan: Plan) async {
         guard let deck = await player.spareDeck() else {
@@ -711,7 +580,7 @@ final class Crossfade {
 
     /// Sets one effect parameter in place, skipping a value already sent this mix.
     /// `property` sets the deck property `name` instead of a filter parameter.
-    private func effect(_ deck: MpvDeck, _ label: String, _ target: String, _ name: String, _ value: Double, property: Bool = false) {
+    func effect(_ deck: MpvDeck, _ label: String, _ target: String, _ name: String, _ value: Double, property: Bool = false) {
         let text = PlayerController.fmt(value)
         let key = "\(deck.handle) \(label) \(target) \(name)"
         guard sentEffects[key] != text else { return }
@@ -760,7 +629,7 @@ final class Crossfade {
     // MARK: Sources
 
     /// Where the next song plays from: its download, or its stream URL.
-    private nonisolated static func source(for videoId: String) async -> (url: String, loudness: Double?)? {
+    nonisolated static func source(for videoId: String) async -> (url: String, loudness: Double?)? {
         if let local = await DownloadManager.shared.localURL(for: videoId) {
             return (local.path, nil)
         }
@@ -768,7 +637,7 @@ final class Crossfade {
         return (result.streamUrl, result.loudnessDb)
     }
 
-    private nonisolated static func analyze(url: String, seconds: Double, fromEnd: Bool) async -> TrackAnalyzer.Result? {
+    nonisolated static func analyze(url: String, seconds: Double, fromEnd: Bool) async -> TrackAnalyzer.Result? {
         guard let samples = await decode(url: url, seconds: seconds, fromEnd: fromEnd) else { return nil }
         return TrackAnalyzer.analyze(samples)
     }
