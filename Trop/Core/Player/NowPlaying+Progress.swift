@@ -3,7 +3,11 @@
 //  Trop
 //
 
+import Combine
 import Foundation
+import Observation
+import Nuke
+import SwiftUI
 
 extension NowPlaying {
     func preloadNextTrack() {

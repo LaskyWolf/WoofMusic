@@ -3,9 +3,11 @@
 //  Trop
 //
 
+import Combine
 import Foundation
+import Observation
+import Nuke
 import SwiftUI
-import UIKit
 
 extension NowPlaying {
     nonisolated static func artworkURL(for videoId: String) -> String {

@@ -5,6 +5,10 @@
 
 import Foundation
 import Libmpv
+import MediaPlayer
+import Combine
+import AVFoundation
+import UIKit
 import os
 
 // MARK: - mpv lifecycle & event loop
