@@ -1,5 +1,5 @@
 //
-//  HomeScreenView.swift
+//  HomeView.swift
 //  Trop
 //
 //  Created by 686udjie on 01/07/2026.
@@ -7,7 +7,7 @@
 
 import SwiftUI
 
-struct HomeScreenView: View {
+struct HomeView: View {
     @Environment(SettingsStore.self) private var settings
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Bindable private var router = AppRouter.shared
@@ -475,7 +475,7 @@ struct HomeScreenView: View {
 }
 
 #Preview {
-    HomeScreenView()
+    HomeView()
 }
 
 /// Square cover with the title over a dark fade at the bottom.

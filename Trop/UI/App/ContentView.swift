@@ -75,7 +75,7 @@ struct ContentView: View {
 
     private var homeTab: some TabContent<Int> {
         Tab("Home", systemImage: "house.fill", value: 0) {
-            HomeScreenView().environment(\.layoutDirection, .leftToRight)
+            HomeView().environment(\.layoutDirection, .leftToRight)
         }
     }
 

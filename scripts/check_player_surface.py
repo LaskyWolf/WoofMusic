@@ -115,7 +115,7 @@ struct PlayerAirPlayControl: View {
 @MainActor enum QuickAction {
     static func performPending() {}
 }
-struct HomeScreenView: View {
+struct HomeView: View {
     var body: some View {
         NavigationStack {
             List(0..<30) { index in
@@ -127,9 +127,9 @@ struct HomeScreenView: View {
         }
     }
 }
-typealias LibraryView = HomeScreenView
-typealias ExploreView = HomeScreenView
-typealias SearchView = HomeScreenView
+typealias LibraryView = HomeView
+typealias ExploreView = HomeView
+typealias SearchView = HomeView
 struct MiniPlayerBarView: View {
     var onExpand: () -> Void
     var isTransitioning: Bool
