@@ -458,7 +458,7 @@ private struct EpisodeTag: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
-            .background(Capsule().fill(Color.white.opacity(0.2)))
+            .glassEffect(.regular, in: .capsule)
             .lineLimit(1)
     }
 }

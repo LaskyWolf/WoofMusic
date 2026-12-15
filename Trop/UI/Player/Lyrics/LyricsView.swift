@@ -233,7 +233,7 @@ struct LyricsView: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(Capsule().fill(.white.opacity(0.15)))
+            .glassEffect(.regular.interactive(), in: .capsule)
         }
         .transition(.move(edge: .bottom).combined(with: .opacity))
         .padding(.bottom, 16)
