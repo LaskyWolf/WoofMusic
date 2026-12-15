@@ -92,7 +92,7 @@ struct LastFMAuthWebView: View {
         Color.black.opacity(0.4).ignoresSafeArea()
         ProgressView("Completing login…")
             .padding(16)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .glassEffect(.regular, in: .rect(cornerRadius: 12))
     }
 
     private var closeButton: some View {

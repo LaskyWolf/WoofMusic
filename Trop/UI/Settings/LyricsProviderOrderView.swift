@@ -30,8 +30,9 @@ struct LyricsProviderOrderView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .padding(.vertical, 8)
-                .frame(maxWidth: .infinity)
-                .background(.bar)
+                .padding(.horizontal, 16)
+                .glassEffect(.regular, in: .capsule)
+                .padding(.bottom, 8)
         }
         .miniPlayerTracksScroll()
         .onAppear {

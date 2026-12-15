@@ -56,7 +56,7 @@ struct MusicVideoView: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(.black.opacity(0.7), in: .capsule)
+                .glassEffect(.regular, in: .capsule)
                 .padding(.bottom, 12)
         }
     }
