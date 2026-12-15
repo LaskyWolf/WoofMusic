@@ -254,7 +254,6 @@ final class ExploreViewModel {
                 return
             }
             MoodDetailCache.store(loaded, for: mood)
-            MoodGenreIndex.record(loaded, mood: mood.title)
             moodSections = Self.moodOrder(loaded)
         }
     }
