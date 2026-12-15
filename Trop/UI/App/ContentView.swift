@@ -30,7 +30,7 @@ struct ContentView: View {
             }
 
             // The system search tab puts SearchView's native field in the tab bar.
-            Tab("Search", systemImage: "magnifyingglass", value: 3, role: .search) {
+            Tab("Search", systemImage: TabIconMotion.searchSymbol, value: 3, role: .search) {
                 SearchView().environment(\.layoutDirection, .leftToRight)
             }
         }
@@ -74,24 +74,25 @@ struct ContentView: View {
     }
 
     private var homeTab: some TabContent<Int> {
-        Tab("Home", systemImage: "house.fill", value: 0) {
+        Tab("Home", systemImage: TabIconMotion.homeSymbol, value: 0) {
             HomeView().environment(\.layoutDirection, .leftToRight)
         }
     }
 
     private var libraryTab: some TabContent<Int> {
-        Tab("Library", systemImage: "music.note.square.stack", value: 1) {
+        Tab("Library", systemImage: TabIconMotion.librarySymbol, value: 1) {
             LibraryView().environment(\.layoutDirection, .leftToRight)
         }
     }
 
     private var exploreTab: some TabContent<Int> {
-        Tab("Explore", systemImage: "flame", value: 2) {
+        Tab("Explore", systemImage: TabIconMotion.exploreSymbol, value: 2) {
             ExploreView().environment(\.layoutDirection, .leftToRight)
         }
     }
 
     /// The router's tab, plus a tap on the tab that is already selected reaches it.
+    /// Every tap also plays that tab's icon animation.
     private var tabSelection: Binding<Int> {
         // Read here, in the body, so a tab switch from a quick action or a
         // widget link redraws the TabView.
@@ -101,6 +102,7 @@ struct ContentView: View {
             set: { tab in
                 if tab == router.selectedTabIndex { router.reselectTab(tab) }
                 router.selectedTabIndex = tab
+                TabIconMotion.play(tab: tab)
             }
         )
     }
