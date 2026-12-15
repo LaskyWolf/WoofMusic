@@ -7,7 +7,7 @@ import XCTest
 final class ShareCardTests: XCTestCase {
     private let content = ShareCardContent(
         lines: ["A line to share"], title: "Song", artist: "Artist",
-        cover: nil, colors: [], startTime: 12, videoId: "abc"
+        cover: nil, startTime: 12, videoId: "abc"
     )
 
     func testEveryLookAndFrameRenders() {

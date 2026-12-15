@@ -14,7 +14,6 @@ struct LyricShareComposer: View {
     private let title: String
     private let artist: String
     private let cover: UIImage?
-    private let colors: [Color]
 
     @State private var lines: [LyricLine]
     @State private var isLoading: Bool
@@ -36,7 +35,6 @@ struct LyricShareComposer: View {
         title = np.title
         artist = np.displayArtist
         cover = np.thumbnailVideoId == videoId ? np.thumbnailUIImage : nil
-        colors = np.dominantColors
         _lines = State(initialValue: lines)
         _isLoading = State(initialValue: lines.isEmpty)
         var initial: Set<LyricLine.ID> = []
@@ -160,7 +158,7 @@ struct LyricShareComposer: View {
     private var cardContent: ShareCardContent {
         let picked = lines.filter { selected.contains($0.id) }
         return ShareCardContent(
-            lines: picked.map(\.text), title: title, artist: artist, cover: cover, colors: colors,
+            lines: picked.map(\.text), title: title, artist: artist, cover: cover,
             startTime: picked.first?.startTime, videoId: videoId
         )
     }
@@ -222,18 +220,16 @@ struct SongShareSheet: View {
     }
 
     /// ImageRenderer can't wait for async images, so the cover is loaded first.
-    /// Without it the card shows a note on the cover's colours.
+    /// Without it the card shows a note on the card's colours.
     private func load() async {
         let address = DownloadCovers.shared.address(for: song.videoId, url: ArtworkURLs.highRes(song.thumbnailUrl))
         var loaded: UIImage?
         if let url = address.flatMap(URL.init(string:)) {
             loaded = try? await ArtworkLoader.image(for: url)
         }
-        let cover = loaded
-        let colors = await Task.detached(priority: .userInitiated) { cover?.extractDominantColors() ?? [] }.value
         content = ShareCardContent(
             lines: [], title: SongTitle.display(song.title), artist: song.artistNamesDisplay,
-            cover: cover, colors: colors, startTime: nil, videoId: song.videoId
+            cover: loaded, startTime: nil, videoId: song.videoId
         )
     }
 }
