@@ -253,8 +253,11 @@ struct NewReleaseCard: View {
             Button {
                 Task { await toggleSave() }
             } label: {
-                Self.roundIcon(model.isSaved ? "bookmark.fill" : "bookmark",
-                               fill: .white.opacity(0.18), foreground: .white, isBusy: false)
+                // It sits on the cover, so its empty shape is white.
+                VoteSticker(art: .bookmark, isOn: model.isSaved, emptyColor: .white.opacity(0.6))
+                    .frame(width: 28, height: 28)
+                    .frame(width: Self.buttonSize, height: Self.buttonSize)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel(model.isSaved ? "Remove from Library" : "Save to Library")
 
