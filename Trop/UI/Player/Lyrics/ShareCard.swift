@@ -141,7 +141,7 @@ struct ShareCard: View {
                     .layoutPriority(1)
             }
             Spacer(minLength: 16)
-            footer
+            footer(paw: colors[1])
                 .padding(.horizontal, 24)
                 .padding(.bottom, 26)
         }
@@ -158,18 +158,28 @@ struct ShareCard: View {
         return "▶ " + DurationFormat.playbackTime(start)
     }
 
-    private var footer: some View {
+    private func footer(paw: Color) -> some View {
         HStack(alignment: .bottom) {
             if code == nil { Spacer(minLength: 0) }
             VStack(alignment: code == nil ? .center : .leading, spacing: 6) {
-                Text("🐾 Woof Music")
-                    .font(.system(size: 12, weight: .heavy, design: .rounded))
-                    .tracking(1.2)
-                    .textCase(.uppercase)
-                    .foregroundStyle(Self.ink)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Self.paper.opacity(0.92), in: Capsule())
+                HStack(spacing: 3) {
+                    // 14 pt of paw, plus room on each side for its white edge.
+                    Canvas { context, size in
+                        context.scaleBy(x: size.width / 120, y: size.height / 120)
+                        context.translateBy(x: 10, y: 10)
+                        context.drawSticker(.paw, color: paw)
+                    }
+                    .frame(width: 14 * 1.2, height: 14 * 1.2)
+                    .rotationEffect(.degrees(-12))
+                    Text("Woof Music")
+                        .font(.system(size: 12, weight: .heavy, design: .rounded))
+                        .tracking(1.2)
+                        .textCase(.uppercase)
+                        .foregroundStyle(Self.ink)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Self.paper.opacity(0.92), in: Capsule())
                 if let timestamp {
                     Text(timestamp)
                         .font(.system(size: 13, weight: .bold, design: .monospaced))

@@ -74,22 +74,33 @@ struct ShareCardBackgroundView: View {
 
     /// Paw prints drifting up two rows and right one cell per loop: the
     /// rows' alternating offsets line up again, so the loop has no seam.
+    /// Paw stickers in rows, alternate rows shifted half a cell and tilted the other way, drifting down one row per loop.
     private var paws: some View {
-        let ink = Color.white.opacity(0.3)
-        return ZStack {
+        ZStack {
             colors[1]
             Canvas { context, size in
-                let cell: CGFloat = 64
-                var row = 0
-                var y = -cell - CGFloat(phase) * cell * 2
-                while y < size.height + cell {
-                    var x = -cell + CGFloat(phase) * cell + (row.isMultiple(of: 2) ? 0 : cell / 2)
-                    while x < size.width + cell {
-                        Self.drawPaw(in: &context, at: CGPoint(x: x, y: y), size: 22, tilt: row.isMultiple(of: 2) ? -0.3 : 0.3, color: ink)
-                        x += cell
+                let cell: CGFloat = 84
+                let paw: CGFloat = 40
+                context.drawLayer { layer in
+                    // The sticker shadow, once for the whole pattern.
+                    layer.addFilter(.shadow(color: .black.opacity(0.27), radius: 1, y: 1))
+                    layer.addFilter(.shadow(color: .black.opacity(0.2), radius: 4, y: 3))
+                    var row = 0
+                    var y = -cell + CGFloat(phase) * cell
+                    while y < size.height + cell {
+                        var x: CGFloat = row.isMultiple(of: 2) ? 0 : cell / 2
+                        while x < size.width + cell {
+                            var sticker = layer
+                            sticker.translateBy(x: x, y: y)
+                            sticker.rotate(by: .degrees(row.isMultiple(of: 2) ? -18 : 18))
+                            sticker.scaleBy(x: paw / 100, y: paw / 100)
+                            sticker.translateBy(x: -50, y: -50)
+                            sticker.drawSticker(.paw, color: colors[2])
+                            x += cell
+                        }
+                        y += cell
+                        row += 1
                     }
-                    y += cell
-                    row += 1
                 }
             }
         }
@@ -141,22 +152,6 @@ struct ShareCardBackgroundView: View {
     static func noise(_ index: Int, _ salt: Int) -> Double {
         let value = sin(Double(index) * 12.9898 + Double(salt) * 78.233) * 43_758.5453
         return value - value.rounded(.down)
-    }
-
-    static func drawPaw(in context: inout GraphicsContext, at center: CGPoint, size: CGFloat, tilt: Double, color: Color) {
-        var paw = context
-        paw.translateBy(x: center.x, y: center.y)
-        paw.rotate(by: .radians(tilt))
-        let pad = CGRect(x: -size * 0.32, y: -size * 0.05, width: size * 0.64, height: size * 0.5)
-        paw.fill(Path(ellipseIn: pad), with: .color(color))
-        let toes: [CGPoint] = [
-            CGPoint(x: -size * 0.36, y: -size * 0.2), CGPoint(x: -size * 0.13, y: -size * 0.38),
-            CGPoint(x: size * 0.13, y: -size * 0.38), CGPoint(x: size * 0.36, y: -size * 0.2)
-        ]
-        let toe = size * 0.2
-        for point in toes {
-            paw.fill(Path(ellipseIn: CGRect(x: point.x - toe / 2, y: point.y - toe / 2, width: toe, height: toe * 1.15)), with: .color(color))
-        }
     }
 }
 
@@ -272,43 +267,101 @@ struct ShareCardFrameView: View {
         .rotationEffect(.degrees(2))
     }
 
-    /// A tape with the title on its label and reels that turn.
+    /// A tape: the cover is its label, with the title on a paper strip, and two reels turning in the window.
     private var cassette: some View {
-        let turn = Angle.degrees(phase * 720)
-        return VStack(spacing: 12) {
-            HStack(spacing: 12) {
-                coverImage
-                    .frame(width: 58, height: 58)
-                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("SIDE A")
-                        .font(.system(size: 10, weight: .heavy, design: .monospaced))
-                        .foregroundStyle(Self.ink.opacity(0.55))
-                    titles(titleSize: 16, alignment: .leading, color: Self.ink, lineLimit: 1)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(10)
-            .background(colors[2].mix(with: .white, by: 0.55), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-
-            HStack(spacing: 44) {
-                ForEach(0..<2, id: \.self) { _ in
-                    Circle()
-                        .strokeBorder(Color.white.opacity(0.85), style: StrokeStyle(lineWidth: 7, dash: [5, 5]))
-                        .frame(width: 52, height: 52)
-                        .overlay(Circle().fill(Color.white.opacity(0.9)).frame(width: 14, height: 14))
-                        .rotationEffect(turn)
-                }
-            }
-            .padding(.vertical, 8)
-            .padding(.horizontal, 30)
-            .background(Color.black.opacity(0.35), in: Capsule())
+        let label = CGSize(width: 268, height: 128)
+        return ZStack(alignment: .topLeading) {
+            Canvas { context, size in Self.drawCassetteShell(in: context, size: size) }
+            coverImage
+                .frame(width: label.width, height: label.height)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .offset(x: 22, y: 16)
+            cassetteStrip
+                .frame(width: label.width, height: 34)
+                .offset(x: 22, y: 16)
+            tapeWindow
+                .frame(width: 176, height: 52)
+                .offset(x: 68, y: 70)
         }
-        .padding(14)
-        .frame(width: 300)
-        .background(Color(red: 0.13, green: 0.13, blue: 0.15), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .shadow(color: .black.opacity(0.35), radius: 12, y: 8)
-        .rotationEffect(.degrees(-2))
+        .frame(width: 312, height: 198)
+        .shadow(color: .black.opacity(0.45), radius: 12, y: 8)
+    }
+
+    /// The paper strip across the top of the label: title, artist and the side.
+    private var cassetteStrip: some View {
+        HStack(spacing: 8) {
+            Text(content.title)
+                .font(.system(size: 15, weight: .bold, design: .rounded))
+                .frame(maxWidth: 150, alignment: .leading)
+            Text(content.artist)
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .opacity(0.6)
+                .frame(maxWidth: 80, alignment: .leading)
+            Spacer(minLength: 0)
+            Text("A")
+                .font(.system(size: 14, weight: .heavy, design: .rounded))
+        }
+        .lineLimit(1)
+        .foregroundStyle(Self.ink)
+        .padding(.horizontal, 12)
+        .background(ShareCard.paper, in: UnevenRoundedRectangle(topLeadingRadius: 8, topTrailingRadius: 8, style: .continuous))
+    }
+
+    /// Tape wound on two reels, more on the left, the reels turning twice per loop.
+    private var tapeWindow: some View {
+        let turn = Angle.radians(phase * 4 * .pi)
+        return Canvas { context, size in
+            let (width, height) = (size.width, size.height)
+            context.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: height / 2),
+                         with: .color(Color(red: 0.07, green: 0.07, blue: 0.08).opacity(0.88)))
+            let tape = Color(red: 0.27, green: 0.19, blue: 0.14)
+            context.fill(Path(CGRect(x: 58, y: 15, width: width - 116, height: 22)), with: .color(tape))
+            let left = CGPoint(x: 28, y: height / 2)
+            let right = CGPoint(x: width - 28, y: height / 2)
+            context.fill(Self.circle(left, radius: 24), with: .color(tape))
+            context.fill(Self.circle(right, radius: 20), with: .color(tape))
+            for middle in [left, right] {
+                var reel = context
+                reel.translateBy(x: middle.x, y: middle.y)
+                reel.scaleBy(x: 0.7, y: 0.7)
+                reel.rotate(by: turn)
+                reel.stroke(Self.circle(.zero, radius: 22.5), with: .color(.white.opacity(0.85)),
+                            style: StrokeStyle(lineWidth: 7, dash: [5, 5]))
+                reel.fill(Self.circle(.zero, radius: 7), with: .color(.white.opacity(0.9)))
+            }
+        }
+    }
+
+    /// The dark shell: a screw in each corner and the trapezoid notch with two holes at the bottom.
+    private static func drawCassetteShell(in context: GraphicsContext, size: CGSize) {
+        let (width, height) = (size.width, size.height)
+        context.fill(
+            Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 14, style: .continuous),
+            with: .linearGradient(
+                Gradient(colors: [Color(red: 0.2, green: 0.2, blue: 0.23), Color(red: 0.13, green: 0.13, blue: 0.15)]),
+                startPoint: .zero, endPoint: CGPoint(x: 0, y: height)
+            )
+        )
+        for screw in [CGPoint(x: 12, y: 12), CGPoint(x: width - 12, y: 12),
+                      CGPoint(x: 12, y: height - 12), CGPoint(x: width - 12, y: height - 12)] {
+            context.fill(circle(screw, radius: 4), with: .color(Color(red: 0.07, green: 0.07, blue: 0.08)))
+            context.fill(circle(screw, radius: 3), with: .color(Color(red: 0.47, green: 0.47, blue: 0.5)))
+        }
+        let left: CGFloat = 56
+        let (right, top) = (width - 56, height - 36)
+        var notch = Path()
+        notch.addLines([CGPoint(x: left + 18, y: top), CGPoint(x: right - 18, y: top),
+                        CGPoint(x: right, y: height), CGPoint(x: left, y: height)])
+        notch.closeSubpath()
+        context.fill(notch, with: .color(Color(red: 0.11, green: 0.11, blue: 0.13)))
+        for share in [0.3, 0.7] {
+            let hole = CGPoint(x: left + (right - left) * share, y: top + 20)
+            context.fill(circle(hole, radius: 4), with: .color(Color(white: 0.05)))
+        }
+    }
+
+    private static func circle(_ center: CGPoint, radius: CGFloat) -> Path {
+        Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
     }
 
     /// The record half out of its sleeve, turning once per loop.

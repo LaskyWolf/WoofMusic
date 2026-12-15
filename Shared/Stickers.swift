@@ -53,6 +53,15 @@ struct StickerArt {
         line("M43 18L43 34", 0xdfd1ff, 6.5),
     ])
 
+    /// Four toes and a pad: the share card's Paws look and its footer. Usually drawn in one colour.
+    static let paw = StickerArt(parts: [
+        dot(22, 41, 11, 0x45bfb3),
+        dot(39, 22, 12, 0x45bfb3),
+        dot(61, 22, 12, 0x45bfb3),
+        dot(78, 41, 11, 0x45bfb3),
+        fill("M50 50C66 50 80 66 80 78C80 90 70 94 62 92C56 91 54 88 50 88C46 88 44 91 38 92C30 94 20 90 20 78C20 66 34 50 50 50Z", 0x45bfb3),
+    ])
+
     static let pin = StickerArt(parts: [
         line("M50 58L50 90", 0x8a93a5, 6),
         fill("M33 12L67 12Q71 12 70 16L66 24L66 42Q79 48 78 60L22 60Q21 48 34 42L34 24L30 16Q29 12 33 12Z", 0xe0453a),
@@ -139,6 +148,11 @@ extension GraphicsContext {
     func drawSticker(edge: CGFloat, _ draw: (PupBrush) -> Void) {
         draw(PupBrush(context: self, isEdge: true, edge: edge))
         draw(PupBrush(context: self))
+    }
+
+    /// The sticker all in `color`, with its white edge.
+    func drawSticker(_ art: StickerArt, color: Color) {
+        drawSticker(edge: StickerArt.edge) { art.draw(with: $0, color: color) }
     }
 
     func drawSticker(_ art: StickerArt) {
