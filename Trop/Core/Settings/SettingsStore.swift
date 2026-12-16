@@ -143,7 +143,7 @@ struct AccentPreset: Identifiable, Hashable {
         return name
     }
 
-    /// Ordered by hue, so the grid reads like a color wheel.
+    /// The order the picker doesn't use: `families` sets that. New accents go at the end.
     static let all: [AccentPreset] = [
         AccentPreset(name: "Default Blue", color: Color(red: 0, green: 0.48, blue: 1)),
         AccentPreset(name: "Sky", color: Color(red: 0.08, green: 0.62, blue: 0.94)),
@@ -172,20 +172,54 @@ struct AccentPreset: Identifiable, Hashable {
         AccentPreset(name: "Mint", color: Color(red: 0.11, green: 0.73, blue: 0.66)),
         AccentPreset(name: "Teal", color: Color(red: 0.12, green: 0.65, blue: 0.60)),
         AccentPreset(name: "Brown", color: Color(red: 0.62, green: 0.43, blue: 0.30)),
-        AccentPreset(name: "Slate", color: Color(red: 0.38, green: 0.45, blue: 0.55))
+        AccentPreset(name: "Slate", color: Color(red: 0.38, green: 0.45, blue: 0.55)),
+        AccentPreset(name: "Seafoam", color: Color(red: 0x8F / 255.0, green: 0xDC / 255.0, blue: 0xCB / 255.0)),
+        AccentPreset(name: "Lagoon", color: Color(red: 0x0E / 255.0, green: 0x7C / 255.0, blue: 0x7B / 255.0)),
+        AccentPreset(name: "Aqua", color: Color(red: 0x5F / 255.0, green: 0xD3 / 255.0, blue: 0xF0 / 255.0)),
+        AccentPreset(name: "Ice", color: Color(red: 0xA5 / 255.0, green: 0xE4 / 255.0, blue: 0xF5 / 255.0)),
+        AccentPreset(name: "Ocean", color: Color(red: 0x0B / 255.0, green: 0x6E / 255.0, blue: 0x8F / 255.0)),
+        AccentPreset(name: "Denim", color: Color(red: 0x4A / 255.0, green: 0x6F / 255.0, blue: 0xA5 / 255.0)),
+        AccentPreset(name: "Periwinkle", color: Color(red: 0xA3 / 255.0, green: 0xA8 / 255.0, blue: 0xF5 / 255.0)),
+        AccentPreset(name: "Iris", color: Color(red: 0x6E / 255.0, green: 0x4F / 255.0, blue: 0xD6 / 255.0)),
+        AccentPreset(name: "Midnight", color: Color(red: 0x2E / 255.0, green: 0x2A / 255.0, blue: 0x7A / 255.0)),
+        AccentPreset(name: "Orchid", color: Color(red: 0xD5 / 255.0, green: 0x8B / 255.0, blue: 0xE8 / 255.0)),
+        AccentPreset(name: "Plum", color: Color(red: 0x6B / 255.0, green: 0x2A / 255.0, blue: 0x7A / 255.0)),
+        AccentPreset(name: "Bubblegum", color: Color(red: 0xFF / 255.0, green: 0x8A / 255.0, blue: 0xC4 / 255.0)),
+        AccentPreset(name: "Blush", color: Color(red: 0xF7 / 255.0, green: 0xB2 / 255.0, blue: 0xC9 / 255.0)),
+        AccentPreset(name: "Cherry", color: Color(red: 0xD1 / 255.0, green: 0x18 / 255.0, blue: 0x3F / 255.0)),
+        AccentPreset(name: "Ruby", color: Color(red: 0x9B / 255.0, green: 0x1B / 255.0, blue: 0x30 / 255.0)),
+        AccentPreset(name: "Tangerine", color: Color(red: 0xFF / 255.0, green: 0x6A / 255.0, blue: 0x00 / 255.0)),
+        AccentPreset(name: "Apricot", color: Color(red: 0xFF / 255.0, green: 0xB2 / 255.0, blue: 0x7A / 255.0)),
+        AccentPreset(name: "Rust", color: Color(red: 0xB5 / 255.0, green: 0x50 / 255.0, blue: 0x1E / 255.0)),
+        AccentPreset(name: "Lemon", color: Color(red: 0xF5 / 255.0, green: 0xD9 / 255.0, blue: 0x0A / 255.0)),
+        AccentPreset(name: "Honey", color: Color(red: 0xE8 / 255.0, green: 0xA3 / 255.0, blue: 0x3D / 255.0)),
+        AccentPreset(name: "Mustard", color: Color(red: 0xB8 / 255.0, green: 0x90 / 255.0, blue: 0x0F / 255.0)),
+        AccentPreset(name: "Forest", color: Color(red: 0x1E / 255.0, green: 0x6B / 255.0, blue: 0x3A / 255.0)),
+        AccentPreset(name: "Sage", color: Color(red: 0x8F / 255.0, green: 0xB3 / 255.0, blue: 0x9A / 255.0)),
+        AccentPreset(name: "Caramel", color: Color(red: 0xC6 / 255.0, green: 0x8A / 255.0, blue: 0x4A / 255.0)),
+        AccentPreset(name: "Mocha", color: Color(red: 0x6F / 255.0, green: 0x4E / 255.0, blue: 0x37 / 255.0)),
+        AccentPreset(name: "Sand", color: Color(red: 0xC9 / 255.0, green: 0xAE / 255.0, blue: 0x87 / 255.0)),
+        AccentPreset(name: "Chestnut", color: Color(red: 0x8B / 255.0, green: 0x3E / 255.0, blue: 0x2F / 255.0)),
+        AccentPreset(name: "Graphite", color: Color(red: 0x4A / 255.0, green: 0x4A / 255.0, blue: 0x50 / 255.0)),
+        AccentPreset(name: "Silver", color: Color(red: 0xA8 / 255.0, green: 0xAE / 255.0, blue: 0xB8 / 255.0)),
+        AccentPreset(name: "Steel", color: Color(red: 0x5B / 255.0, green: 0x7A / 255.0, blue: 0x99 / 255.0)),
+        AccentPreset(name: "Charcoal", color: Color(red: 0x2F / 255.0, green: 0x33 / 255.0, blue: 0x38 / 255.0))
     ]
 
     /// The accents by family, for the picker. Tapping a family picks its first accent.
     static let families: [[AccentPreset]] = [
-        ["Mint", "Teal"],
-        ["Default Blue", "Sky", "Cyan", "Turquoise", "Cobalt", "Navy"],
-        ["Purple", "Indigo", "Lavender", "Violet", "Magenta"],
-        ["Pink", "Sakura", "Rose"],
-        ["Red", "Crimson", "Coral"],
-        ["Orange", "Peach"],
-        ["Amber", "Gold"],
-        ["Green", "Lime", "Emerald"],
-        ["Slate", "Brown"]
+        ["Mint", "Teal", "Seafoam", "Lagoon"],
+        ["Cyan", "Turquoise", "Aqua", "Ice", "Ocean"],
+        ["Default Blue", "Sky", "Cobalt", "Navy", "Denim"],
+        ["Indigo", "Lavender", "Periwinkle", "Iris", "Midnight"],
+        ["Purple", "Violet", "Magenta", "Orchid", "Plum"],
+        ["Pink", "Sakura", "Rose", "Bubblegum", "Blush"],
+        ["Red", "Crimson", "Coral", "Cherry", "Ruby"],
+        ["Orange", "Peach", "Tangerine", "Apricot", "Rust"],
+        ["Amber", "Gold", "Lemon", "Honey", "Mustard"],
+        ["Green", "Lime", "Emerald", "Forest", "Sage"],
+        ["Brown", "Caramel", "Mocha", "Sand", "Chestnut"],
+        ["Slate", "Graphite", "Silver", "Steel", "Charcoal"]
     ].map { names in names.compactMap { name in all.first { $0.name == name } } }
 
     /// The family `name` belongs to, or the first family for an unknown name.
