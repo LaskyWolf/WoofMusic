@@ -545,7 +545,7 @@ struct CrateDigCard: View {
         .frame(maxWidth: isLandscape ? 420 : 300)
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.ultraThinMaterial)
+        .glassEffect(.regular, in: .rect)
         // The card's height is limited.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
