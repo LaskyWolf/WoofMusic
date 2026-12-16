@@ -101,6 +101,7 @@ struct NewReleaseCard: View {
     var onOpen: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @State private var colors: [Color]?
     /// Loads the album only when Play or Save needs its songs.
     @State private var model: AlbumDetailViewModel
@@ -130,12 +131,21 @@ struct NewReleaseCard: View {
     private var np: NowPlaying { NowPlaying.shared }
 
     /// The colour at the bottom of the card gradient, where the glow sits.
-    private var glowColor: Color { Self.glowColor(colors) }
+    private var glowColor: Color { Self.glowColor(colors, isLight: isLight) }
 
-    static func glowColor(_ colors: [Color]?) -> Color {
-        guard let last = colors?.last else { return Color(white: 0.22) }
-        return last.mix(with: .black, by: 0.45)
+    /// The light theme's card is pale with black text, as on the desktop.
+    private var isLight: Bool { colorScheme == .light }
+
+    /// What's written on the card: white, or black on the light theme's pale card.
+    private var ink: Color { isLight ? .black : .white }
+
+    static func glowColor(_ colors: [Color]?, isLight: Bool = false) -> Color {
+        guard let last = colors?.last else { return isLight ? pale : Color(white: 0.22) }
+        return isLight ? last.mix(with: .white, by: 0.6) : last.mix(with: .black, by: 0.45)
     }
+
+    /// The light theme's card before the cover's colours are known.
+    static let pale = Color(red: 0.9, green: 0.9, blue: 0.91)
 
     private var artistLine: String {
         album.artists.map(\.name).joined(separator: ", ")
@@ -171,7 +181,7 @@ struct NewReleaseCard: View {
         }
         .padding(Self.inset)
         .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
-        .background(Self.backdrop(colors))
+        .background(Self.backdrop(colors, isLight: isLight))
         .clipShape(shape)
         // A glow in the card's bottom colour (the darkened one).
         .shadow(color: glowColor.opacity(0.5), radius: 8, y: 5)
@@ -222,17 +232,17 @@ struct NewReleaseCard: View {
             if let meta {
                 Text(meta)
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(ink.opacity(0.75))
                     .lineLimit(1)
             }
             Text(album.title)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(ink)
                 .lineLimit(1)
             if !artistLine.isEmpty {
                 Text(artistLine)
                     .font(.caption)
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(ink.opacity(0.75))
                     .lineLimit(1)
             }
         }
@@ -253,8 +263,8 @@ struct NewReleaseCard: View {
             Button {
                 Task { await toggleSave() }
             } label: {
-                // It sits on the cover, so its empty shape is white.
-                VoteSticker(art: .bookmark, isOn: model.isSaved, emptyColor: .white.opacity(0.6))
+                // Its empty shape takes the card's ink.
+                VoteSticker(art: .bookmark, isOn: model.isSaved, emptyColor: ink.opacity(0.6))
                     .frame(width: 28, height: 28)
                     .frame(width: Self.buttonSize, height: Self.buttonSize)
                     .contentShape(Rectangle())
@@ -301,19 +311,23 @@ struct NewReleaseCard: View {
 
     /// Neutral grey until the artwork colours are ready, then the album's
     /// gradient fades in. The bottom shade keeps white text legible on light art.
-    static func backdrop(_ colors: [Color]?) -> some View {
+    /// In the light theme the card is a pale shade of the cover for black text,
+    /// and the bottom shade lightens instead.
+    static func backdrop(_ colors: [Color]?, isLight: Bool = false) -> some View {
         ZStack {
-            Color(white: 0.22)
+            isLight ? pale : Color(white: 0.22)
             if let colors, let first = colors.first, let last = colors.last {
                 LinearGradient(
-                    colors: [first.mix(with: .black, by: 0.1), last.mix(with: .black, by: 0.45)],
+                    colors: isLight
+                        ? [first.mix(with: .white, by: 0.8), last.mix(with: .white, by: 0.6)]
+                        : [first.mix(with: .black, by: 0.1), last.mix(with: .black, by: 0.45)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
                 .transition(.opacity)
             }
             LinearGradient(
-                stops: [.init(color: .clear, location: 0.35), .init(color: .black.opacity(0.4), location: 1)],
+                stops: [.init(color: .clear, location: 0.35), .init(color: (isLight ? Color.white : .black).opacity(0.4), location: 1)],
                 startPoint: .top,
                 endPoint: .bottom
             )
