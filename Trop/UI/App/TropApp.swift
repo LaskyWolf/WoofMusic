@@ -20,6 +20,8 @@ struct TropApp: App {
     init() {
         configureNuke()
         ensureDirectories()
+        // The like animation's mood index is gone; drop its saved entries.
+        UserDefaults.standard.removeObject(forKey: "moodGenreIndex")
         PlayerController.registerRemoteControlSupport()
         CastController.configure()
         ActivityNotifier.register()

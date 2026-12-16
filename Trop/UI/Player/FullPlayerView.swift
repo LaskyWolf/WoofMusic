@@ -23,11 +23,6 @@ struct FullPlayerView: View {
         guard let song = np.queueSongs.indices.contains(np.queueIndex) ? np.queueSongs[np.queueIndex] : nil else { return false }
         return likeStore.isLiked(videoId: song.videoId)
     }
-    private var currentLikeFlavor: LikeFlavor {
-        guard np.queueSongs.indices.contains(np.queueIndex) else { return .unknown }
-        let song = np.queueSongs[np.queueIndex]
-        return LikeFlavor.guess(videoId: song.videoId, title: song.title, artists: song.artists.map(\.name), album: song.album)
-    }
     @State private var showLyrics = false
     @AppStorage(LyricsState.karaokeEnabledKey) private var karaokeEnabled = false
     /// Karaoke lyrics drop their glass panel; the artwork and title step aside
@@ -578,7 +573,7 @@ struct FullPlayerView: View {
                     DownloadedBadge(videoId: videoId)
                         .id(videoId)
                 }
-                PlayerLikeButton(isLiked: isLiked, flavor: currentLikeFlavor) {
+                PlayerLikeButton(isLiked: isLiked) {
                     guard let song = np.queueSongs.indices.contains(np.queueIndex) ? np.queueSongs[np.queueIndex] : nil else { return }
                     Task { await likeStore.toggle(song: song) }
                 }

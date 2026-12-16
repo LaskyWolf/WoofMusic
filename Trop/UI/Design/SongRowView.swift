@@ -8,12 +8,12 @@
 import Combine
 import SwiftUI
 
-/// Round glass button to like or unlike a song, on a card.
+/// The heart sticker that likes or unlikes a song, on a card.
 struct RowHeartButton: View {
     let song: SongItem
+    /// The tap area; the sticker is two thirds of it.
     var size: CGFloat = 34
     @ObservedObject private var likeStore = LikeStore.shared
-    @Environment(SettingsStore.self) private var settings
 
     var body: some View {
         let liked = likeStore.isLiked(videoId: song.videoId)
@@ -21,14 +21,12 @@ struct RowHeartButton: View {
             if liked { Haptics.impact() } else { Haptics.success() }
             Task { await likeStore.toggle(song: song) }
         } label: {
-            Image(systemName: liked ? "heart.fill" : "heart")
-                .font(.system(size: size * 0.45, weight: .semibold))
-                .foregroundStyle(liked ? AnyShapeStyle(settings.accentColor) : AnyShapeStyle(.primary))
-                .contentTransition(.symbolEffect(.replace))
+            VoteSticker(art: .heart, isOn: liked)
+                .frame(width: size * 2 / 3, height: size * 2 / 3)
                 .frame(width: size, height: size)
-                .glassEffect(.regular.interactive(), in: .circle)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ZoomPressStyle(scale: 0.92))
         .accessibilityLabel(liked ? "Unlike" : "Like")
     }
 }
