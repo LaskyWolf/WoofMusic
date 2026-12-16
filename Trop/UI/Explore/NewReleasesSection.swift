@@ -260,7 +260,8 @@ struct NewReleaseCard: View {
 
             Button(action: playTapped) {
                 Self.roundIcon(isPlaying ? "pause.fill" : "play.fill",
-                               fill: SettingsStore.shared.accentColor, foreground: .white, isBusy: showsSpinner, size: Self.playSize)
+                               fill: SettingsStore.shared.accentColor, foreground: SettingsStore.shared.accentColor.readableInk,
+                               isBusy: showsSpinner, size: Self.playSize)
             }
             .disabled(isStarting)
             .task(id: isStarting) {

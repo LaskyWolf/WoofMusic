@@ -206,12 +206,13 @@ struct DialPlayButton: View {
 
         Button(action: action) {
             if isCurrent {
-                PlayPauseGlyph(isPlaying: np.isPlaying, size: size * 0.42, color: .white)
+                PlayPauseGlyph(isPlaying: np.isPlaying, size: size * 0.42, color: SettingsStore.shared.accentColor.readableInk)
                     .frame(width: size, height: size)
                     .background(Circle().fill(SettingsStore.shared.accentColor))
                     .contentShape(Circle())
             } else {
-                NewReleaseCard.roundIcon("play.fill", fill: SettingsStore.shared.accentColor, foreground: .white, isBusy: showsSpinner, size: size)
+                let accent = SettingsStore.shared.accentColor
+                NewReleaseCard.roundIcon("play.fill", fill: accent, foreground: accent.readableInk, isBusy: showsSpinner, size: size)
             }
         }
         .buttonStyle(ZoomPressStyle(scale: 0.92))

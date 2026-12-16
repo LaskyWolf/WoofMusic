@@ -172,6 +172,38 @@ struct AccentPreset: Identifiable, Hashable {
         AccentPreset(name: "Brown", color: Color(red: 0.62, green: 0.43, blue: 0.30)),
         AccentPreset(name: "Slate", color: Color(red: 0.38, green: 0.45, blue: 0.55))
     ]
+
+    /// The accents by family, for the picker. Tapping a family picks its first accent.
+    static let families: [[AccentPreset]] = [
+        ["Mint", "Teal"],
+        ["Default Blue", "Sky", "Cyan", "Turquoise", "Cobalt", "Navy"],
+        ["Purple", "Indigo", "Lavender", "Violet", "Magenta"],
+        ["Pink", "Sakura", "Rose"],
+        ["Red", "Crimson", "Coral"],
+        ["Orange", "Peach"],
+        ["Amber", "Gold"],
+        ["Green", "Lime", "Emerald"],
+        ["Slate", "Brown"]
+    ].map { names in names.compactMap { name in all.first { $0.name == name } } }
+
+    /// The family `name` belongs to, or the first family for an unknown name.
+    static func family(of name: String) -> [AccentPreset] {
+        families.first { family in family.contains { $0.name == name } } ?? families[0]
+    }
+}
+
+extension Color {
+    /// Black or white, whichever has more contrast on this colour (WCAG relative luminance).
+    var readableInk: Color {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        UIColor(self).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        func linear(_ channel: CGFloat) -> CGFloat {
+            channel <= 0.03928 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        let luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+        // Contrast with white is 1.05 / (L + 0.05), with black (L + 0.05) / 0.05.
+        return 1.05 / (luminance + 0.05) >= (luminance + 0.05) / 0.05 ? .white : .black
+    }
 }
 
 @Observable
