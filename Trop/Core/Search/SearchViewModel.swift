@@ -93,6 +93,8 @@ final class SearchViewModel {
     private(set) var heroArtist: ArtistItem?
     /// The hero card's audience line, such as "12.3M monthly audience".
     private(set) var heroDetail: String?
+    /// The hero artist's similar artists, from their artist page.
+    private(set) var heroRelated: [ArtistItem] = []
 
     /// Latest play timestamp per videoId, for Recently Played sorting.
     /// Shared across instances — the search view model is recreated on tab
@@ -321,6 +323,7 @@ final class SearchViewModel {
         isShowingLibrary = false
         heroArtist = nil
         heroDetail = nil
+        heroRelated = []
 
         updateHistory(query: query)
         cancelTasks()
@@ -343,7 +346,9 @@ final class SearchViewModel {
             show(searchRaw, local: local, for: query)
             let hasResults = !results.isEmpty || heroArtist != nil
             if hasResults { phase = .results }
+            async let related: Void = loadRelatedArtists(for: query)
             await addVideos(for: query)
+            await related
             guard !hasResults, !Task.isCancelled, query == submittedQuery else { return }
             phase = results.isEmpty ? .noResults : .results
         } catch {
@@ -387,6 +392,27 @@ final class SearchViewModel {
         }
     }
 
+    /// The hero artist's related artists. Reuses the artist page's cached copy, and
+    /// caches a fetched one so opening the artist doesn't load it again.
+    private func loadRelatedArtists(for query: String) async {
+        guard let hero = heroArtist else { return }
+        let page: ArtistDetailInfo
+        if let cached = ArtistDetailCache.entry(for: hero.browseId), cached.isFresh {
+            page = cached.info
+        } else {
+            do {
+                let json = try await InnerTubeClient.tropShared.browse(browseId: hero.browseId)
+                page = ArtistPageParser.parse(json, browseId: hero.browseId)
+                ArtistDetailCache.store(page)
+            } catch {
+                if !error.isCancellation { Log.search.notice("Similar artists failed: \(error)") }
+                return
+            }
+        }
+        guard !Task.isCancelled, query == submittedQuery, heroArtist?.browseId == hero.browseId else { return }
+        heroRelated = page.relatedArtists
+    }
+
     /// Replaces a section's items, or adds the section. A repeated item is listed once.
     private func setItems(_ items: [YTItem], of title: String) {
         guard !items.isEmpty else { return }
@@ -406,6 +432,7 @@ final class SearchViewModel {
     private func extractHero() {
         heroArtist = nil
         heroDetail = nil
+        heroRelated = []
         guard let index = results.firstIndex(where: { section in
             if case .artist = section.items.first { return true }
             return false
@@ -462,15 +489,23 @@ final class SearchViewModel {
         suggestionTask = Task { [weak self] in
             // Waits for a pause in typing, because each change cancels this task.
             try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled else { return }
+            // Incognito may have turned on during the wait or the request.
+            guard !Task.isCancelled, !SettingsStore.shared.isIncognito else { return }
             do {
                 let found = try await SearchService.shared.suggestions(query: query, country: country)
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, !SettingsStore.shared.isIncognito else { return }
                 self?.suggestions = found
             } catch {
                 if !error.isCancellation { Log.search.notice("Suggestions failed: \(error)") }
             }
         }
+    }
+
+    /// Turning incognito on stops a waiting suggestion request and hides the shown ones.
+    func incognitoChanged(_ isOn: Bool) {
+        guard isOn else { return }
+        suggestionTask?.cancel()
+        suggestions = []
     }
 
     /// Clears any shown results and returns to the recent-searches state.
@@ -486,6 +521,7 @@ final class SearchViewModel {
         isShowingLibrary = false
         heroArtist = nil
         heroDetail = nil
+        heroRelated = []
         error = nil
         phase = .idle
     }

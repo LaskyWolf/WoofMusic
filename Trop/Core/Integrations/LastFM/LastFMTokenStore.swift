@@ -74,8 +74,9 @@ final class LastFMTokenStore: @unchecked Sendable {
             delete(for: sessionKeyAccount)
             delete(for: usernameAccount)
             delete(for: subscriberAccount)
-            cachedSessionKey = nil
-            cachedUsername = nil
+            // "", not nil: a failed Keychain delete must not log back in on the next read.
+            cachedSessionKey = ""
+            cachedUsername = ""
             UserDefaults.standard.removeObject(forKey: LastFMDefaults.sessionKeyKey)
             ProfileStorage.defaults.removeObject(forKey: LastFMDefaults.usernameKey)
         }

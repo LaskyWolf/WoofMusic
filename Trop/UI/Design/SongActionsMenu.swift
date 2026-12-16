@@ -272,6 +272,7 @@ struct SongActionsMenu<MenuLabel: View>: View {
     private func resolveArtistByName(_ name: String) {
         guard !name.isEmpty else { return }
         isResolvingArtist = true
+        let askedFrom = PageSpot()
         Task {
             defer { isResolvingArtist = false }
             var browseId: String?
@@ -287,16 +288,36 @@ struct SongActionsMenu<MenuLabel: View>: View {
             } catch {
                 browseId = nil
             }
-            if let browseId {
+            // A slow lookup doesn't pull the user off a page they opened meanwhile.
+            if let browseId, PageSpot() == askedFrom {
                 navigate(.artist(browseId: browseId))
             }
         }
     }
 }
 
+/// The page the user is on: the tab, every tab's pushed pages and the player's sheet.
+private struct PageSpot: Equatable {
+    let tab: Int
+    let paths: [NavigationPath]
+    let sheet: DetailRoute?
+
+    init(_ router: AppRouter = .shared) {
+        tab = router.selectedTabIndex
+        paths = [router.homePath, router.libraryPath, router.explorePath, router.searchPath]
+        sheet = router.sheetRoute
+    }
+}
+
 extension SongItem {
-    /// The artists Go To can open: those with a name.
-    var namedArtists: [YTArtist] { artists.filter { !$0.name.isEmpty } }
+    /// The artists Go To can open: those with a name, each name once (ignoring case and outer spaces).
+    var namedArtists: [YTArtist] {
+        var seen = Set<String>()
+        return artists.filter { artist in
+            let key = artist.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return seen.insert(key).inserted && !key.isEmpty
+        }
+    }
 }
 
 extension [ArtistItem] {
@@ -411,8 +432,9 @@ private struct DownloadMenuButton: View {
         case .completed:
             EmptyView()
         case .downloading:
-            Button("Downloading…", systemImage: "arrow.down.to.line") {}
-                .disabled(true)
+            Button("Cancel Download", systemImage: "xmark.circle") {
+                downloadManager.cancel(videoId: song.videoId)
+            }
         case .notStarted, .failed:
             Button("Download", systemImage: "arrow.down.to.line") {
                 Task { await downloadManager.download(song: song) }

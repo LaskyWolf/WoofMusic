@@ -84,8 +84,9 @@ enum MixBuilder {
             let np = NowPlaying.shared
             // The queue was replaced while the radio loaded: leave it alone.
             guard np.queueSongs.contains(where: { $0.videoId == seed.videoId }) else { return }
-            let known = Set(np.queueSongs.map(\.videoId))
-            np.appendToQueue(radio.songs.filter { !known.contains($0.videoId) })
+            var known = Set(np.queueSongs.map(\.videoId))
+            // `insert` is false for a song already queued or repeated in the radio list.
+            np.appendToQueue(radio.songs.filter { known.insert($0.videoId).inserted })
         }
     }
 }

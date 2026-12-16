@@ -60,15 +60,20 @@ actor SearchService {
     }
 
     func localSearch(query: String) async throws -> LocalSearchResults {
-        let pattern = "%\(query)%"
+        // `%`, `_` and `\` in the query are letters, not wildcards.
+        let escaped = query
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "%", with: "\\%")
+            .replacingOccurrences(of: "_", with: "\\_")
+        let pattern = "%\(escaped)%"
         async let songs = db.fetchAll(
             SongEntity.self,
-            sql: "SELECT * FROM song WHERE title LIKE ? OR artist_name LIKE ? ORDER BY total_play_time DESC LIMIT 50",
+            sql: "SELECT * FROM song WHERE title LIKE ? ESCAPE '\\' OR artist_name LIKE ? ESCAPE '\\' ORDER BY total_play_time DESC LIMIT 50",
             arguments: [pattern, pattern]
         )
-        async let artists = db.fetchAll(ArtistEntity.self, sql: "SELECT * FROM artist WHERE name LIKE ? LIMIT 20", arguments: [pattern])
-        async let albums = db.fetchAll(AlbumEntity.self, sql: "SELECT * FROM album WHERE title LIKE ? LIMIT 20", arguments: [pattern])
-        async let playlists = db.fetchAll(PlaylistEntity.self, sql: "SELECT * FROM playlist WHERE name LIKE ? LIMIT 20", arguments: [pattern])
+        async let artists = db.fetchAll(ArtistEntity.self, sql: "SELECT * FROM artist WHERE name LIKE ? ESCAPE '\\' LIMIT 20", arguments: [pattern])
+        async let albums = db.fetchAll(AlbumEntity.self, sql: "SELECT * FROM album WHERE title LIKE ? ESCAPE '\\' LIMIT 20", arguments: [pattern])
+        async let playlists = db.fetchAll(PlaylistEntity.self, sql: "SELECT * FROM playlist WHERE name LIKE ? ESCAPE '\\' LIMIT 20", arguments: [pattern])
         let results = try await LocalSearchResults(
             songs: songs, artists: artists, albums: albums,
             playlists: playlists.filter { !PlaylistEntity.hiddenIds.contains($0.id) }

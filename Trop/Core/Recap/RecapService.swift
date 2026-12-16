@@ -194,7 +194,7 @@ enum RecapService {
                 return RecapPlay(
                     songId: id,
                     date: row["timestamp"],
-                    ms: row["play_time"],
+                    ms: Self.playMs(row["play_time"]),
                     artist: artist.flatMap { $0.isEmpty ? nil : $0 },
                     isEpisode: row["is_ep"],
                     show: show.flatMap { $0.isEmpty ? nil : $0 },
@@ -202,6 +202,14 @@ enum RecapService {
                     isOwnFile: LocalSong.isLocal(id)
                 )
             }
+    }
+
+    /// No single play lasts longer than a day.
+    private static let maxPlayMs: Int64 = 24 * 3_600_000
+
+    /// A corrupt row must not make a negative total or overflow the sums.
+    private static func playMs(_ ms: Int64) -> Int64 {
+        min(max(ms, 0), maxPlayMs)
     }
 
     private static func stats(

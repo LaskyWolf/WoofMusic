@@ -43,6 +43,8 @@ final class DownloadManager: ObservableObject {
     private var runningDownloadCount = 0
     /// Downloads waiting for a free slot, in arrival order.
     private var downloadWaiters: [(videoId: String, continuation: CheckedContinuation<Bool, Never>)] = []
+    /// The songs whose download failed, for Try Again.
+    private var failedSongs: [String: SongItem] = [:]
 
     private var tracksById: [String: DownloadedTrackEntity] = [:]
 
@@ -362,6 +364,7 @@ extension DownloadManager {
             return
         }
         if !batchIds.contains(videoId) { joinBatch([videoId]) }
+        failedSongs.removeValue(forKey: videoId)
         // Claim the id before the first suspension so a second call stops at the guard above.
         let token = UUID()
         downloadTokens[videoId] = token
@@ -384,6 +387,7 @@ extension DownloadManager {
         if await completeIfSaved(song) { return false }
         if SettingsStore.shared.wifiOnlyDownloads, !isOnWiFi {
             downloads[song.videoId] = .failed("Wi-Fi Only is enabled and you are not on Wi-Fi.")
+            failedSongs[song.videoId] = song
             return false
         }
         return true
@@ -429,6 +433,7 @@ extension DownloadManager {
             Log.downloadManager.debug("DONE \(String(format: "%.1f", totalElapsed))s total: \(artist) - \(song.title)")
         } catch {
             failed(error, videoId: videoId, fileURL: fileURL, token: token)
+            if case .failed = downloads[videoId] { failedSongs[videoId] = song }
         }
     }
 
@@ -727,6 +732,8 @@ extension DownloadManager {
     }
 
     private func setProgress(_ fraction: Double, for videoId: String) {
+        // A late report from a cancelled run must not bring its row back.
+        guard downloadTokens[videoId] != nil else { return }
         let clamped = min(0.99, max(0, fraction))
         let last = lastReportedProgress[videoId] ?? -1
         guard clamped >= 0.99 || last < 0 || clamped - last >= 0.02 else { return }
@@ -833,14 +840,28 @@ extension DownloadManager {
 // MARK: - Delete & queries
 
 extension DownloadManager {
-    func delete(videoId: String) async {
+    /// Stops a download that is queued or running, or dismisses one that failed.
+    /// The running transfer then removes its partial file (`failed`), and the song
+    /// leaves the Downloading list. A saved song stays saved.
+    func cancel(videoId: String) {
         downloadTokens.removeValue(forKey: videoId)
         cancelQueuedDownloads { $0 == videoId }
         if let session = activeFFmpegSessions.removeValue(forKey: videoId) {
             session.cancel()
         }
         lastReportedProgress.removeValue(forKey: videoId)
+        failedSongs.removeValue(forKey: videoId)
         downloads[videoId] = .notStarted
+    }
+
+    /// Downloads a failed song again.
+    func retry(videoId: String) {
+        guard let song = failedSongs[videoId] else { return }
+        Task { await download(song: song) }
+    }
+
+    func delete(videoId: String) async {
+        cancel(videoId: videoId)
         tracksById.removeValue(forKey: videoId)
         DownloadCovers.shared.remove(videoId)
 
@@ -939,6 +960,14 @@ extension DownloadManager {
             return nil
         }
         .sorted { $0.progress > $1.progress }
+    }
+
+    /// Failed downloads that can be tried again, with why each failed.
+    var failedDownloads: [(videoId: String, reason: String)] {
+        failedSongs.keys.sorted().compactMap { videoId in
+            if case .failed(let reason) = downloads[videoId] { return (videoId, reason) }
+            return nil
+        }
     }
 
     func totalStorageBytes() async -> Int64 {

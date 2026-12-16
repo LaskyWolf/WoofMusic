@@ -75,7 +75,11 @@ struct PlayQueue: Equatable {
 
     mutating func remove(at removed: Int) {
         guard songs.indices.contains(removed) else { return }
-        songs.remove(at: removed)
+        let song = songs.remove(at: removed)
+        // Turning shuffle off must not bring the song back.
+        if let at = original?.firstIndex(where: { $0.videoId == song.videoId }) {
+            original?.remove(at: at)
+        }
         if let end = playNextEnd, removed <= end {
             playNextEnd = end - 1
         }

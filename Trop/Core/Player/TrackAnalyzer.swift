@@ -192,6 +192,56 @@ enum TrackAnalyzer {
         return (energy, vocal)
     }
 
+    // MARK: Versions
+
+    /// How many seconds into `video` the song in `song` starts: a music video's
+    /// intro makes it positive. Their loudness, 50 ms at a time, is slid over
+    /// each other and the closest fit wins. Nil when nothing fits well:
+    /// another mix, or too little audio.
+    static func versionOffset(song: [Float], video: [Float], sampleRate: Int = sampleRate) -> Double? {
+        let step = 0.05
+        // How much of the song is compared, and how far either way it may sit.
+        let compared = 40.0, earlier = 10.0, later = 75.0
+        // The fit needed to trust it (1 is identical).
+        let minimumFit = 0.6
+        let hop = Int(Double(sampleRate) * step)
+        guard hop > 0 else { return nil }
+        func loudness(_ samples: [Float]) -> [Double] {
+            (0..<samples.count / hop).map { chunk in
+                let sum = samples[(chunk * hop)..<((chunk + 1) * hop)].reduce(Float(0)) { $0 + $1 * $1 }
+                return log(Double((sum / Float(hop)).squareRoot()) + 1e-4)
+            }
+        }
+        let songLevels = loudness(song), videoLevels = loudness(video)
+        let length = min(Int(compared / step), songLevels.count)
+        guard length >= Int(10 / step) else { return nil }
+
+        /// Pearson correlation when song frame i lines up with video frame i + lag.
+        func fit(_ lag: Int) -> Double? {
+            let pairs = (0..<length).compactMap { i -> (Double, Double)? in
+                videoLevels.indices.contains(i + lag) ? (songLevels[i], videoLevels[i + lag]) : nil
+            }
+            guard pairs.count >= length * 3 / 4 else { return nil }
+            let n = Double(pairs.count)
+            let means = pairs.reduce((0.0, 0.0)) { ($0.0 + $1.0 / n, $0.1 + $1.1 / n) }
+            var cross = 0.0, songVariance = 0.0, videoVariance = 0.0
+            for (x, y) in pairs {
+                cross += (x - means.0) * (y - means.1)
+                songVariance += (x - means.0) * (x - means.0)
+                videoVariance += (y - means.1) * (y - means.1)
+            }
+            return songVariance > 0 && videoVariance > 0 ? cross / (songVariance * videoVariance).squareRoot() : nil
+        }
+        // ponytail: every lag checked, ~1.7k × 800 steps; an FFT if this shows up in a profile.
+        var best: (lag: Int, fit: Double)?
+        for lag in -Int(earlier / step)...Int(later / step) {
+            // The last of equal fits wins, as on desktop.
+            if let fit = fit(lag), fit >= best?.fit ?? -.infinity { best = (lag, fit) }
+        }
+        guard let best, best.fit >= minimumFit else { return nil }
+        return Double(best.lag) * step
+    }
+
     // MARK: Phrases
 
     /// Bars that start a new phrase: where the next 4 bars are clearly

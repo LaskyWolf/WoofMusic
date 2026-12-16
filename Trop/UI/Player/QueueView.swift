@@ -14,6 +14,8 @@ struct QueueView: View {
     @Binding var isShuffleOn: Bool
     @Binding var isRepeatOn: Bool
     @State private var isExtending = false
+    /// Up Next lists the whole queue, not just what's after the song.
+    @State private var wholeQueue = false
 
     var body: some View {
         queueContent
@@ -41,6 +43,10 @@ struct QueueView: View {
                 Text("Up Next")
                     .font(.title2.bold())
                 Spacer()
+                if np.queueIndex > 0 {
+                    // The songs already played are in the queue too.
+                    wholeQueueButton
+                }
                 Button { showQueue = false } label: {
                     Image(systemName: "xmark")
                         .font(.body.weight(.semibold))
@@ -64,10 +70,20 @@ struct QueueView: View {
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                     } else {
-                        ForEach(Array(queueRows.enumerated()), id: \.element.id) { index, row in
+                        let first = firstRow
+                        if first >= np.queueSongs.count {
+                            nothingNextRow
+                                .listRowInsets(EdgeInsets())
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                        }
+                        ForEach(Array(Array(queueRows.enumerated()).dropFirst(first)), id: \.element.id) { index, row in
                             queueRow(song: row.song, index: index)
                         }
-                        .onMove(perform: np.moveQueueSongs)
+                        // Offsets count from the first row shown.
+                        .onMove { source, destination in
+                            np.moveQueueSongs(from: IndexSet(source.map { $0 + first }), to: destination + first)
+                        }
                         moreSongsRow
                     }
                 }
@@ -79,6 +95,14 @@ struct QueueView: View {
                 .onAppear {
                     if np.queueSongs.indices.contains(np.queueIndex) {
                         proxy.scrollTo(np.queueSongs[np.queueIndex].videoId, anchor: .center)
+                    }
+                }
+                .onChange(of: wholeQueue) { _, isWhole in
+                    // The whole queue opens on the playing song, a few rows down.
+                    let rows = queueRows
+                    let above = isWhole ? max(np.queueIndex - 2, 0) : firstRow
+                    if rows.indices.contains(above) {
+                        proxy.scrollTo(rows[above].id, anchor: .top)
                     }
                 }
             }
@@ -96,7 +120,34 @@ struct QueueView: View {
         }
     }
 
+    /// The queue's first song Up Next shows.
+    private var firstRow: Int {
+        wholeQueue ? 0 : min(np.queueIndex + 1, np.queueSongs.count)
+    }
+
     // MARK: - Queue Sub-Views
+
+    private var wholeQueueButton: some View {
+        Button { wholeQueue.toggle() } label: {
+            Text(wholeQueue ? "Show next" : "Show all")
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 14)
+                .frame(height: 32)
+                .background(Capsule().fill(.white.opacity(0.07)))
+                .frame(height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(ZoomPressStyle())
+        .sensoryFeedback(.selection, trigger: wholeQueue)
+    }
+
+    private var nothingNextRow: some View {
+        Text("Nothing after this song.")
+            .font(.subheadline)
+            .foregroundStyle(.white.opacity(0.4))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 24)
+    }
 
     private var playbackPillsRow: some View {
         HStack(spacing: 8) {

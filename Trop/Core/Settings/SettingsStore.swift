@@ -106,6 +106,8 @@ enum LibraryLayout: String, CaseIterable, Identifiable, SettingsOption {
     }
 }
 
+extension LibrarySort: SettingsOption {}
+
 extension AudioQuality: SettingsOption {
     public var displayName: String {
         switch self {
@@ -249,6 +251,10 @@ final class SettingsStore {
 
     var libraryLayout: LibraryLayout {
         didSet { Self.defaults.set(libraryLayout.rawValue, forKey: Keys.libraryLayout) }
+    }
+
+    var librarySort: LibrarySort {
+        didSet { Self.defaults.set(librarySort.rawValue, forKey: Keys.librarySort) }
     }
 
     // MARK: - Lyrics appearance
@@ -526,6 +532,7 @@ final class SettingsStore {
         static let showQuickPicks = "settings.showQuickPicks"
         static let quickPicksSize = "settings.quickPicksSize"
         static let libraryLayout = "settings.libraryLayout"
+        static let librarySort = "settings.librarySort"
         static let contentCountry = "settings.contentCountry"
         static let disabledLyricsProviders = "settings.disabledLyricsProviders"
         static let trackSearchHistory = "settings.trackSearchHistory"
@@ -570,6 +577,7 @@ final class SettingsStore {
         playerStyle = Self.loadEnum(saved, Keys.playerStyle, default: .immersive)
         defaultTab = Self.load(saved, Keys.defaultTab, default: 0)
         libraryLayout = Self.loadEnum(saved, Keys.libraryLayout, default: .grid)
+        librarySort = Self.loadEnum(saved, Keys.librarySort, default: .saved)
         lyricsAlignment = Self.loadEnum(saved, Keys.lyricsAlignment, default: .center)
         lyricsOffsetSeconds = Self.load(saved, Keys.lyricsOffsetSeconds, default: 0)
         showIntervalIndicator = Self.load(saved, Keys.showIntervalIndicator, default: true)

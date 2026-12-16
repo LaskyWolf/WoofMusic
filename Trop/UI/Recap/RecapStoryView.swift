@@ -110,6 +110,7 @@ private struct RecapStory: View {
     @State private var isPaused = false
     @State private var pressStart: Date?
     @State private var dragY: CGFloat = 0
+    @State private var music = RecapMusic()
 
     /// The least height the slides are laid out for. A shorter screen shrinks them.
     private static let slideHeight: CGFloat = 740
@@ -150,7 +151,11 @@ private struct RecapStory: View {
         .statusBarHidden()
         .accessibilityAction(.escape) { dismiss() }
         .sensoryFeedback(.selection, trigger: index)
-        .onAppear { PlaySync.shared.start() }
+        .onAppear {
+            PlaySync.shared.start()
+            music.pauseSong()
+        }
+        .onDisappear { music.stop() }
         .task(id: PlaySync.shared.changes) { await load() }
     }
 
@@ -322,6 +327,7 @@ private struct RecapStory: View {
         stats = loaded
         isLoading = false
         guard let loaded, !loaded.isEmpty else { return }
+        if let song = loaded.topSong { music.play(songId: song.id) }
         // ImageRenderer can't wait for pictures, so the cover comes first.
         if let song = loaded.topSong {
             songCover = await Self.picture(DownloadCovers.shared.address(for: song.id, url: song.thumbnailUrl))

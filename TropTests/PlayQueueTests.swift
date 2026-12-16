@@ -111,4 +111,15 @@ final class PlayQueueTests: XCTestCase {
         XCTAssertEqual(PlayQueue.available(list, startIndex: 3).startIndex, 1)
         XCTAssertTrue(PlayQueue.available([song("x", unavailable: true)], startIndex: 0).songs.isEmpty)
     }
+
+    func testASongRemovedWhileShuffledStaysRemovedAfterUnshuffle() {
+        var q = PlayQueue()
+        q.set(songs("c", "a", "e", "b", "d"), startIndex: 0)
+        q.original = songs("a", "b", "c", "d", "e")
+        q.remove(at: 2)
+        XCTAssertEqual(ids(q), ["c", "a", "b", "d"])
+        XCTAssertEqual(q.original?.map(\.videoId), ["a", "b", "c", "d"])
+        q.remove(at: 9)
+        XCTAssertEqual(q.original?.count, 4)
+    }
 }

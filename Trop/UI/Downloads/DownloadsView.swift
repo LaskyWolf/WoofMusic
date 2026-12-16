@@ -19,6 +19,9 @@ struct DownloadsView: View {
     private var activeDownloads: [(videoId: String, progress: Double)] {
         downloadManager.activeDownloads
     }
+    private var failedDownloads: [(videoId: String, reason: String)] {
+        downloadManager.failedDownloads
+    }
 
     var body: some View {
         Group {
@@ -26,7 +29,7 @@ struct DownloadsView: View {
                 LoadingStateView("Loading downloads…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .navigationTitle("Downloads")
-            } else if tracks.isEmpty && activeDownloads.isEmpty {
+            } else if tracks.isEmpty && activeDownloads.isEmpty && failedDownloads.isEmpty {
                 emptyView
                     .navigationTitle("Downloads")
             } else {
@@ -88,7 +91,7 @@ struct DownloadsView: View {
                         .padding(.bottom, 8)
                 }
 
-                if !activeDownloads.isEmpty {
+                if !activeDownloads.isEmpty || !failedDownloads.isEmpty {
                     activeDownloadsSection
                 }
 
@@ -122,6 +125,11 @@ struct DownloadsView: View {
                 .padding(.bottom, 8)
             ForEach(activeDownloads, id: \.videoId) { item in
                 ActiveDownloadRow(videoId: item.videoId, progress: item.progress)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 4)
+            }
+            ForEach(failedDownloads, id: \.videoId) { item in
+                ActiveDownloadRow(videoId: item.videoId, failure: item.reason)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 4)
             }

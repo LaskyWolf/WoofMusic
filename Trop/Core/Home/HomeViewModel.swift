@@ -133,6 +133,9 @@ final class HomeViewModel {
     /// Clears account-only sections after a sign-out from Settings.
     func handleLogout() {
         isLoggedIn = false
+        // Answers to requests sent before the sign-out are dropped.
+        loadGeneration += 1
+        isLoading = false
         cachedPhase2Sections = []
         mergeSections()
     }
@@ -193,7 +196,8 @@ final class HomeViewModel {
             isLoadingMore = true
             do {
                 let json = try await InnerTubeClient.tropShared.browse(continuation: continuation)
-                guard let (newSections, next) = HomePageParser.parseContinuationSections(from: json) else {
+                guard generation == loadGeneration,
+                      let (newSections, next) = HomePageParser.parseContinuationSections(from: json) else {
                     isLoadingMore = false
                     break
                 }
@@ -230,6 +234,7 @@ final class HomeViewModel {
             if profile == AccountState.shared.currentProfileId {
                 Task.detached(priority: .utility) { SavedHome.write(json, to: file) }
             }
+            guard generation == loadGeneration else { return }
             // A mood chip's feed stays on screen. This page comes back when it closes.
             if selectedChip == nil {
                 homePage = page
@@ -263,12 +268,14 @@ final class HomeViewModel {
 
     private func loadPhase2Sections() async {
         guard isLoggedIn else { return }
+        let generation = loadGeneration
 
         // "Your Playlists" is not built: it repeats the Library tab.
         async let dd: HomeSection = personalization.buildDailyDiscover()
         async let artistSections = personalization.buildArtistSections()
 
         let (ddResult, artistResult) = await (dd, artistSections)
+        guard generation == loadGeneration, isLoggedIn else { return }
         var phase2: [HomeSection] = []
         if !ddResult.items.isEmpty { phase2.append(ddResult) }
         if !artistResult.community.items.isEmpty { phase2.append(artistResult.community) }
@@ -332,10 +339,12 @@ final class HomeViewModel {
               let continuation = homePage?.continuation,
               !isLoadingMore else { return }
         isLoadingMore = true
+        let generation = loadGeneration
         Task {
             defer { isLoadingMore = false }
             do {
                 let json = try await InnerTubeClient.tropShared.browse(continuation: continuation)
+                guard generation == loadGeneration else { return }
                 if let (newSections, newContinuation) = HomePageParser.parseContinuationSections(from: json) {
                     homePage?.sections.append(contentsOf: newSections)
                     homePage?.continuation = newContinuation

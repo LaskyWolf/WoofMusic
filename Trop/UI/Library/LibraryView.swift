@@ -91,6 +91,9 @@ struct LibraryView: View {
             .onReceive(NotificationCenter.default.publisher(for: .libraryDidChange)) { _ in
                 Task { await loadContent() }
             }
+            .onChange(of: settings.librarySort) {
+                Task { await loadContent() }
+            }
             .refreshable {
                 await SyncBridge.forceFullSync()
                 await loadContent()
@@ -132,15 +135,34 @@ struct LibraryView: View {
     // MARK: - Filter Bar
 
     private var filterBar: some View {
-        FilterChipBar(
-            items: LibraryFilter.allCases,
-            id: \.self,
-            title: \.rawValue,
-            isSelected: { selectedFilter == $0 },
-            onTap: { filter in
-                selectedFilter = selectedFilter == filter ? nil : filter
+        HStack(spacing: 0) {
+            FilterChipBar(
+                items: LibraryFilter.allCases,
+                id: \.self,
+                title: \.rawValue,
+                isSelected: { selectedFilter == $0 },
+                onTap: { filter in
+                    selectedFilter = selectedFilter == filter ? nil : filter
+                }
+            )
+            sortMenu
+        }
+    }
+
+    /// The order of every section, kept in Settings.
+    private var sortMenu: some View {
+        @Bindable var settings = settings
+        return Menu {
+            Picker("Sort", selection: $settings.librarySort) {
+                ForEach(LibrarySort.allCases) { Text($0.displayName.localized).tag($0) }
             }
-        )
+        } label: {
+            Image(systemName: "arrow.up.arrow.down")
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel("Sort")
+        .padding(.trailing, DesignTokens.screenHPadding - 8)
     }
 
     // MARK: - Feed Content
@@ -451,13 +473,19 @@ struct LibraryView: View {
         async let podcastsFetch = DatabaseService.shared.fetchAllPodcasts()
         // This runs on every appear: assign only what changed, since each
         // assignment redraws the whole library.
-        let newArtists = try await artistsFetch
+        // Each comes in the order of its names.
+        let sort = settings.librarySort
+        let newArtists = sort.sorted(try await artistsFetch) { $0.bookmarkedAt }
         if artists != newArtists { artists = newArtists }
-        let newPlaylists = try await playlistsFetch.filter { !PlaylistEntity.hiddenIds.contains($0.id) }
+        let newPlaylists = sort.sorted(try await playlistsFetch.filter { !PlaylistEntity.hiddenIds.contains($0.id) }) {
+            $0.bookmarkedAt
+        }
         if playlists != newPlaylists { playlists = newPlaylists }
-        let newAlbums = try await albumsFetch
+        let newAlbums = sort.sorted(try await albumsFetch) { $0.bookmarkedAt }
         if albums != newAlbums { albums = newAlbums }
-        let newPodcasts = try await podcastsFetch.filter { !PlaylistEntity.hiddenIds.contains($0.id) }
+        let newPodcasts = sort.sorted(try await podcastsFetch.filter { !PlaylistEntity.hiddenIds.contains($0.id) }) {
+            $0.subscribedAt
+        }
         if podcasts != newPodcasts { podcasts = newPodcasts }
     }
 

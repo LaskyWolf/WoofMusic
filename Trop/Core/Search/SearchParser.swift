@@ -76,7 +76,14 @@ enum SearchParser {
     private static func topResultSection(_ card: [String: Any]) -> SearchSection? {
         let header = (card["header"] as? [String: Any])?["musicCardShelfHeaderBasicRenderer"] as? [String: Any]
         var items = parseTopResult(from: card).map { [$0] } ?? []
-        items += rowItems(card).filter { $0.id != items.first?.id }
+        // The songs under an artist card leave their own artist out ("Song • 1:36"): they are that artist's.
+        var owner: YTArtist?
+        if case .artist(let artist)? = items.first { owner = YTArtist(name: artist.name, id: artist.browseId) }
+        items += rowItems(card).filter { $0.id != items.first?.id }.map { item in
+            guard case .song(var song) = item, song.artists.isEmpty, let owner else { return item }
+            song.artists = [owner]
+            return .song(song)
+        }
         guard !items.isEmpty else { return nil }
         return SearchSection(title: runsText(header?["title"]) ?? topResultTitle, items: items, subtitle: topResultDetail(from: card))
     }

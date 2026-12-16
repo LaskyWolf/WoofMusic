@@ -53,6 +53,7 @@ struct SearchView: View {
         .searchFocused($fieldFocused)
         .autocorrectionDisabled()
         .onSubmit(of: .search) { searchModel.submit() }
+        .onChange(of: settings.isIncognito) { _, isOn in searchModel.incognitoChanged(isOn) }
         .onChange(of: isSearching) { _, searching in
             // System Cancel (which also leaves the tab, see ContentView): drop
             // the query and results, so the next visit opens on recent searches.
