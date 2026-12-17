@@ -318,6 +318,17 @@ struct ShareCardStudio: View {
             } else {
                 VStack(alignment: .leading, spacing: 10) {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 48), spacing: 8)], spacing: 8) {
+                        if !stickers.isEmpty {
+                            Button("Clear", role: .destructive) {
+                                withAnimation(.snappy(duration: 0.2)) { stickers.removeAll() }
+                            }
+                            .font(.footnote.weight(.semibold))
+                            .frame(width: 48, height: 48)
+                            .background(.quaternary, in: Circle())
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.red)
+                            .accessibilityLabel("Remove all stickers")
+                        }
                         ForEach(earned, id: \.self) { badge in
                             Button { addSticker(badge) } label: {
                                 Sticker(art: badge.art)
