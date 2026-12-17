@@ -227,6 +227,7 @@ struct DiagnosticsSection: Identifiable {
         ])
     }
 
+    @MainActor
     private static func lastHistoryReport() -> String {
         guard let last = YouTubeHistoryReport.last else { return "No play sent yet" }
         let at = last.at.formatted(date: .omitted, time: .standard)
