@@ -7,10 +7,13 @@
 
 import SwiftUI
 
+/// A song downloading, with Cancel, or one that failed, with its reason, Try Again and Dismiss.
 struct ActiveDownloadRow: View {
     @Environment(SettingsStore.self) private var settings
     let videoId: String
-    let progress: Double
+    var progress: Double = 0
+    /// Set when the download failed.
+    var failure: String?
 
     @State private var title = "Downloading…"
     @State private var artist = ""
@@ -21,10 +24,23 @@ struct ActiveDownloadRow: View {
             thumbnailView
             infoStack
             Spacer(minLength: 0)
-            Text("\(Int(progress * 100))%")
-                .font(.caption.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(settings.accentColor)
+            if failure != nil {
+                failedActions
+            } else {
+                Text("\(Int(progress * 100))%")
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(settings.accentColor)
+                Button { DownloadManager.shared.cancel(videoId: videoId) } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Cancel Download")
+            }
         }
         .padding(12)
         .background(
@@ -32,6 +48,19 @@ struct ActiveDownloadRow: View {
                 .fill(Color(.secondarySystemGroupedBackground))
         )
         .task { await loadMetadata() }
+    }
+
+    private var failedActions: some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            Button("Try Again") { DownloadManager.shared.retry(videoId: videoId) }
+                .buttonStyle(.bordered)
+                .tint(settings.accentColor)
+            Button("Dismiss") { DownloadManager.shared.cancel(videoId: videoId) }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+        }
+        .font(.caption.weight(.semibold))
+        .controlSize(.small)
     }
 
     private var thumbnailView: some View {
@@ -57,8 +86,10 @@ struct ActiveDownloadRow: View {
             .frame(width: 48, height: 48)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
-            downloadRing
-                .offset(x: 4, y: 4)
+            if failure == nil {
+                downloadRing
+                    .offset(x: 4, y: 4)
+            }
         }
     }
 
@@ -67,12 +98,19 @@ struct ActiveDownloadRow: View {
             Text(title)
                 .font(.subheadline.weight(.medium))
                 .lineLimit(1)
-            Text(artist.isEmpty ? "Preparing download…" : artist)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            ProgressView(value: progress)
-                .tint(settings.accentColor)
+            if let failure {
+                Text(failure)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .lineLimit(2)
+            } else {
+                Text(artist.isEmpty ? "Preparing download…" : artist)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                ProgressView(value: progress)
+                    .tint(settings.accentColor)
+            }
         }
     }
 

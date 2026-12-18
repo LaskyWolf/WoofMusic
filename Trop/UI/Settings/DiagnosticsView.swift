@@ -222,8 +222,16 @@ struct DiagnosticsSection: Identifiable {
         return DiagnosticsSection(title: "Account", rows: [
             Row(label: "Signed In", value: account.isLoggedIn ? "Yes" : "No"),
             Row(label: "Name", value: account.isLoggedIn ? account.accountName : "–"),
-            Row(label: "Play History", value: SettingsStore.shared.trackPlayHistory ? "Tracked" : "Off")
+            Row(label: "Play History", value: SettingsStore.shared.trackPlayHistory ? "Tracked" : "Off"),
+            Row(label: "YouTube History", value: lastHistoryReport())
         ])
+    }
+
+    @MainActor
+    private static func lastHistoryReport() -> String {
+        guard let last = YouTubeHistoryReport.last else { return "No play sent yet" }
+        let at = last.at.formatted(date: .omitted, time: .standard)
+        return last.problem.map { "\(at) · Not sent: \($0)" } ?? "\(at) · Sent"
     }
 
     // MARK: - Helpers

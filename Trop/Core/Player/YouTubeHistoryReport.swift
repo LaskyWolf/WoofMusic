@@ -21,6 +21,9 @@ actor YouTubeHistoryReport {
     /// Seconds of the play already reported.
     private var reported: Double = 0
 
+    /// When the last report went out and whether it was sent, for Diagnostics.
+    @MainActor static var last: (at: Date, problem: String?)?
+
     /// Seconds between watch-time reports while a song plays.
     private static let interval: Double = 30
 
@@ -62,10 +65,12 @@ actor YouTubeHistoryReport {
         Task {
             do {
                 try await SignedInnerTube.ping(address, all)
+                await MainActor.run { Self.last = (Date(), nil) }
             } catch let error as URLError where error.code == .cancelled || error.code == .notConnectedToInternet {
                 // The play is already in the local history.
             } catch {
                 Log.playbackState.notice("YouTube history report failed: \(error)")
+                await MainActor.run { Self.last = (Date(), error.localizedDescription) }
             }
         }
     }

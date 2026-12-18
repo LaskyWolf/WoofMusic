@@ -5,12 +5,13 @@
 
 import AVFoundation
 import CoreImage.CIFilterBuiltins
+import Photos
 import SwiftUI
 
 // MARK: - Studio
 
-/// The share card editor: a live preview, a tray of looks and stickers, and
-/// Share as a photo or a 4-second looping video. The last look is remembered.
+/// The share card editor: the live card on top, and under it a sheet with a header,
+/// tabs of looks, colours and stickers, and Copy, Save and Share. The last look is remembered.
 struct ShareCardStudio: View {
     let content: ShareCardContent
 
@@ -20,16 +21,29 @@ struct ShareCardStudio: View {
     @AppStorage("shareCard.palette") private var palette = 0
     @AppStorage("shareCard.timestamp") private var showsTimestamp = true
     @AppStorage("shareCard.code") private var showsCode = false
-    @AppStorage("shareCard.video") private var exportsVideo = false
+    /// What Share sends when tapped: the last format picked from its menu.
+    @AppStorage("shareCard.video") private var sharesVideo = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.dismiss) private var dismiss
+    @State private var pane = Pane.look
+    /// Not saved: each card starts on the app's accent.
+    @State private var colorName = SettingsStore.shared.accentName
     @State private var stickers: [ShareCardSticker] = []
+    @State private var earned: [BadgeKind]?
+    @State private var badgeCount = 0
     @State private var diceTrigger = 0
     @State private var exportProgress: Double?
     @State private var exportFailed = false
+    @State private var notice: String?
 
-    static let stickerChoices = ["🐾", "✨", "🎧", "🌙", "💖", "🔥", "🐶", "🐺", "⭐️", "🎤"]
+    enum Pane: String, CaseIterable, Identifiable {
+        case look = "Look", frame = "Frame", text = "Text", colours = "Colours", stickers = "Stickers", extras = "Extras"
+        var id: Self { self }
+    }
+
+    private static let tile = CGSize(width: 58, height: 103)
 
     private var style: ShareCardStyle {
         ShareCardStyle(
@@ -37,41 +51,47 @@ struct ShareCardStudio: View {
             frame: ShareCardFrame(rawValue: frameRaw) ?? .polaroid,
             text: ShareCardText(rawValue: textRaw) ?? .paper,
             palette: palette,
+            colorName: colorName,
             showsTimestamp: showsTimestamp,
             showsCode: showsCode
         )
     }
 
     private var hasTimestamp: Bool { content.startTime != nil }
+    private var link: URL? { content.link(atLine: showsTimestamp) }
+
+    /// The sheet's tabs. Text only on a lyric card; Extras only when Time or the QR code applies.
+    private var panes: [Pane] {
+        Pane.allCases.filter { pane in
+            switch pane {
+            case .text: !content.lines.isEmpty
+            case .extras: hasTimestamp || content.link(atLine: false) != nil
+            default: true
+            }
+        }
+    }
 
     private var code: UIImage? {
-        guard showsCode, let link = content.link(atLine: showsTimestamp) else { return nil }
+        guard showsCode, let link else { return nil }
         return ShareCard.qrCode(for: link)
     }
 
     var body: some View {
         let code = code
-        // Landscape: the card beside its controls, so it isn't squeezed to a thumbnail.
+        // Landscape: the card beside its sheet, so it isn't squeezed to a thumbnail.
         let layout = verticalSizeClass == .compact
-            ? AnyLayout(HStackLayout(spacing: 20))
-            : AnyLayout(VStackLayout(spacing: 14))
+            ? AnyLayout(HStackLayout(spacing: 0))
+            : AnyLayout(VStackLayout(spacing: 0))
         layout {
             preview(code: code)
-            VStack(spacing: 14) {
-                tray
-                shareRow(code: code)
-            }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+            panel(code: code)
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 12)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("Shuffle", systemImage: "dice", action: shuffle)
-                    .accessibilityHint("Picks a random look. Shaking the iPhone does the same.")
-            }
-        }
+        .toolbar(.hidden, for: .navigationBar)
         .sensoryFeedback(.impact(weight: .medium), trigger: diceTrigger)
         .onReceive(NotificationCenter.default.publisher(for: .deviceDidShake)) { _ in shuffle() }
+        .task { await loadBadges() }
         .alert("Couldn't make the video", isPresented: $exportFailed) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -110,99 +130,224 @@ struct ShareCardStudio: View {
         date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: ShareCardVideo.seconds) / ShareCardVideo.seconds
     }
 
-    // MARK: Tray
+    // MARK: Sheet
 
-    private var tray: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            chipRow("Background", options: ShareCardBackground.allCases, selected: $backgroundRaw)
-            chipRow("Frame", options: ShareCardFrame.allCases, selected: $frameRaw)
-            if !content.lines.isEmpty {
-                chipRow("Text", options: ShareCardText.allCases, selected: $textRaw)
+    private func panel(code: UIImage?) -> some View {
+        VStack(spacing: 14) {
+            header
+            tabBar
+            ScrollView {
+                tabContent
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            HStack(alignment: .bottom, spacing: 16) {
-                group("Colours") {
-                    HStack(spacing: 8) {
-                        ForEach(0..<ShareCardContent.paletteCount, id: \.self) { index in
-                            paletteSwatch(index)
-                        }
-                    }
-                }
-                group("Stickers") { stickerStrip }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: 210)
+            actionBar(code: code)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 8)
+        .background(Color(.secondarySystemBackground), in: UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous))
+        .ignoresSafeArea(edges: .bottom)
+    }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            Button { dismiss() } label: {
+                Image(systemName: "xmark")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 36, height: 36)
+                    .background(.quaternary, in: Circle())
             }
-            formatRow
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close")
+            VStack(spacing: 1) {
+                Text("Share card")
+                    .font(.headline)
+                Text(content.title)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            Button(action: shuffle) {
+                Image(systemName: "dice")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 36, height: 36)
+                    .background(.quaternary, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Shuffle")
+            .accessibilityHint("Picks a random look. Shaking the iPhone does the same.")
         }
     }
 
-    private var stickerStrip: some View {
+    private var tabBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                if !stickers.isEmpty {
-                    Button {
-                        withAnimation(.spring(duration: 0.3)) { stickers.removeAll() }
-                    } label: {
-                        Image(systemName: "trash")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.red)
-                            .frame(width: 36, height: 36)
-                            .background(.quaternary, in: Circle())
+            HStack(spacing: 6) {
+                ForEach(panes) { option in
+                    chip(option.rawValue, isSelected: pane == option) {
+                        withAnimation(.snappy(duration: 0.2)) { pane = option }
                     }
-                    .buttonStyle(IconPressStyle(motion: .deflate))
-                    .accessibilityLabel("Remove all stickers")
-                    .transition(.scale.combined(with: .opacity))
-                }
-                ForEach(Self.stickerChoices, id: \.self) { emoji in
-                    Button { addSticker(emoji) } label: {
-                        Text(verbatim: emoji)
-                            .font(.title3)
-                            .frame(width: 36, height: 36)
-                            .background(.quaternary, in: Circle())
-                    }
-                    .buttonStyle(IconPressStyle(motion: .pop))
-                    .accessibilityLabel("Add \(emoji) sticker")
                 }
             }
         }
     }
 
-    private var formatRow: some View {
-        HStack(spacing: 8) {
-            if hasTimestamp {
-                toggleChip("Time", systemImage: "play.circle", isOn: $showsTimestamp)
+    @ViewBuilder
+    private var tabContent: some View {
+        switch panes.contains(pane) ? pane : .look {
+        case .look:
+            tiles(ShareCardBackground.allCases, selected: $backgroundRaw) { style, option in style.background = option }
+        case .frame:
+            tiles(ShareCardFrame.allCases, selected: $frameRaw) { style, option in style.frame = option }
+        case .text:
+            HStack(spacing: 6) {
+                ForEach(ShareCardText.allCases) { option in
+                    chip(option.title, isSelected: textRaw == option.rawValue) { textRaw = option.rawValue }
+                }
             }
-            toggleChip("QR Code", systemImage: "qrcode", isOn: $showsCode)
-            Spacer(minLength: 0)
-            Picker("Format", selection: $exportsVideo) {
-                Text("Photo").tag(false)
-                Text("Video").tag(true)
+        case .colours:
+            colours
+        case .stickers:
+            stickerTray
+        case .extras:
+            HStack(spacing: 8) {
+                if hasTimestamp {
+                    toggleChip("Time", systemImage: "play.circle", isOn: $showsTimestamp)
+                }
+                if content.link(atLine: false) != nil {
+                    toggleChip("QR Code", systemImage: "qrcode", isOn: $showsCode)
+                }
             }
-            .pickerStyle(.segmented)
-            .frame(width: 140)
         }
     }
 
-    private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title)
+    /// A small picture of the card for each option, with its name under it.
+    private func tiles<Option: ShareCardOption>(
+        _ options: [Option], selected: Binding<String>, apply: @escaping (inout ShareCardStyle, Option) -> Void
+    ) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(options) { option in
+                    let isSelected = selected.wrappedValue == option.rawValue
+                    Button { selected.wrappedValue = option.rawValue } label: {
+                        VStack(spacing: 6) {
+                            tilePicture { apply(&$0, option) }
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        .strokeBorder(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), lineWidth: 2.5)
+                                        .padding(-3)
+                                }
+                            Text(option.title)
+                                .font(.caption2.weight(isSelected ? .semibold : .regular))
+                                .foregroundStyle(isSelected ? .primary : .secondary)
+                                .lineLimit(1)
+                        }
+                        .frame(width: Self.tile.width + 8)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(option.title)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+            .padding(4)
+        }
+    }
+
+    private func tilePicture(_ change: (inout ShareCardStyle) -> Void) -> some View {
+        var tileStyle = style
+        tileStyle.showsCode = false
+        change(&tileStyle)
+        let scale = Self.tile.width / ShareCard.size.width
+        return ShareCard(content: content, style: tileStyle, stickers: .constant([]))
+            .frame(width: ShareCard.size.width, height: ShareCard.size.height)
+            .scaleEffect(scale, anchor: .topLeading)
+            .frame(width: Self.tile.width, height: Self.tile.height, alignment: .topLeading)
+            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .drawingGroup()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    private var colours: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            AccentFamilyPicker(selection: colorName) { colorName = $0.name }
+            if colorName != SettingsStore.shared.accentName {
+                Button("Use my accent") { colorName = SettingsStore.shared.accentName }
+                    .font(.footnote.weight(.semibold))
+            }
+            Text("Mix")
                 .font(.caption2.weight(.semibold))
                 .textCase(.uppercase)
                 .foregroundStyle(.secondary)
-            content()
-        }
-    }
-
-    private func chipRow<Option: ShareCardOption>(
-        _ title: String, options: [Option], selected: Binding<String>
-    ) -> some View {
-        group(title) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(options) { option in
-                        chip(option.title, isSelected: selected.wrappedValue == option.rawValue) {
-                            selected.wrappedValue = option.rawValue
-                        }
-                    }
+            HStack(spacing: 12) {
+                ForEach(0..<ShareCardContent.paletteCount, id: \.self) { index in
+                    paletteSwatch(index)
                 }
             }
+        }
+        .padding(.horizontal, 2)
+    }
+
+    private func paletteSwatch(_ index: Int) -> some View {
+        let colors = ShareCardContent.palette(accent: style.color, index: index)
+        return Button { palette = index } label: {
+            HStack(spacing: 0) {
+                ForEach(colors.indices, id: \.self) { colors[$0] }
+            }
+            .frame(width: 34, height: 34)
+            .clipShape(Circle())
+            .overlay {
+                Circle().strokeBorder(palette % ShareCardContent.paletteCount == index ? Color.primary : Color.clear, lineWidth: 2)
+                    .padding(-4)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Mix \(index + 1)")
+        .accessibilityAddTraits(palette % ShareCardContent.paletteCount == index ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var stickerTray: some View {
+        if let earned {
+            if earned.isEmpty {
+                Text("Earn badges in Profile to unlock stickers.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 48), spacing: 8)], spacing: 8) {
+                        if !stickers.isEmpty {
+                            Button("Clear", role: .destructive) {
+                                withAnimation(.snappy(duration: 0.2)) { stickers.removeAll() }
+                            }
+                            .font(.footnote.weight(.semibold))
+                            .frame(width: 48, height: 48)
+                            .background(.quaternary, in: Circle())
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.red)
+                            .accessibilityLabel("Remove all stickers")
+                        }
+                        ForEach(earned, id: \.self) { badge in
+                            Button { addSticker(badge) } label: {
+                                Sticker(art: badge.art)
+                                    .frame(width: 42, height: 42)
+                                    .frame(width: 48, height: 48)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(ZoomPressStyle(scale: 0.9))
+                            .accessibilityLabel("Add \(badge.name) sticker")
+                        }
+                    }
+                    Text("\(earned.count) of \(badgeCount) badges earned. Earn more in Profile.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity)
         }
     }
 
@@ -212,7 +357,7 @@ struct ShareCardStudio: View {
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
-                .foregroundStyle(isSelected ? Color.white : Color.primary)
+                .foregroundStyle(isSelected ? SettingsStore.shared.accentColor.readableInk : Color.primary)
                 .background(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary), in: Capsule())
         }
         .buttonStyle(.plain)
@@ -225,98 +370,151 @@ struct ShareCardStudio: View {
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
-                .foregroundStyle(isOn.wrappedValue ? Color.white : Color.primary)
+                .foregroundStyle(isOn.wrappedValue ? SettingsStore.shared.accentColor.readableInk : Color.primary)
                 .background(isOn.wrappedValue ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary), in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isOn.wrappedValue ? .isSelected : [])
     }
 
-    private func paletteSwatch(_ index: Int) -> some View {
-        let colors = content.palette(index)
-        return Button { palette = index } label: {
-            Circle()
-                .fill(LinearGradient(colors: [colors[1], colors[0]], startPoint: .topLeading, endPoint: .bottomTrailing))
-                .frame(width: 30, height: 30)
-                .overlay {
-                    Circle().strokeBorder(palette == index ? Color.primary : Color.clear, lineWidth: 2)
-                        .padding(-3)
-                }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Colours \(index + 1)")
-        .accessibilityAddTraits(palette == index ? .isSelected : [])
-    }
+    // MARK: Actions bar
 
-    // MARK: Share
-
-    private func shareRow(code: UIImage?) -> some View {
+    private func actionBar(code: UIImage?) -> some View {
         HStack(spacing: 10) {
-            Button {
-                Task { await share(code: code) }
+            Menu {
+                Button("Copy Image", systemImage: "photo") { copyImage(code: code) }
+                if let link {
+                    Button("Copy Link", systemImage: "link") { copy(link) }
+                }
+            } label: {
+                menuLabel("Copy", systemImage: "doc.on.doc")
+            }
+            Menu {
+                Button("Save Image", systemImage: "photo") { Task { await saveImage(code: code) } }
+                Button("Save Video", systemImage: "video") { Task { await saveVideo(code: code) } }
+            } label: {
+                menuLabel("Save", systemImage: "square.and.arrow.down")
+            }
+            Menu {
+                Button("Share Image", systemImage: "photo") { sharesVideo = false; Task { await share(code: code) } }
+                Button("Share Video", systemImage: "video") { sharesVideo = true; Task { await share(code: code) } }
             } label: {
                 Group {
                     if let exportProgress {
                         ProgressView(value: exportProgress)
                             .progressViewStyle(.linear)
-                            .tint(.white)
-                            .padding(.horizontal, 20)
+                            .tint(SettingsStore.shared.accentColor.readableInk)
+                            .padding(.horizontal, 12)
                     } else {
-                        Label(exportsVideo ? "Share Video" : "Share", systemImage: "square.and.arrow.up")
+                        Label(notice ?? "Share", systemImage: notice == nil ? "square.and.arrow.up" : "checkmark")
                             .font(.headline)
                     }
                 }
-                .frame(maxWidth: .infinity)
+                .foregroundStyle(SettingsStore.shared.accentColor.readableInk)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .background(.tint, in: Capsule())
+            } primaryAction: {
+                Task { await share(code: code) }
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
             .disabled(exportProgress != nil)
+        }
+        .sensoryFeedback(.success, trigger: notice) { _, new in new != nil }
+    }
 
-            if let link = content.link(atLine: showsTimestamp) {
-                Button {
-                    presentShareSheet(items: [link])
-                } label: {
-                    Image(systemName: "link")
-                        .font(.headline)
-                        .frame(width: 30)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .accessibilityLabel("Share Link Only")
-            }
+    private func menuLabel(_ title: String, systemImage: String) -> some View {
+        HStack(spacing: 4) {
+            Label(title, systemImage: systemImage)
+            Image(systemName: "chevron.down")
+                .font(.caption2.weight(.bold))
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 14)
+        .frame(minHeight: 46)
+        .background(.quaternary, in: Capsule())
+    }
+
+    private func image(code: UIImage?) -> UIImage? {
+        ShareCard.render(content: content, style: style, stickers: stickers, code: code).map { UIImage(cgImage: $0) }
+    }
+
+    private func copyImage(code: UIImage?) {
+        guard let image = image(code: code) else { return }
+        UIPasteboard.general.image = image
+        show("Copied")
+    }
+
+    private func copy(_ link: URL) {
+        UIPasteboard.general.url = link
+        show("Copied")
+    }
+
+    private func saveImage(code: UIImage?) async {
+        guard let data = image(code: code)?.pngData() else { return }
+        await save { PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil) }
+    }
+
+    private func saveVideo(code: UIImage?) async {
+        guard let url = await exportVideo(code: code) else { return }
+        await save { _ = PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url) }
+    }
+
+    private func save(_ change: @escaping @Sendable () -> Void) async {
+        do {
+            try await PHPhotoLibrary.shared().performChanges(change)
+            show("Saved")
+        } catch {
+            Log.player.error("SHARE_CARD save to Photos failed: \(error)")
         }
     }
 
     private func share(code: UIImage?) async {
-        let link = content.link(atLine: showsTimestamp)
-        if exportsVideo {
-            exportProgress = 0
-            defer { exportProgress = nil }
-            do {
-                let url = try await ShareCardVideo.export(content: content, style: style, stickers: stickers, code: code) { progress in
-                    exportProgress = progress
-                }
-                presentShareSheet(items: [url])
-            } catch {
-                Log.player.error("SHARE_CARD video export failed: \(error)")
-                exportFailed = true
-            }
-        } else if let image = ShareCard.render(content: content, style: style, stickers: stickers, code: code) {
+        if sharesVideo {
+            guard let url = await exportVideo(code: code) else { return }
+            presentShareSheet(items: [url])
+        } else if let image = image(code: code) {
             // The link rides along as the message.
-            presentShareSheet(items: [UIImage(cgImage: image)] + (link.map { [$0.absoluteString] } ?? []))
+            presentShareSheet(items: [image] + (link.map { [$0.absoluteString] } ?? []))
         }
     }
 
-    // MARK: Actions
+    private func exportVideo(code: UIImage?) async -> URL? {
+        exportProgress = 0
+        defer { exportProgress = nil }
+        do {
+            return try await ShareCardVideo.export(content: content, style: style, stickers: stickers, code: code) { progress in
+                exportProgress = progress
+            }
+        } catch {
+            Log.player.error("SHARE_CARD video export failed: \(error)")
+            exportFailed = true
+            return nil
+        }
+    }
 
-    private func addSticker(_ emoji: String) {
+    /// A word in the Share button for a moment: "Copied", "Saved".
+    private func show(_ word: String) {
+        notice = word
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            if notice == word { notice = nil }
+        }
+    }
+
+    private func addSticker(_ badge: BadgeKind) {
         let spot = CGPoint(x: Double.random(in: 0.25...0.75), y: Double.random(in: 0.3...0.7))
         withAnimation(.spring(duration: 0.35, bounce: 0.4)) {
-            stickers.append(ShareCardSticker(emoji: emoji, position: spot))
+            stickers.append(ShareCardSticker(badge: badge, position: spot))
         }
     }
 
-    /// A random look: background, frame, text style and colours.
+    private func loadBadges() async {
+        let badges = await RecapService.lifetimeBadges()
+        earned = badges.filter(\.isUnlocked).map(\.kind)
+        badgeCount = badges.count
+    }
+
+    /// A random look: background, frame, text style and mix.
     private func shuffle() {
         guard exportProgress == nil else { return }
         withAnimation(.smooth(duration: 0.3)) {

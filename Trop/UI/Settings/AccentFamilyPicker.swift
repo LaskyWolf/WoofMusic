@@ -5,7 +5,7 @@
 
 import SwiftUI
 
-/// Nine family swatches; the family of `selection` opens underneath with every shade and its name.
+/// Twelve family swatches; the family of `selection` opens underneath with every shade and its name.
 /// Settings uses it for the app accent, the share card studio for the card's colour.
 struct AccentFamilyPicker: View {
     let selection: String
@@ -17,10 +17,10 @@ struct AccentFamilyPicker: View {
     var body: some View {
         let open = AccentPreset.family(of: selection)
         VStack(spacing: 12) {
-            HStack(spacing: 0) {
+            // Two rows of six: twelve swatches in one row don't fit a phone.
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 6), spacing: 10) {
                 ForEach(AccentPreset.families, id: \.first) { family in
                     familyButton(family, isOpen: family == open)
-                        .frame(maxWidth: .infinity)
                 }
             }
             tray(open)

@@ -62,16 +62,22 @@ struct ShareCardStyle: Equatable {
     var background = ShareCardBackground.glow
     var frame = ShareCardFrame.polaroid
     var text = ShareCardText.paper
-    /// Which of the cover's three palettes.
+    /// Which of the five palettes mixed from `colorName`.
     var palette = 0
+    /// The accent the palettes are mixed from. The studio starts on the app's accent.
+    var colorName = SettingsStore.shared.accentName
     var showsTimestamp = true
     var showsCode = false
+
+    var color: Color {
+        AccentPreset.all.first { $0.name == colorName }?.color ?? SettingsStore.shared.accentColor
+    }
 }
 
-/// An emoji on the card, placed by the user.
+/// An earned badge's sticker on the card, placed by the user.
 struct ShareCardSticker: Identifiable, Equatable {
     let id = UUID()
-    let emoji: String
+    let badge: BadgeKind
     /// Centre, as a fraction of the card's width and height.
     var position: CGPoint
     var scale: CGFloat = 1
@@ -85,12 +91,9 @@ struct ShareCardContent {
     let title: String
     let artist: String
     let cover: UIImage?
-    let colors: [Color]
     /// Where the first picked line starts, in seconds; nil for a song card.
     let startTime: TimeInterval?
     let videoId: String?
-
-    static let paletteCount = 3
 
     /// The song link; with `atLine`, it starts playback at the first picked line.
     func link(atLine: Bool) -> URL? {
@@ -100,15 +103,21 @@ struct ShareCardContent {
         return URL(string: address)
     }
 
-    /// Three colours from the cover, rotated so each palette leads with a different one.
-    func palette(_ index: Int) -> [Color] {
-        var base = colors.isEmpty ? [Color(red: 0.23, green: 0.16, blue: 0.42), Color(red: 1, green: 0.54, blue: 0.36)] : colors
-        while base.count < 3 {
-            base.append(base[base.count - 1].mix(with: .white, by: 0.35))
+    static let paletteCount = 5
+
+    /// Three colours mixed from `accent`: its deep, dark, light and pale shades in five combinations.
+    static func palette(accent: Color, index: Int) -> [Color] {
+        let deep = accent.mix(with: .black, by: 0.7)
+        let dark = accent.mix(with: .black, by: 0.4)
+        let light = accent.mix(with: .white, by: 0.35)
+        let pale = accent.mix(with: .white, by: 0.75)
+        switch index % paletteCount {
+        case 0: return [deep, accent, light]
+        case 1: return [dark, light, pale]
+        case 2: return [deep, dark, accent]
+        case 3: return [accent, light, pale]
+        default: return [deep, accent, pale]
         }
-        let three = Array(base.prefix(3))
-        let shift = index % 3
-        return Array(three[shift...] + three[..<shift])
     }
 }
 
@@ -131,7 +140,7 @@ struct ShareCard: View {
     static let ink = Color(red: 0.11, green: 0.08, blue: 0.13)
 
     var body: some View {
-        let colors = content.palette(style.palette)
+        let colors = ShareCardContent.palette(accent: style.color, index: style.palette)
         VStack(spacing: 0) {
             ShareCardFrameView(content: content, kind: style.frame, colors: colors, phase: phase)
                 .padding(.top, 52)
@@ -249,9 +258,8 @@ private struct ShareCardStickerView: View {
     var body: some View {
         // A gentle wiggle, twice per loop.
         let wiggle = sin(phase * 4 * .pi + sticker.tilt) * 6
-        Text(verbatim: sticker.emoji)
-            .font(.system(size: 52 * sticker.scale))
-            .shadow(color: .black.opacity(0.3), radius: 3, y: 2)
+        Sticker(art: sticker.badge.art)
+            .frame(width: 60 * sticker.scale, height: 60 * sticker.scale)
             .rotationEffect(.degrees(sticker.tilt + wiggle))
             // Before position: after it, the view is card-sized and the gestures miss.
             .contentShape(Rectangle())
@@ -259,7 +267,7 @@ private struct ShareCardStickerView: View {
             .gesture(drag.simultaneously(with: pinch), including: editScale == nil ? .none : .all)
             .allowsHitTesting(editScale != nil)
             .position(x: sticker.position.x * ShareCard.size.width, y: sticker.position.y * ShareCard.size.height)
-            .accessibilityLabel("Sticker \(sticker.emoji)")
+            .accessibilityLabel("\(sticker.badge.name) sticker")
             .accessibilityAction(named: "Remove", onRemove)
     }
 

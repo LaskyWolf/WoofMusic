@@ -459,7 +459,8 @@ extension PlayerController {
             }
         }
         if settings.audioNormalization, let loudness, loudness.isFinite {
-            let gain = max(-12, min(12, -14 - loudness))
+            // YouTube gives loudness relative to its target: only louder songs are turned down.
+            let gain = min(0, -loudness)
             filters.append("volume=\(Self.fmt(gain))dB")
         }
         return filters

@@ -52,9 +52,42 @@ final class MusicVideos {
         if let other = counterparts[song.videoId], showsVideo(song) || !isVideo(song) {
             showsPicture = true
             NowPlaying.shared.replaceCurrent(with: other)
+            if !isVideo(song) { checkRecording(of: song, video: other) }
         } else {
             showsPicture.toggle()
         }
+    }
+
+    /// Unpairs `videoId` and its counterpart, which stay searched.
+    func forget(_ videoId: String) {
+        if let other = counterparts.removeValue(forKey: videoId) {
+            counterparts[other.videoId] = nil
+        }
+    }
+
+    /// Same names can still be another recording, such as a different mix. The start of both
+    /// audios is compared: when they don't line up, the pair is forgotten and, if the video
+    /// still plays in the song's place, the song comes back. When the audio can't be
+    /// measured, the video stays.
+    private func checkRecording(of song: SongItem, video: SongItem) {
+        Task {
+            guard let linesUp = await Self.linesUp(songId: song.videoId, videoId: video.videoId), !linesUp else { return }
+            forget(video.videoId)
+            if NowPlaying.shared.currentSong?.videoId == video.videoId {
+                NowPlaying.shared.replaceCurrent(with: song)
+            }
+        }
+    }
+
+    /// Whether the song is heard in the video's audio; nil when either can't be decoded.
+    private nonisolated static func linesUp(songId: String, videoId: String) async -> Bool? {
+        async let songSource = Crossfade.source(for: songId)
+        async let videoSource = Crossfade.source(for: videoId)
+        guard let songURL = await songSource?.url, let videoURL = await videoSource?.url else { return nil }
+        async let songSamples = Crossfade.decode(url: songURL, seconds: 60, fromEnd: false)
+        async let videoSamples = Crossfade.decode(url: videoURL, seconds: 140, fromEnd: false)
+        guard let song = await songSamples, let video = await videoSamples else { return nil }
+        return TrackAnalyzer.versionOffset(song: song, video: video) != nil
     }
 
     /// Looks up the song's type when its row didn't have one, then its other version.

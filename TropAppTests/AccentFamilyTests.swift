@@ -11,7 +11,7 @@ final class AccentFamilyTests: XCTestCase {
     }
 
     func testFindsTheFamilyOfAnAccent() {
-        XCTAssertEqual(AccentPreset.family(of: "Sakura").map(\.name), ["Pink", "Sakura", "Rose"])
+        XCTAssertEqual(AccentPreset.family(of: "Sakura").map(\.name), ["Pink", "Sakura", "Rose", "Bubblegum", "Blush"])
         XCTAssertEqual(AccentPreset.family(of: "Default Blue").first?.name, "Default Blue")
     }
 

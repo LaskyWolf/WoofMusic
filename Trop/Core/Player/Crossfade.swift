@@ -643,7 +643,7 @@ final class Crossfade {
     }
 
     /// Decodes `seconds` of audio at the start or end of `url` to mono floats.
-    private nonisolated static func decode(url: String, seconds: Double, fromEnd: Bool) async -> [Float]? {
+    nonisolated static func decode(url: String, seconds: Double, fromEnd: Bool) async -> [Float]? {
         let output = FileManager.default.temporaryDirectory
             .appendingPathComponent("crossfade-\(UUID().uuidString).raw")
         defer { try? FileManager.default.removeItem(at: output) }

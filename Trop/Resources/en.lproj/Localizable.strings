@@ -45,6 +45,7 @@
 "Button 2" = "Button 2";
 "Buttons" = "Buttons";
 "Cancel" = "Cancel";
+"Cancel Download" = "Cancel Download";
 "Center" = "Center";
 "Choose how the app follows your device appearance." = "Choose how the app follows your device appearance.";
 "Choose which library sections sync from your YouTube Music account." = "Choose which library sections sync from your YouTube Music account.";
@@ -158,6 +159,7 @@
 "More options" = "More options";
 "Most Relevant" = "Most Relevant";
 "My Top 100" = "My Top 100";
+"Name" = "Name";
 "New Playlist" = "New Playlist";
 "New playlist" = "New playlist";
 "New releases" = "New releases";
@@ -214,6 +216,7 @@
 "Re-sync" = "Re-sync";
 "Recently Added" = "Recently Added";
 "Recently Played" = "Recently Played";
+"Recently saved" = "Recently saved";
 "Recently searched" = "Recently searched";
 "Region" = "Region";
 "Remove" = "Remove";
@@ -287,6 +290,7 @@
 "Tracks" = "Tracks";
 "Treble Boost" = "Treble Boost";
 "Treble Reducer" = "Treble Reducer";
+"Try Again" = "Try Again";
 "Try again later." = "Try again later.";
 "URL" = "URL";
 "Unlike" = "Unlike";

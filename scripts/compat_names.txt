@@ -71,6 +71,7 @@ settings.lastRadioLimit
 settings.lastRadioStyle
 settings.leftHandedTabBar
 settings.libraryLayout
+settings.librarySort
 settings.listenTogetherServerURL
 settings.listenTogetherUsername
 settings.lyricsAlignment

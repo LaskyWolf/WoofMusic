@@ -186,6 +186,18 @@ struct SearchResultsView: View {
                         .padding(.bottom, DesignTokens.sectionGap)
                 }
 
+                if viewModel.heroArtist != nil, viewModel.selectedSectionFilter == nil, !viewModel.heroRelated.isEmpty {
+                    // Same title and box as the artist page's shelf of these artists.
+                    Text("Fans Also Like".localized)
+                        .font(.headline)
+                        .fontWeight(.bold)
+                        .padding(.horizontal, DesignTokens.screenHPadding)
+                        .padding(.vertical, 8)
+                        .padding(.bottom, DesignTokens.titleContentGap)
+                    artistCarousel(items: viewModel.heroRelated.map(YTItem.artist))
+                    Color.clear.frame(height: DesignTokens.sectionGap)
+                }
+
                 ForEach(viewModel.filteredResults) { section in
                     sectionHeader(section.title)
 

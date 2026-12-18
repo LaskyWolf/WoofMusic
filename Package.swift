@@ -63,6 +63,7 @@ let package = Package(
                 "Trop/Core/Search/SearchParser.swift",
                 "Trop/Core/Downloads/DownloadFiles.swift",
                 "Trop/Core/Downloads/LocalSong.swift",
+                "Trop/Core/Library/LibrarySort.swift",
                 "Trop/Core/Library/PlaylistReorder.swift",
                 "Trop/Core/Player/RadioOptions.swift",
                 "Trop/Core/Player/RadioParser.swift",
@@ -76,7 +77,7 @@ let package = Package(
                 "Trop/Core/Player/VideoMatch.swift"
             ]
         ),
-        .testTarget(name: "TropLogicTests", dependencies: ["TropLogic"], path: "TropTests"),
+        .testTarget(name: "TropLogicTests", dependencies: ["TropLogic"], path: "TropTests", exclude: ["Fixtures"]),
     ],
     swiftLanguageModes: [.v5]
 )
