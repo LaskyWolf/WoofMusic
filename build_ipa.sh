@@ -265,13 +265,20 @@ fi
 if [ "${RUN_APP_TESTS:-0}" = "1" ]; then
     SIMULATOR_ID="$(xcrun simctl list devices available iPhone -j | python3 -c \
         'import json,sys; print(next(d["udid"] for r, ds in json.load(sys.stdin)["devices"].items() if "iOS" in r for d in ds))')"
-    xcodebuild -project "$WORKING_LOCATION/$PROJECT_NAME.xcodeproj" \
+    RESULT_BUNDLE="$DERIVED_DATA_PATH/AppTests.xcresult"
+    rm -rf "$RESULT_BUNDLE"
+    if ! xcodebuild -project "$WORKING_LOCATION/$PROJECT_NAME.xcodeproj" \
         -scheme "$PROJECT_NAME" \
         -configuration Debug \
         -derivedDataPath "$DERIVED_DATA_PATH" \
         -destination "id=$SIMULATOR_ID" \
+        -resultBundlePath "$RESULT_BUNDLE" \
         test \
-        SKIP_SWIFTLINT=YES CODE_SIGNING_ALLOWED=NO
+        SKIP_SWIFTLINT=YES CODE_SIGNING_ALLOWED=NO; then
+        # xcodebuild's log names failing tests but not why: print each failure's messages.
+        xcrun xcresulttool get test-results tests --path "$RESULT_BUNDLE" | python3 "$WORKING_LOCATION/scripts/print_test_failures.py"
+        exit 1
+    fi
     exit
 fi
 

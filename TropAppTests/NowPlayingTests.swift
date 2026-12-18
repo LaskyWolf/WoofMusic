@@ -41,4 +41,11 @@ final class NowPlayingTests: XCTestCase {
         XCTAssertTrue(url.hasPrefix("https://"))
         XCTAssertTrue(url.contains("abc123"))
     }
+
+    func testPreviousRestartsAfterFiveSecondsOrOnTheFirstSong() {
+        XCTAssertFalse(NowPlaying.previousRestarts(at: 3, hasPrevious: true))
+        XCTAssertFalse(NowPlaying.previousRestarts(at: 5, hasPrevious: true))
+        XCTAssertTrue(NowPlaying.previousRestarts(at: 5.1, hasPrevious: true))
+        XCTAssertTrue(NowPlaying.previousRestarts(at: 0, hasPrevious: false))
+    }
 }

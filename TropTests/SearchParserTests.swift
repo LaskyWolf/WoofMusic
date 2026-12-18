@@ -109,4 +109,18 @@ final class SearchParserTests: XCTestCase {
         }
         XCTAssertNil(topItem("Unknown", nav: page("ZZ1")))
     }
+
+    func testSongsUnderTheArtistCardCarryThatArtist() {
+        let song: [String: Any] = ["musicResponsiveListItemRenderer": [
+            "videoId": "v1",
+            "flexColumns": [["musicResponsiveListItemFlexColumnRenderer": ["text": ["runs": [["text": "Night Drive"]]]]]]
+        ]]
+        var artist = card("Mira", nav: ["browseEndpoint": ["browseId": "UC1"]])
+        var shelf = artist["musicCardShelfRenderer"] as? [String: Any] ?? [:]
+        shelf["contents"] = [song]
+        artist["musicCardShelfRenderer"] = shelf
+        let items = SearchParser.parseSearchResults(from: tabbed([artist])).first?.items ?? []
+        guard items.count == 2, case .song(let track) = items[1] else { return XCTFail("expected the artist and a song") }
+        XCTAssertEqual(track.artists, [YTArtist(name: "Mira", id: "UC1")])
+    }
 }

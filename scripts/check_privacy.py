@@ -65,7 +65,7 @@ final class SecureStore {
     func delete(for key: String) throws { Self.values.removeValue(forKey: key) }
 }
 '''
-source = (ROOT / "Trop/LastFM/LastFMTokenStore.swift").read_text()
+source = (ROOT / "Trop/Core/Integrations/LastFM/LastFMTokenStore.swift").read_text()
 # Only visibility changes: exercise the actual production implementation in isolation.
 source = source.replace("private init()", "init()")
 checks = r'''

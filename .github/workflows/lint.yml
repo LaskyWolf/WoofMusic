@@ -10,13 +10,11 @@ on:
 
 jobs:
   lint:
-    runs-on: macos-latest
+    # Linting needs no Xcode, and Linux runners don't queue like macOS ones.
+    runs-on: ubuntu-latest
+    container: ghcr.io/realm/swiftlint:0.65.1
     steps:
       - uses: actions/checkout@v5
-
-
-      - name: Install SwiftLint
-        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install swiftlint
 
 
       - name: Run SwiftLint

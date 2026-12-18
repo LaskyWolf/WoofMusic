@@ -73,6 +73,7 @@ final class PlaylistDetailViewTests: XCTestCase {
     func testLoadingPageRenders() {
         let page = NavigationStack { PlaylistDetailView(autoPlaylistRoute: .likedSongs) }
             .environment(SettingsStore(saved: nil))
+            .environment(MiniPlayerScrollState())
         XCTAssertNotNil(ImageRenderer(content: page.frame(width: 390, height: 300)).uiImage)
     }
 }

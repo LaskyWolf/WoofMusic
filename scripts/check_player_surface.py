@@ -99,6 +99,10 @@ import UIKit
     func playNext() {}
     func playPrevious() {}
 }
+/// The real one lives with the Cast code, which this check doesn't build.
+struct PlayerAirPlayControl: View {
+    var body: some View { Image(systemName: "airplayaudio").frame(width: 44, height: 44) }
+}
 @Observable @MainActor final class AppRouter {
     static let shared = AppRouter()
     var playerCollapseToken = 0
@@ -111,7 +115,7 @@ import UIKit
 @MainActor enum QuickAction {
     static func performPending() {}
 }
-struct HomeScreenView: View {
+struct HomeView: View {
     var body: some View {
         NavigationStack {
             List(0..<30) { index in
@@ -123,9 +127,9 @@ struct HomeScreenView: View {
         }
     }
 }
-typealias LibraryView = HomeScreenView
-typealias ExploreView = HomeScreenView
-typealias SearchView = HomeScreenView
+typealias LibraryView = HomeView
+typealias ExploreView = HomeView
+typealias SearchView = HomeView
 struct MiniPlayerBarView: View {
     var onExpand: () -> Void
     var isTransitioning: Bool
@@ -152,7 +156,7 @@ struct FullPlayerView: View {
             Text("Surface continuity").font(.title.bold())
             Text("Offline simulator check")
             ProgressBar(progress: $progress, accentColor: .white, isPlaying: false, onEditingChanged: { _ in })
-            PlaybackControlsRow(isPlaying: false, hasPrevious: true, hasNext: true,
+            PlaybackControlsRow(isPlaying: false, hasNext: true,
                                 onPrevious: {}, onPlayPause: {}, onNext: {})
             Button("Close", action: onCollapse)
             Spacer()
@@ -241,12 +245,12 @@ try:
             "CFBundleVersion": "1", "CFBundleShortVersionString": "1.0",
             "MinimumOSVersion": "26.2", "UILaunchScreen": {},
         }))
-        host = (root / "Trop/ContentView.swift").read_text().split("#Preview")[0]
+        host = (root / "Trop/UI/App/ContentView.swift").read_text().split("#Preview")[0]
         (work / "ContentView.swift").write_text(host)
         (work / "Fixture.swift").write_text(fixture)
         sdk = run("xcrun", "--sdk", "iphonesimulator", "--show-sdk-path")
-        sources = [work / "Fixture.swift", work / "ContentView.swift", root / "Trop/Components/PressFeedback.swift", root / "Trop/Components/GlyphMotion.swift", root / "Trop/Utilities/Haptics.swift"] + [
-            root / "Trop/Audio" / name for name in ["MiniPlayerScrollState.swift", "PlayerTrackSwipeGesture.swift", "PlayerComponents.swift", "AnimatedSkipLabel.swift"]
+        sources = [work / "Fixture.swift", work / "ContentView.swift", root / "Trop/UI/Design/PressFeedback.swift", root / "Trop/UI/Design/GlyphMotion.swift", root / "Trop/Core/Platform/Haptics.swift", root / "Trop/UI/App/TabIconMotion.swift"] + [
+            root / "Trop/UI/Player" / name for name in ["MiniPlayerScrollState.swift", "PlayerTrackSwipeGesture.swift", "PlayerComponents.swift", "AnimatedSkipLabel.swift"]
         ]
         run("xcrun", "--sdk", "iphonesimulator", "swiftc", "-parse-as-library", "-sdk", sdk,
             "-target", f"{platform.machine()}-apple-ios26.2-simulator", *sources, "-o", app / "SurfaceCheck")

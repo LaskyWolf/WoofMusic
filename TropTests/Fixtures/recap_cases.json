@@ -1,0 +1,74 @@
+{
+  "_about": "One account's plays, as Woof Cloud week blobs (docs/play-sync.md). Both apps load them and must show these Recap numbers for the month. The Oct 31 play is outside the month.",
+  "timeZone": "UTC",
+  "month": "2026-11",
+  "weeks": [
+    {
+      "week": 2965,
+      "plays": {
+        "1793487600000 a": 999000,
+        "1793613600000 a": 180000,
+        "1793700000000 a": 120000
+      },
+      "songs": {
+        "a": {
+          "title": "Night Drive",
+          "artist": "Pup",
+          "duration": 200
+        }
+      }
+    },
+    {
+      "week": 2966,
+      "plays": {
+        "1794218400000 b": 600000
+      },
+      "songs": {
+        "b": {
+          "title": "Long Walk",
+          "artist": "Oto",
+          "duration": 620
+        }
+      }
+    },
+    {
+      "week": 2968,
+      "plays": {
+        "1795176000000 b": 300000,
+        "1795608000000 c": 240000
+      },
+      "songs": {
+        "b": {
+          "title": "Long Walk",
+          "artist": "Oto",
+          "duration": 620
+        },
+        "c": {
+          "title": "Tail Spin",
+          "artist": "Pup",
+          "duration": 250
+        }
+      }
+    }
+  ],
+  "expected": {
+    "totalMinutes": 24,
+    "plays": 5,
+    "weeklyMinutes": [
+      5,
+      10,
+      5,
+      4
+    ],
+    "topArtists": [
+      {
+        "name": "Oto",
+        "minutes": 15
+      },
+      {
+        "name": "Pup",
+        "minutes": 9
+      }
+    ]
+  }
+}

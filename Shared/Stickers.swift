@@ -23,6 +23,13 @@ struct StickerArt {
         line("M21 38Q20 26 32 23", 0xffc2d1, 7),
     ])
 
+    /// A ribbon bookmark: saved to the library.
+    static let bookmark = StickerArt(parts: [
+        fill("M29 9L71 9Q80 9 80 18L80 89Q80 93 76 91L50 72L24 91Q20 93 20 89L20 18Q20 9 29 9Z", 0xffb020),
+        line("M73 22L73 79", 0xe08600, 6),
+        line("M30 20L30 46", 0xffe7a3, 7),
+    ])
+
     static let clock = StickerArt(parts: [
         line("M27 81L20 90M73 81L80 90", 0xd18b00, 15),
         dot(50, 48, 44, 0xffbe0b),
@@ -51,6 +58,15 @@ struct StickerArt {
         fill("M24 39L76 39L50 62Z", 0xa884ff),
         line("M24 39L76 39L50 62Z", 0xa884ff, 14),
         line("M43 18L43 34", 0xdfd1ff, 6.5),
+    ])
+
+    /// Four toes and a pad: the share card's Paws look and its footer. Usually drawn in one colour.
+    static let paw = StickerArt(parts: [
+        dot(22, 41, 11, 0x45bfb3),
+        dot(39, 22, 12, 0x45bfb3),
+        dot(61, 22, 12, 0x45bfb3),
+        dot(78, 41, 11, 0x45bfb3),
+        fill("M50 50C66 50 80 66 80 78C80 90 70 94 62 92C56 91 54 88 50 88C46 88 44 91 38 92C30 94 20 90 20 78C20 66 34 50 50 50Z", 0x45bfb3),
     ])
 
     static let pin = StickerArt(parts: [
@@ -141,6 +157,11 @@ extension GraphicsContext {
         draw(PupBrush(context: self))
     }
 
+    /// The sticker all in `color`, with its white edge.
+    func drawSticker(_ art: StickerArt, color: Color) {
+        drawSticker(edge: StickerArt.edge) { art.draw(with: $0, color: color) }
+    }
+
     func drawSticker(_ art: StickerArt) {
         drawSticker(edge: StickerArt.edge) { art.draw(with: $0) }
     }
@@ -160,6 +181,7 @@ struct Sticker: View {
     let art: StickerArt
     /// Only its shape in grey, like an empty place in a sticker album.
     var isMissing = false
+    var missingColor = Color(.systemGray4)
 
     /// Room round the 100 by 100 drawing for its white edge. A Canvas cuts off what's outside it.
     private static let margin: CGFloat = 10
@@ -170,11 +192,37 @@ struct Sticker: View {
             context.scaleBy(x: scale, y: scale)
             context.translateBy(x: Self.margin, y: Self.margin)
             if isMissing {
-                art.draw(with: PupBrush(context: context), color: Color(.systemGray4))
+                art.draw(with: PupBrush(context: context), color: missingColor)
             } else {
                 context.drawSticker(art)
             }
         }
         .stickerShadow(isOn: !isMissing)
+    }
+}
+
+/// A button's sticker, such as Like or Save: its empty place until it's chosen, then it springs in.
+struct VoteSticker: View {
+    let art: StickerArt
+    let isOn: Bool
+    /// Stronger than an album's empty place, so it still reads as a button.
+    var emptyColor = Color(.systemGray3)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var animation: Animation {
+        if reduceMotion { return .easeOut(duration: 0.15) }
+        return isOn ? .spring(duration: 0.45, bounce: 0.55) : .easeOut(duration: 0.2)
+    }
+
+    var body: some View {
+        ZStack {
+            Sticker(art: art, isMissing: true, missingColor: emptyColor)
+            Sticker(art: art)
+                .scaleEffect(isOn || reduceMotion ? 1 : 0.3)
+                .rotationEffect(.degrees(isOn || reduceMotion ? 0 : -20))
+                .opacity(isOn ? 1 : 0)
+        }
+        .animation(animation, value: isOn)
+        .accessibilityHidden(true)
     }
 }

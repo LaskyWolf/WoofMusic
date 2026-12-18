@@ -76,8 +76,12 @@ final class YTItemTests: XCTestCase {
         }
         let cases: [(String, String?)] = [
             (#"{"text":"A","navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_x"}}}"#, "MPREb_x"),
-            (#"{"text":"A","navigationEndpoint":{"browseEndpoint":{"browseId":"OLAK5uy_a","browseEndpointContextSupportedConfigs":{"browseEndpointContextMusicConfig":{"pageType":"MUSIC_PAGE_TYPE_ALBUM"}}}}}"#, "OLAK5uy_a"),
-            (#"{"text":"B","navigationEndpoint":{"browseEndpoint":{"browseId":"UCabc","browseEndpointContextSupportedConfigs":{"browseEndpointContextMusicConfig":{"pageType":"MUSIC_PAGE_TYPE_ARTIST"}}}}}"#, nil),
+            (#"{"text":"A","navigationEndpoint":{"browseEndpoint":{"browseId":"OLAK5uy_a","# +
+             #""browseEndpointContextSupportedConfigs":{"browseEndpointContextMusicConfig":{"pageType":"MUSIC_PAGE_TYPE_ALBUM"}}}}}"#,
+             "OLAK5uy_a"),
+            (#"{"text":"B","navigationEndpoint":{"browseEndpoint":{"browseId":"UCabc","# +
+             #""browseEndpointContextSupportedConfigs":{"browseEndpointContextMusicConfig":{"pageType":"MUSIC_PAGE_TYPE_ARTIST"}}}}}"#,
+             nil),
             (#"{"text":"3:45"}"#, nil),
             (#"{"text":"S","navigationEndpoint":{"watchEndpoint":{"videoId":"abc"}}}"#, nil)
         ]

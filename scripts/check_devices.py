@@ -12,9 +12,14 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 
 
+def read(pattern: str) -> str:
+    """A file, or every file matching a glob, as one text."""
+    return "\n".join(p.read_text() for p in sorted(root.glob(pattern)))
+
+
 def function(file: str, start: str) -> str:
     """The code of the method that starts like this, without its comments."""
-    code = re.search(rf"^    (?:private )?func {re.escape(start)}.*?^    }}$", (root / file).read_text(), re.M | re.S)
+    code = re.search(rf"^    (?:private )?func {re.escape(start)}.*?^    }}$", read(file), re.M | re.S)
     assert code, f"{file} has no {start}"
     return re.sub(r"//.*", "", code[0])
 
@@ -23,9 +28,9 @@ def in_order(code: str, *parts: str) -> bool:
     return re.search(".*".join(map(re.escape, parts)), code, re.S) is not None
 
 
-devices = "Trop/Devices/Devices.swift"
-now_playing = "Trop/Audio/NowPlaying.swift"
-player = "Trop/Audio/PlayerController/PlayerController.swift"
+devices = "Trop/Core/Sync/Devices.swift"
+now_playing = "Trop/Core/Player/NowPlaying*.swift"
+player = "Trop/Core/Player/PlayerController*.swift"
 times = dict(re.findall(r"let (\w+(?:Time|Interval)) = Duration\.seconds\((\d+)\)", (root / devices).read_text()))
 rules = {"answerTime": 15, "movingTime": 30, "arrivalTime": 25, "movedInterval": 3, "movedTime": 60, "sentTime": 90,
          "checkTime": 5, "stayTime": 25}
@@ -48,10 +53,10 @@ assert in_order(
     function(devices, "leaveSoon("), "beginBackgroundTask", "leave()", "endBackgroundTime()", "leaving = Task"
 ), "the background time must end when iOS says so"
 assert "sentMessage(id, to: device)" in function(devices, "showFailure("), "an unknown `failed` must be ignored"
-session = (root / "Trop/Devices/SessionSync.swift").read_text()
+session = (root / "Trop/Core/Sync/SessionSync.swift").read_text()
 assert "interval = Duration.seconds(5 * 60)" in session, "a playing session must be saved at most every 5 minutes"
 assert "newAt(after: [last, unsaved]" in session, "two sessions must not get the same `at`"
-assert "Devices.shared.isArriving" in (root / "Trop/Audio/Crossfade.swift").read_text(), "no crossfade during a move"
+assert "Devices.shared.isArriving" in (root / "Trop/Core/Player/Crossfade.swift").read_text(), "no crossfade during a move"
 assert in_order(
     function(now_playing, "stopped("), "Devices.shared.arrivalFailed", "return", "playAfterEnd("
 ) and in_order(
@@ -60,11 +65,11 @@ assert in_order(
 for name in ("setPaused(_ paused:", "stop()"):
     assert "wasPlayingBeforeInterruption = false" in function(player, name), "a paused song must stay paused after a call"
 assert in_order(
-    re.search(r"func handleFileLoaded\(.*?\n    }\n", (root / player).read_text(), re.S)[0],
+    re.search(r"func handleFileLoaded\(.*?\n    }\n", read(player), re.S)[0],
     "Task { @MainActor", "entry >= self.lastEntry", "return", "self.pendingVideoId", "self.unpauseIfWanted()", "isLoadingTrack = false"
 ) and "desiredPlaying" in function(player, "unpauseIfWanted("), "a late event must not count as the next song's, and a pause must not be undone"
 assert in_order(
-    re.search(r"    @MainActor\n.*?func resolveAndPlay\(.*?\n    }\n", (root / "Trop/Audio/PlaybackManager.swift").read_text(), re.S)[0],
+    re.search(r"    @MainActor\n.*?func resolveAndPlay\(.*?\n    }\n", (root / "Trop/Core/Player/PlaybackManager.swift").read_text(), re.S)[0],
     "pausedWhileLoading = startsPaused", "await"
 ), "a pause must not be lost when a song starts loading"
 assert in_order(
@@ -246,5 +251,5 @@ print("PASS: what the bar shows")
 '''
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory) / "main.swift"
-    path.write_text((root / "Trop/Devices/DeviceMessage.swift").read_text() + stubs + checks)
+    path.write_text((root / "Trop/Core/Sync/DeviceMessage.swift").read_text() + stubs + checks)
     subprocess.run([swift, str(path)], cwd=directory, check=True)
