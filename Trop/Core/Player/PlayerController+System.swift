@@ -167,6 +167,7 @@ extension PlayerController {
             MPNowPlayingInfoPropertyPlaybackQueueCount: np.queueSongs.count
         ]
         if duration > 0 { info[MPMediaItemPropertyPlaybackDuration] = duration }
+        info[MPNowPlayingInfoPropertyIsLiveStream] = PlayerController.shared.isLiveStream
         if let image = np.thumbnailUIImage {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
         }
@@ -200,6 +201,11 @@ extension PlayerController {
         let np = NowPlaying.shared
         // While a song loads, mpv may still report the one before it.
         guard let props = playbackProgress(), props.dur > 0, !np.isLoadingTrack else {
+            // A live stream has no length, but its position still moves.
+            if isLiveStream, !np.isLoadingTrack, let position = playbackProgress()?.pos {
+                np.currentTime = position
+                lastProgress = (position, Date())
+            }
             // Nothing is loaded after the last song, and the lock screen must stop counting.
             if !onlyIfDrifted, !nowPlayingInfo.isEmpty {
                 nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = Self.playbackRate(np)
@@ -236,9 +242,10 @@ extension PlayerController {
             let progress = cast.position()
             return (progress.dur, progress.pos)
         }
+        let isLive = isLiveStream
         return withMpv { mpv in
             var dur = Double(0)
-            mpv_get_property(mpv, "duration", MPV_FORMAT_DOUBLE, &dur)
+            if !isLive { mpv_get_property(mpv, "duration", MPV_FORMAT_DOUBLE, &dur) }
             var pos = Double(0)
             mpv_get_property(mpv, "time-pos", MPV_FORMAT_DOUBLE, &pos)
             return (dur, pos)

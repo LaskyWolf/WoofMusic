@@ -8,7 +8,7 @@ let package = Package(
     platforms: [.macOS(.v15)],
     dependencies: [
         // The same YouTube client the app uses, at the version the Xcode project resolves.
-        .package(url: "https://github.com/SwiftyMedia/SwiftyTube.git", exact: "0.1.5"),
+        .package(url: "https://github.com/SwiftyMedia/SwiftyTube.git", exact: "0.1.7"),
     ],
     targets: [
         .target(

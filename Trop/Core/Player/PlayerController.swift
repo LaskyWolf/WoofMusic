@@ -49,6 +49,8 @@ final class PlayerController {
         set { videoIds.withLock { $0.pending = newValue } }
     }
     var currentLoudnessDb: Double?
+    /// The playing stream is live: mpv's duration is only what it has buffered, so none is shown.
+    var isLiveStream = false
     /// Beat length the playing deck's echo filter was built for; nil when
     /// the song's tempo was unknown when it started.
     private(set) var currentEchoDelay: Double?
@@ -85,7 +87,7 @@ final class PlayerController {
 
     var currentTime: TimeInterval { doubleProperty("time-pos") }
 
-    var duration: TimeInterval { doubleProperty("duration") }
+    var duration: TimeInterval { isLiveStream ? 0 : doubleProperty("duration") }
 
     /// Whether it really plays: it isn't loading, seeking, buffering or paused.
     var isAudible: Bool {
@@ -143,7 +145,8 @@ extension PlayerController {
         duration: TimeInterval? = nil,
         artists: [YTArtist] = [],
         loudnessDb: Double? = nil,
-        thumbnailUrl: String? = nil
+        thumbnailUrl: String? = nil,
+        isLive: Bool = false
     ) async {
         playGeneration &+= 1
         let generation = playGeneration
@@ -183,6 +186,7 @@ extension PlayerController {
         guard generation == playGeneration else { return }
         applyPlaybackSettings()
 
+        isLiveStream = isLive
         pendingVideoId = videoId
         Log.player.info(
             "TRANSITION play videoId=\(videoId ?? "nil") isNewSong=\(isNewSong)"
@@ -587,6 +591,7 @@ extension PlayerController {
         currentVideoId = videoId
         pendingVideoId = nil
         currentLoudnessDb = loudness
+        isLiveStream = false
         currentEchoDelay = echoDelay
         // The mix eases the new deck to 1×.
         PlaybackSpeed.shared.select(videoId: videoId, podcastId: nil)

@@ -60,8 +60,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/SwiftyMedia/SwiftyTube.git",
       "state" : {
-        "revision" : "546bb304ba26255bbe90c8d2bdd1bc4dae423cc8",
-        "version" : "0.1.5"
+        "revision" : "73f701f185f4224d7028fcf206305a745897f59c",
+        "version" : "0.1.7"
       }
     }
   ],

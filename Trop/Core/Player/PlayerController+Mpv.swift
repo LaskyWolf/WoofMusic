@@ -254,6 +254,7 @@ extension PlayerController {
             let newDur: Double = prop.data?.load(as: Double.self) ?? 0
             if newDur > 0 {
                 Task { @MainActor in
+                    guard !self.isLiveStream else { return }
                     NowPlaying.shared.duration = newDur
                     self.setNowPlayingMetadata()
                 }

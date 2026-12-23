@@ -52,8 +52,9 @@ func presentShareSheet(items: [Any], afterDismiss dismiss: (() -> Void)? = nil) 
 }
 
 extension URL {
+    /// The link takes the bare id: with the "VL" of a browse id, YouTube Music opens Home.
     static func playlistShareURL(id: String) -> URL? {
-        URL(string: "https://music.youtube.com/playlist?list=\(id)")
+        URL(string: "https://music.youtube.com/playlist?list=\(LibraryBrowseParser.normalizePlaylistId(id))")
     }
 }
 

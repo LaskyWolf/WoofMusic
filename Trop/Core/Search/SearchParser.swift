@@ -192,7 +192,7 @@ enum SearchParser {
         ))
         let artist = YTItem.artist(ArtistItem(browseId: browseId, name: title, thumbnailUrl: thumbnailUrl, isSubscribed: false))
         let playlist = YTItem.playlist(PlaylistItem(
-            id: browseId.replacingOccurrences(of: "VL", with: ""),
+            id: LibraryBrowseParser.normalizePlaylistId(browseId),
             title: title, author: nil, thumbnailUrl: thumbnailUrl, songCount: nil
         ))
         let config = (browse["browseEndpointContextSupportedConfigs"] as? [String: Any])?["browseEndpointContextMusicConfig"] as? [String: Any]

@@ -539,11 +539,11 @@ extension YTItem {
         case .episode(let e): return e.webUrl
         case .album(let a):
             guard let pid = a.playlistId else { return nil }
-            return "https://music.youtube.com/playlist?list=\(pid)"
+            return "https://music.youtube.com/playlist?list=\(LibraryBrowseParser.normalizePlaylistId(pid))"
         case .artist(let a):
             return "https://music.youtube.com/channel/\(a.browseId)"
         case .playlist(let p):
-            return "https://music.youtube.com/playlist?list=\(p.id)"
+            return "https://music.youtube.com/playlist?list=\(LibraryBrowseParser.normalizePlaylistId(p.id))"
         case .podcast:
             return nil
         }
