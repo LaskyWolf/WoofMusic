@@ -61,6 +61,10 @@ final class NowPlaying {
     @ObservationIgnored private var queueNeedsSave = true
     var queueIndex = 0
     private var playNextEnd: Int?
+    /// The queue came from a radio, so Infinite Radio keeps it going.
+    private(set) var isRadio = false
+    /// More songs are on their way to the queue's end.
+    private(set) var isExtendingQueue = false
 
     var isShuffleOn = false
     var isRepeatOn = false
@@ -130,6 +134,7 @@ final class NowPlaying {
     private static let queueKey = "nowPlaying.queue"
     private static let queueIndexKey = "nowPlaying.queueIndex"
     private static let playNextEndKey = "nowPlaying.playNextEnd"
+    private static let isRadioKey = "nowPlaying.isRadio"
     private static let shuffleKey = "nowPlaying.shuffle"
     private static let repeatKey = "nowPlaying.repeat"
 
@@ -155,6 +160,7 @@ final class NowPlaying {
             index: defaults.object(forKey: Self.queueIndexKey) as? Int,
             playNextEnd: defaults.object(forKey: Self.playNextEndKey) as? Int
         )
+        isRadio = defaults.bool(forKey: Self.isRadioKey)
         isShuffleOn = UserDefaults.standard.bool(forKey: Self.shuffleKey)
         isRepeatOn = UserDefaults.standard.bool(forKey: Self.repeatKey)
     }
@@ -165,6 +171,7 @@ final class NowPlaying {
             UserDefaults.standard.removeObject(forKey: Self.playNextEndKey)
             UserDefaults.standard.removeObject(forKey: Self.queueKey)
             UserDefaults.standard.removeObject(forKey: Self.queueIndexKey)
+            UserDefaults.standard.removeObject(forKey: Self.isRadioKey)
             UserDefaults.standard.removeObject(forKey: Self.shuffleKey)
             UserDefaults.standard.removeObject(forKey: Self.repeatKey)
             return
@@ -176,12 +183,14 @@ final class NowPlaying {
         }
         UserDefaults.standard.set(playNextEnd, forKey: Self.playNextEndKey)
         UserDefaults.standard.set(queueIndex, forKey: Self.queueIndexKey)
+        UserDefaults.standard.set(isRadio, forKey: Self.isRadioKey)
         UserDefaults.standard.set(isShuffleOn, forKey: Self.shuffleKey)
         UserDefaults.standard.set(isRepeatOn, forKey: Self.repeatKey)
     }
 
-    func setQueue(_ songs: [SongItem], startIndex: Int) {
+    func setQueue(_ songs: [SongItem], startIndex: Int, isRadio: Bool = false) {
         queue.set(songs, startIndex: startIndex)
+        self.isRadio = isRadio
         isShuffleOn = false
         persistQueueState()
     }
@@ -198,21 +207,41 @@ final class NowPlaying {
         persistQueueState()
     }
 
-    /// Adds songs similar to the queue's last one, when the Up Next list is scrolled to its end.
-    func extendQueue() async {
-        guard SettingsStore.shared.autoplaySimilar, let last = queueSongs.last?.videoId,
-              let radio = try? await PersonalizationService.shared.fetchRadio(videoId: last, options: RadioOptions(limit: 50)),
-              // The queue changed while the radio loaded.
-              queueSongs.last?.videoId == last else { return }
-        let queued = Set(queueSongs.map(\.videoId))
-        appendToQueue(radio.songs.filter { !queued.contains($0.videoId) })
+    /// Infinite Radio: adds songs once only `PlayQueue.radioTail` are left.
+    private func extendRadioIfEnding() {
+        guard isRadio, SettingsStore.shared.infiniteRadio, queue.isRadioEnding, !isExtendingQueue else { return }
+        Task { await extendQueue() }
+    }
+
+    /// Adds songs similar to the queue's last one. False when none could be added.
+    @discardableResult
+    func extendQueue() async -> Bool {
+        guard !isExtendingQueue else { return false }
+        isExtendingQueue = true
+        defer { isExtendingQueue = false }
+        // The last song's radio can hold only songs already queued; then the playing one's is tried.
+        // YouTube has no radio for a song from Files.
+        let seeds = [queueSongs.last, currentSong].compactMap { $0?.videoId }.filter { !LocalSong.isLocal($0) }
+        for seed in seeds {
+            let last = queueSongs.last?.videoId
+            guard let radio = try? await PersonalizationService.shared.fetchRadio(videoId: seed, options: RadioOptions(limit: 50)) else { continue }
+            // The queue changed while the radio loaded.
+            guard queueSongs.last?.videoId == last else { return false }
+            let added = queue.newSongs(in: radio.songs)
+            guard !added.isEmpty else { continue }
+            appendToQueue(added)
+            return true
+        }
+        return false
     }
 
     /// Keeps manual additions when an in-flight radio request completes.
     func replaceWithRadio(_ songs: [SongItem], currentIndex: Int) {
         queue.replaceWithRadio(songs, currentIndex: currentIndex)
+        isRadio = true
         isShuffleOn = false
         persistQueueState()
+        extendRadioIfEnding()
     }
 
     /// Moves to a queue entry the user picked.
@@ -452,6 +481,7 @@ final class NowPlaying {
         if isPlaying { startTimer() }
         loadThumbnail(videoId: videoId, thumbnailUrl: thumbnailUrl)
         preloadNextTrack()
+        extendRadioIfEnding()
     }
 
     /// Convenience pushing a `SongItem`'s metadata into the player state.
@@ -581,7 +611,7 @@ final class NowPlaying {
                     isPlaying = false
                     return
                 }
-                self.setQueue(songs, startIndex: 0)
+                self.setQueue(songs, startIndex: 0, isRadio: true)
                 let first = songs[0]
                 update(with: first)
                 try await PlaybackManager.shared.resolveAndPlay(videoId: first.videoId)

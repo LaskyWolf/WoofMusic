@@ -21,7 +21,7 @@ Encryption and the API are described in Woof Cloud's README. The test vector the
 
 ## Synced keys
 
-`settings.` followed by: `lyricsOffsetSeconds`, `showIntervalIndicator`, `romanizeCurrentTrack`, `translateLyrics`, `translateLanguage`, `audioQuality`, `audioNormalization`, `persistentPlayPause`, `gaplessPlayback`, `autoplaySimilar`, `crossfadeEnabled`, `crossfadeSeconds`, `autoMixEnabled`, `transitionEffects`, `persistQueue`, `artworkSwipeNavigation`, `skipNonMusic`, `hideVideos`, `hideExplicit`, `showQuickPicks`, `quickPicksSize`, `contentCountry`, `disabledLyricsProviders`, `downloadQuality`, `wifiOnlyDownloads`, `autoDownloadOnLike`, `autoDownloadNewEpisodes`, `trackSearchHistory`, `trackPlayHistory`, `timeBender`. Also `lyricsProviderOrder`.
+`settings.` followed by: `lyricsOffsetSeconds`, `showIntervalIndicator`, `romanizeCurrentTrack`, `translateLyrics`, `translateLanguage`, `audioQuality`, `audioNormalization`, `persistentPlayPause`, `gaplessPlayback`, `autoplaySimilar`, `infiniteRadio`, `fadeOnSwitch`, `crossfadeEnabled`, `crossfadeSeconds`, `autoMixEnabled`, `transitionEffects`, `persistQueue`, `artworkSwipeNavigation`, `skipNonMusic`, `hideVideos`, `hideExplicit`, `showQuickPicks`, `quickPicksSize`, `contentCountry`, `disabledLyricsProviders`, `downloadQuality`, `wifiOnlyDownloads`, `autoDownloadOnLike`, `autoDownloadNewEpisodes`, `trackSearchHistory`, `trackPlayHistory`, `timeBender`. Also `lyricsProviderOrder`.
 
 `disabledLyricsProviders` and `lyricsProviderOrder` sync as lists of provider ids: `musixmatch`, `lrclib`, `netease`, `kugou`, `genius`. A list with an unknown or repeated id isn't applied. The iPhone also needs all five ids in `lyricsProviderOrder`. It saves that order as JSON data in `UserDefaults`.
 
@@ -39,7 +39,7 @@ A value of the wrong type, or one the app doesn't offer, isn't applied. It stays
 
 | Key | iPhone | Desktop |
 | --- | --- | --- |
-| `translateLyrics`, `translateLanguage`, `artworkSwipeNavigation`, `wifiOnlyDownloads` | Offered | Not offered |
+| `translateLyrics`, `translateLanguage`, `artworkSwipeNavigation`, `wifiOnlyDownloads`, `infiniteRadio`, `fadeOnSwitch` | Offered | Not offered |
 
 On the iPhone, the settings belong to the device. On the desktop, they belong to the Google account in use, and each account needs the code once.
 

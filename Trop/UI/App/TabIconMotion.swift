@@ -8,7 +8,7 @@ import UIKit
 // ponytail: relies on the tab bar drawing its icons in UIImageViews; if an iOS
 // update changes that, no icon is found and taps simply don't animate.
 
-/// Plays a short symbol effect on a tab's icon each time the user taps that tab.
+/// Bounces a tab's icon each time the user taps that tab.
 ///
 /// SwiftUI's `Tab` ignores `.symbolEffect`, so this finds the tab bar's own
 /// image views and animates them. Symbol effects turn into a short fade
@@ -38,7 +38,7 @@ enum TabIconMotion {
                 .compactMap { $0 as? UIWindowScene }
                 .flatMap(\.windows)
             for imageView in windows.flatMap({ iconViews(named: symbol, in: $0) }) {
-                animate(imageView, tab: tab)
+                imageView.addSymbolEffect(.bounce.down)
             }
         }
     }
@@ -60,14 +60,5 @@ enum TabIconMotion {
     static func showsSymbol(_ image: UIImage?, named symbol: String) -> Bool {
         guard let image, image.isSymbolImage else { return false }
         return image.description.contains("system: \(symbol))")
-    }
-
-    private static func animate(_ imageView: UIImageView, tab: Int) {
-        switch tab {
-        case 0: imageView.addSymbolEffect(.bounce.down)              // the house squashes and springs back
-        case 1: imageView.addSymbolEffect(.bounce.byLayer)           // the lines drop onto the box one by one
-        case 2: imageView.addSymbolEffect(.bounce.up.byLayer)        // the flame jumps up
-        default: imageView.addSymbolEffect(.wiggle.counterClockwise) // the glass looks around
-        }
     }
 }

@@ -189,7 +189,6 @@
 "Percent (30–95)" = "百分比（30–95）";
 "Period" = "时间段";
 "Persist Queue" = "保持队列";
-"Persist Queue restores your queue, shuffle, and repeat state when the app relaunches." = "重新打开应用时恢复队列、随机播放和循环状态。";
 "Pin to Quick Picks" = "置顶到快捷精选";
 "Play" = "播放";
 "Play All" = "全部播放";
@@ -311,3 +310,11 @@
 "Your recent searches will appear here." = "你最近的搜索会显示在这里。";
 "s" = "秒";
 "subscribers" = "位订阅者";
+"Couldn't Change the Playlist" = "无法更改播放列表";
+"Removes from this playlist" = "从此播放列表中移除";
+"Adds to this playlist" = "添加到此播放列表";
+"Infinite Radio" = "无限电台";
+"Fade When Switching Songs" = "切换歌曲时淡入淡出";
+"Extend Radio" = "延长电台";
+"No more songs found. Check your connection and try again." = "没有找到更多歌曲。请检查网络连接后重试。";
+"Infinite Radio adds more songs when a radio has 5 left. Persist Queue restores your queue, shuffle, and repeat state when the app relaunches." = "电台只剩 5 首歌曲时，“无限电台”会添加更多歌曲。“保持队列”会在重新打开应用时恢复队列、随机播放和循环状态。";

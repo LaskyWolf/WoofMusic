@@ -13,13 +13,13 @@ import Foundation
 @MainActor
 enum PlaybackQueue {
     /// Plays `songs[startIndex]` (clamped). Used by detail play-all / play-song.
-    static func play(_ songs: [SongItem], startIndex: Int = 0, log: AppLogger, context: String) {
+    static func play(_ songs: [SongItem], startIndex: Int = 0, isRadio: Bool = false, log: AppLogger, context: String) {
         let (songs, start) = PlayQueue.available(songs, startIndex: startIndex)
         guard !songs.isEmpty else { return }
         // Offline, the first downloaded song from there on starts. With none, what is playing goes on.
         guard let index = PlayQueue.playableIndex(in: songs, after: start - 1, step: 1, canPlay: { $0.isPlayable }) else { return }
         let first = songs[index]
-        NowPlaying.shared.setQueue(songs, startIndex: index)
+        NowPlaying.shared.setQueue(songs, startIndex: index, isRadio: isRadio)
         loggedTask(log, "\(context) failed") {
             do {
                 try await PlaybackManager.shared.resolveAndPlay(videoId: first.videoId)

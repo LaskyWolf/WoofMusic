@@ -45,6 +45,19 @@ struct PlayQueue: Equatable {
         original?.append(contentsOf: added)
     }
 
+    /// How many songs a radio has left when Infinite Radio adds more.
+    static let radioTail = 5
+
+    var isRadioEnding: Bool {
+        !songs.isEmpty && songs.count - 1 - index <= Self.radioTail
+    }
+
+    /// The songs of a radio that can play and aren't in the queue yet, each once.
+    func newSongs(in radio: [SongItem]) -> [SongItem] {
+        var seen = Set(songs.map(\.videoId))
+        return radio.filter { $0.isAvailable && seen.insert($0.videoId).inserted }
+    }
+
     /// Songs added with Play Next that have not played yet.
     var pendingPlayNext: [SongItem] {
         guard let end = playNextEnd, end > index, songs.indices.contains(end) else { return [] }

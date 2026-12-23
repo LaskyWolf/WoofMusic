@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import GRDB
 
 /// Adds, removes and moves songs on a playlist. `browse/edit_playlist` wants the bare
 /// playlist id, but library rows store the browse id (VL…), and
@@ -24,6 +25,48 @@ enum PlaylistSongEdits {
             playlistId: bareId(playlistId),
             actions: PlaylistEditAction.dictionaries([.addVideo(videoId: songId)])
         )
+        // Saved now, so the song counts as added before the playlist is opened again. A playlist
+        // that was never opened has no saved songs: one alone would pass for the whole list.
+        guard try await !SyncBridge.store.likedPlaylistSongIdsOrdered(playlistId: playlistId).isEmpty else { return }
+        try await SyncBridge.store.appendToPlaylist(songId: songId, playlistId: playlistId)
+    }
+
+    /// Removes a song without knowing its row id: a synced playlist's is looked up on YouTube when it isn't saved.
+    static func remove(songId: String, from playlistId: String) async throws {
+        var rowId = try await SyncBridge.store.fetchMapEntry(playlistId: playlistId, songId: songId)?.setVideoId
+        if rowId == nil, try await isSynced(playlistId) {
+            rowId = try await onlineRowIds(playlistId)[songId]
+            guard rowId != nil else {
+                // It's already gone from YouTube Music.
+                try await SyncBridge.store.deleteMapEntry(playlistId: playlistId, songId: songId)
+                return
+            }
+        }
+        try await remove(songId: songId, setVideoId: rowId ?? "", from: playlistId)
+    }
+
+    /// The row id of each song of a playlist on YouTube Music.
+    static func onlineRowIds(_ playlistId: String) async throws -> [String: String] {
+        let (_, rows) = try await SyncBridge.playlistDetail.fetchPlaylistRows(playlistId: playlistId)
+        return PlaylistPageParser.setVideoIds(rows)
+    }
+
+    /// The playlists that hold every one of these songs, as saved on this iPhone.
+    static func playlists(containing songIds: [String]) async throws -> Set<String> {
+        let ids = Set(songIds)
+        guard !ids.isEmpty else { return [] }
+        return try await DatabaseService.shared.read { db in
+            var found: [String: Int] = [:]
+            for chunk in DatabaseService.chunked(Array(ids)) {
+                let rows = try String.fetchAll(
+                    db,
+                    sql: "SELECT playlist_id FROM playlist_song_map WHERE song_id IN (\(DatabaseService.placeholders(count: chunk.count)))",
+                    arguments: StatementArguments(chunk)
+                )
+                for id in rows { found[id, default: 0] += 1 }
+            }
+            return Set(found.filter { $0.value == ids.count }.keys)
+        }
     }
 
     static func remove(songId: String, setVideoId: String, from playlistId: String) async throws {

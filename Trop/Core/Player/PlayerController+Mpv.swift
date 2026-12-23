@@ -168,9 +168,10 @@ extension PlayerController {
     nonisolated private func handleFileLoaded(_ mpv: OpaquePointer, entry: Int64) {
         let aoPtr = mpv_get_property_string(mpv, "current-ao")
         if let aoPtr { mpv_free(aoPtr) }
+        let deck = MpvDeck(handle: mpv)
         Task { @MainActor [weak self] in
             // A late event of a song that another one replaced, or that was stopped.
-            guard let self, entry >= self.lastEntry else { return }
+            guard let self, deck == self.activeDeck, entry >= self.lastEntry else { return }
             let loadedId = self.pendingVideoId
             let actuallyPlaying = self.unpauseIfWanted()
             Log.player.debug("TRANSITION FILE_LOADED videoId=\(loadedId ?? "nil") playing=\(actuallyPlaying)")
@@ -179,6 +180,7 @@ extension PlayerController {
             NowPlaying.shared.isLoadingTrack = false
             Task { await PlaybackStateService.shared.setPlaying(actuallyPlaying) }
             self.markLoaded(loadedId)
+            SwitchFade.shared.incomingLoaded()
             self.assertAudioSession()
             self.setNowPlayingMetadata()
             let checkId = loadedId
@@ -234,6 +236,7 @@ extension PlayerController {
             playState.send(.stopped)
             NowPlaying.shared.stopped(videoId: videoId, isEof: true)
         } else if isError {
+            SwitchFade.shared.end()
             currentVideoId = nil
             playState.send(.stopped)
             NowPlaying.shared.stopped(videoId: videoId, isEof: false)

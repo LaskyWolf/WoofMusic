@@ -395,6 +395,16 @@ final class SettingsStore {
         didSet { Self.defaults.set(transitionEffects, forKey: Keys.transitionEffects) }
     }
 
+    /// Picking another song while one plays fades between the two.
+    var fadeOnSwitch: Bool {
+        didSet { Self.defaults.set(fadeOnSwitch, forKey: Keys.fadeOnSwitch) }
+    }
+
+    /// A radio gets more songs when it is about to run out.
+    var infiniteRadio: Bool {
+        didSet { Self.defaults.set(infiniteRadio, forKey: Keys.infiniteRadio) }
+    }
+
     var autoplaySimilar: Bool {
         didSet { Self.defaults.set(autoplaySimilar, forKey: Keys.autoplaySimilar) }
     }
@@ -548,6 +558,8 @@ final class SettingsStore {
         static let leftHandedTabBar = "settings.leftHandedTabBar"
         static let persistentPlayPause = "settings.persistentPlayPause"
         static let gaplessPlayback = "settings.gaplessPlayback"
+        static let fadeOnSwitch = "settings.fadeOnSwitch"
+        static let infiniteRadio = "settings.infiniteRadio"
         static let autoplaySimilar = "settings.autoplaySimilar"
         static let listenTogetherServerURL = "settings.listenTogetherServerURL"
         static let listenTogetherUsername = "settings.listenTogetherUsername"
@@ -626,6 +638,8 @@ final class SettingsStore {
         leftHandedTabBar = Self.load(saved, Keys.leftHandedTabBar, default: false)
         persistentPlayPause = Self.load(saved, Keys.persistentPlayPause, default: false)
         gaplessPlayback = Self.load(saved, Keys.gaplessPlayback, default: true)
+        fadeOnSwitch = Self.load(saved, Keys.fadeOnSwitch, default: true)
+        infiniteRadio = Self.load(saved, Keys.infiniteRadio, default: true)
         autoplaySimilar = Self.load(saved, Keys.autoplaySimilar, default: true)
         listenTogetherServerURL = Self.loadString(saved, Keys.listenTogetherServerURL, default: ListenTogether.defaultServerURL)
         listenTogetherUsername = Self.loadString(saved, Keys.listenTogetherUsername, default: "")

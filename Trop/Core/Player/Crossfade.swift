@@ -205,6 +205,7 @@ final class Crossfade {
     /// Cancels any planned or running transition. Called when a new song is
     /// loaded the normal way.
     func reset(reason: String = "cancelled") {
+        SwitchFade.shared.end()
         if phase == .fading {
             outcome("cancelled: \(reason)")
         } else if history.first?.outcome == "running" {
@@ -241,6 +242,7 @@ final class Crossfade {
 
     /// Ends a running transition at once (pause or seek during it).
     func finishNow() {
+        SwitchFade.shared.end()
         guard phase == .fading else { return }
         fadeTask?.cancel()
         guard outgoing != nil else {

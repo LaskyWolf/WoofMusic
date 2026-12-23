@@ -13,7 +13,8 @@ struct QueueView: View {
     @Binding var showQueue: Bool
     @Binding var isShuffleOn: Bool
     @Binding var isRepeatOn: Bool
-    @State private var isExtending = false
+    /// The last try to extend the radio added nothing.
+    @State private var extendFailed = false
     /// Up Next lists the whole queue, not just what's after the song.
     @State private var wholeQueue = false
 
@@ -84,7 +85,7 @@ struct QueueView: View {
                         .onMove { source, destination in
                             np.moveQueueSongs(from: IndexSet(source.map { $0 + first }), to: destination + first)
                         }
-                        moreSongsRow
+                        extendRadioRow
                     }
                 }
                 .listStyle(.plain)
@@ -165,20 +166,42 @@ struct QueueView: View {
         .padding(.vertical, 8)
     }
 
-    /// The end of the list: reaching it adds similar songs, again each time the queue grows.
-    private var moreSongsRow: some View {
-        ProgressView()
-            .tint(.white)
-            .opacity(isExtending ? 1 : 0)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
-            .task(id: np.queueSongs.count) {
-                isExtending = true
-                await np.extendQueue()
-                isExtending = false
+    /// The end of the list: adds more songs like the ones in the queue.
+    private var extendRadioRow: some View {
+        VStack(spacing: 8) {
+            Button {
+                Task { extendFailed = await !np.extendQueue() }
+            } label: {
+                HStack(spacing: 8) {
+                    if np.isExtendingQueue {
+                        ProgressView().tint(.white)
+                    } else {
+                        Image(systemName: "dot.radiowaves.left.and.right")
+                    }
+                    Text("Extend Radio")
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 20)
+                .frame(height: 44)
+                .background(Capsule().fill(.white.opacity(0.07)))
+                .contentShape(Capsule())
             }
+            .buttonStyle(ZoomPressStyle())
+            .disabled(np.isExtendingQueue)
+            if extendFailed {
+                Text("No more songs found. Check your connection and try again.")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.6))
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 16)
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .onChange(of: np.queueSongs.count) { extendFailed = false }
     }
 
     private func pillButton(isOn: Binding<Bool>, icon: String, action: (() -> Void)? = nil) -> some View {

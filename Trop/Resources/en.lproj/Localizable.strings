@@ -189,7 +189,6 @@
 "Percent (30–95)" = "Percent (30–95)";
 "Period" = "Period";
 "Persist Queue" = "Persist Queue";
-"Persist Queue restores your queue, shuffle, and repeat state when the app relaunches." = "Persist Queue restores your queue, shuffle, and repeat state when the app relaunches.";
 "Pin to Quick Picks" = "Pin to Quick Picks";
 "Play" = "Play";
 "Play All" = "Play All";
@@ -311,3 +310,11 @@
 "Your recent searches will appear here." = "Your recent searches will appear here.";
 "s" = "s";
 "subscribers" = "subscribers";
+"Couldn't Change the Playlist" = "Couldn't Change the Playlist";
+"Removes from this playlist" = "Removes from this playlist";
+"Adds to this playlist" = "Adds to this playlist";
+"Infinite Radio" = "Infinite Radio";
+"Fade When Switching Songs" = "Fade When Switching Songs";
+"Extend Radio" = "Extend Radio";
+"No more songs found. Check your connection and try again." = "No more songs found. Check your connection and try again.";
+"Infinite Radio adds more songs when a radio has 5 left. Persist Queue restores your queue, shuffle, and repeat state when the app relaunches." = "Infinite Radio adds more songs when a radio has 5 left. Persist Queue restores your queue, shuffle, and repeat state when the app relaunches.";

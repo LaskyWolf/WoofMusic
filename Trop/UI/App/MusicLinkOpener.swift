@@ -81,7 +81,7 @@ enum MusicLinkOpener {
               radio.songs[radio.currentIndex].isAvailable else {
             return MusicLinkProblem(message: "This song couldn't be loaded. It may be unavailable, or you may be offline.")
         }
-        PlaybackQueue.play(radio.songs, startIndex: radio.currentIndex, log: Log.nowPlaying, context: "musicLink")
+        PlaybackQueue.play(radio.songs, startIndex: radio.currentIndex, isRadio: true, log: Log.nowPlaying, context: "musicLink")
         AppRouter.shared.expandPlayer()
         return nil
     }

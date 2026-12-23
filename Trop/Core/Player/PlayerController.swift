@@ -147,6 +147,7 @@ extension PlayerController {
     ) async {
         playGeneration &+= 1
         let generation = playGeneration
+        SwitchFade.shared.handOver()
         Crossfade.shared.reset(reason: "a new song started")
         currentLoudnessDb = loudnessDb
         currentEchoDelay = nil
@@ -178,14 +179,33 @@ extension PlayerController {
             return
         }
 
+        let fades = await beginSwitchFade(isNewSong: isNewSong, generation: generation)
+        guard generation == playGeneration else { return }
         applyPlaybackSettings()
 
         pendingVideoId = videoId
         Log.player.info(
             "TRANSITION play videoId=\(videoId ?? "nil") isNewSong=\(isNewSong)"
         )
-        loadFile(url, speed: speedValue)
+        loadFile(url, speed: speedValue, volume: fades ? "0" : "100")
         showStart(duration: duration)
+    }
+
+    /// Moves playback to the spare deck while the old song plays on, when the new one should fade in.
+    private func beginSwitchFade(isNewSong: Bool, generation: Int) async -> Bool {
+        guard isNewSong, desiredPlaying, SettingsStore.shared.fadeOnSwitch, playState.value == .playing, isAudible,
+              let spare = await spareDeck(), generation == playGeneration,
+              // The old song can pause or end while the spare deck starts.
+              desiredPlaying, playState.value == .playing, let old = activeDeck, old != spare else {
+            if generation == playGeneration { SwitchFade.shared.skip() }
+            return false
+        }
+        // A cancelled mix can leave the position its song had to start from.
+        deck(spare, set: "start", "none")
+        mpvAccessQueue.sync { swap(&_mpv, &_spare) }
+        spareHasAudio = true
+        SwitchFade.shared.begin(outgoing: old)
+        return true
     }
 
     /// Shows the new song from its start, playing or paused as it will load.
@@ -226,12 +246,12 @@ extension PlayerController {
 
     /// Replaces mpv's file. A cancelled crossfade can leave the deck faded or sped up, so both reset.
     @MainActor
-    private func loadFile(_ url: URL, speed: String) {
+    private func loadFile(_ url: URL, speed: String, volume: String) {
         let loadArguments = ["loadfile", url.absoluteString, "replace"]
         let pauseValue = desiredPlaying ? "no" : "yes"
         let load = withMpv { mpv -> (result: Int32, entry: Int64) in
             mpv_set_property_string(mpv, "pause", pauseValue)
-            mpv_set_property_string(mpv, "volume", "100")
+            mpv_set_property_string(mpv, "volume", volume)
             mpv_set_property_string(mpv, "speed", speed)
             let result = loadArguments.withUnsafeCArg { mpv_command(mpv, $0) }
             // Stays 0, which is before every file, if mpv can't say.

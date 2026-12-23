@@ -60,6 +60,8 @@ settings.defaultTab
 settings.disabledLyricsProviders
 settings.downloadQuality
 settings.equalizerEnabled
+settings.fadeOnSwitch
+settings.infiniteRadio
 settings.equalizerGains
 settings.equalizerPresetID
 settings.gaplessPlayback
@@ -106,6 +108,7 @@ profile.activeStorage
 profile.storageOwners
 profile.currentAccount
 welcome.isDone
+nowPlaying.isRadio
 nowPlaying.queue
 nowPlaying.queueIndex
 nowPlaying.repeat

@@ -34,6 +34,8 @@ struct SyncedSetting {
         toggle("persistentPlayPause", \.persistentPlayPause),
         toggle("gaplessPlayback", \.gaplessPlayback),
         toggle("autoplaySimilar", \.autoplaySimilar),
+        toggle("infiniteRadio", \.infiniteRadio),
+        toggle("fadeOnSwitch", \.fadeOnSwitch),
         toggle("crossfadeEnabled", \.crossfadeEnabled),
         number("crossfadeSeconds", \.crossfadeSeconds, in: 1...12),
         toggle("autoMixEnabled", \.autoMixEnabled),
