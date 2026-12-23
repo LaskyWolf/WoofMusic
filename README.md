@@ -19,6 +19,17 @@ It plays without ads and mixes songs like a DJ.
 
 </div>
 
+> [!WARNING]
+> **Early stage.** Woof Music is a personal project, provided as is, without any warranty. Expect bugs and missing features.
+
+## Companion app
+
+**[WoofMusic Desktop](https://github.com/LaskyWolf/WoofMusicDesktop)** is the same player for Linux and Windows, written in Rust. The Windows version has not been tested yet. Each app works on its own. Used together:
+
+- With the same Google account, your likes, playlists, albums and artists are on both.
+- With the same private sync code, settings, History, Recap and badges sync between them.
+- With that code, each one also shows what the other plays, and can take over the music.
+
 ## Highlights
 
 | | |
