@@ -77,6 +77,7 @@ extension NowPlaying {
             thumbnailImage = Image(uiImage: cropped)
             thumbnailVersion &+= 1
             dominantColors = colors
+            SettingsStore.shared.artworkAccent = colors.first
             PlayerController.shared.updateNowPlayingArtwork()
         }
     }

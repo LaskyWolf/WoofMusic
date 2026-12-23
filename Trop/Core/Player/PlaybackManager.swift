@@ -136,6 +136,7 @@ actor PlaybackManager {
     /// videoId by `resolveAndPlay`, which owns the in-flight dedup entry.
     private func resolveAndPlayFromNetwork(videoId: String) async throws -> PlaybackResult {
         var request = StreamResolveRequest.playback(videoId: videoId)
+        if await isUpload(videoId) { request.chain = ClientFallbackChain.uploads }
         request.options.audioQuality = SettingsStore.shared.audioQuality
         let result = try await StreamFallback.resolveFirstValid(
             request,
@@ -176,6 +177,13 @@ actor PlaybackManager {
     /// The queue song's artists, nil when it has none. The stream only knows the channel ("Release - Topic").
     private static func artistLine(_ song: SongItem) -> String? {
         song.artists.isEmpty ? nil : song.artists.map(\.name).joined(separator: ", ")
+    }
+
+    /// Only the account that uploaded a file can play it, through the signed-in web client.
+    private func isUpload(_ videoId: String) async -> Bool {
+        if await queueSong(for: videoId)?.musicVideoType == MusicUploads.musicVideoType { return true }
+        let saved: SongEntity? = (try? await DatabaseService.shared.fetchOne(SongEntity.self, key: videoId)) ?? nil
+        return saved?.isUploaded == true
     }
 
     private func clearInflight(key: String) {
@@ -219,6 +227,7 @@ actor PlaybackManager {
 
     private func resolveFromNetwork(videoId: String, preferredFormat: Format?, forDownload: Bool) async throws -> PlaybackResult {
         var request = forDownload ? StreamResolveRequest.download(videoId: videoId) : .playback(videoId: videoId)
+        if await isUpload(videoId) { request.chain = ClientFallbackChain.uploads }
         request.options.preferredFormat = preferredFormat
         request.options.audioQuality = SettingsStore.shared.audioQuality
         request.options.downloadQuality = SettingsStore.shared.downloadQuality

@@ -31,6 +31,29 @@ enum PlaylistSongEdits {
         try await SyncBridge.store.appendToPlaylist(songId: songId, playlistId: playlistId)
     }
 
+    /// Adds the songs that aren't in the playlist yet. A synced playlist gets them in a few edits,
+    /// not one per song. Throws when some can't be added; the others are.
+    static func add(songIds: [String], to playlistId: String) async throws {
+        guard songIds.count > 1, try await isSynced(playlistId) else {
+            for id in songIds { try await add(songId: id, to: playlistId) }
+            return
+        }
+        // YouTube refuses the whole edit when one song is already there.
+        // A playlist made just now may not open yet.
+        let present = (try? await onlineRowIds(playlistId)).map { Set($0.keys) }
+        let missing = songIds.filter { present?.contains($0) != true && !LocalSong.isLocal($0) }
+        let hasSavedSongs = try await !SyncBridge.store.likedPlaylistSongIdsOrdered(playlistId: playlistId).isEmpty
+        for start in stride(from: 0, to: missing.count, by: songsPerEdit) {
+            let batch = missing[start..<min(start + songsPerEdit, missing.count)]
+            try await edit(playlistId, PlaylistEditAction.dictionaries(batch.map { .addVideo(videoId: $0) }))
+            guard hasSavedSongs || present?.isEmpty == true else { continue }
+            for id in batch { try await SyncBridge.store.appendToPlaylist(songId: id, playlistId: playlistId) }
+        }
+        if songIds.contains(where: LocalSong.isLocal) { throw LocalSong.NotOnYouTube() }
+    }
+
+    private static let songsPerEdit = 50
+
     /// Removes a song without knowing its row id: a synced playlist's is looked up on YouTube when it isn't saved.
     static func remove(songId: String, from playlistId: String) async throws {
         var rowId = try await SyncBridge.store.fetchMapEntry(playlistId: playlistId, songId: songId)?.setVideoId

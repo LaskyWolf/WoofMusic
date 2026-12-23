@@ -25,6 +25,8 @@ struct PlaybackSpeedDial: View {
                 .accessibilityAdjustableAction(stepPreset)
 
             presetRow
+
+            pitchRow
         }
         .foregroundStyle(.white)
         .padding(.vertical, 10)
@@ -59,6 +61,46 @@ struct PlaybackSpeedDial: View {
         HStack(spacing: 6) {
             ForEach(PlaybackSpeed.presets, id: \.self) { presetButton($0) }
         }
+    }
+
+    /// The key, a semitone at a time. A tap on the number puts it back.
+    private var pitchRow: some View {
+        HStack(spacing: 6) {
+            Text("Pitch")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.7))
+            Spacer()
+            pitchButton("minus", change: -1)
+            Button { setPitch(0) } label: {
+                Text(PlaybackSpeed.pitchLabel(speed.pitch))
+                    .font(.callout.weight(.semibold).monospacedDigit())
+                    .frame(minWidth: 40, minHeight: 32)
+                    .contentShape(Rectangle())
+            }
+            pitchButton("plus", change: 1)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 14)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Pitch")
+        .accessibilityValue(PlaybackSpeed.pitchLabel(speed.pitch))
+        .accessibilityAdjustableAction { setPitch(speed.pitch + ($0 == .increment ? 1 : -1)) }
+    }
+
+    private func pitchButton(_ icon: String, change: Int) -> some View {
+        Button { setPitch(speed.pitch + change) } label: {
+            Image(systemName: icon)
+                .font(.caption.weight(.bold))
+                .frame(width: 44, height: 32)
+                .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .disabled(!PlaybackSpeed.pitches.contains(speed.pitch + change))
+    }
+
+    private func setPitch(_ semitones: Int) {
+        speed.setPitch(semitones)
+        hapticCount &+= 1
     }
 
     private func presetButton(_ preset: Double) -> some View {

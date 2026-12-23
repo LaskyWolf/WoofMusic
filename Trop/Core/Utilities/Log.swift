@@ -126,6 +126,7 @@ enum Log {
     static let homeScreenView = AppLogger(logger: Logger(subsystem: subsystem, category: "HomeScreenView"), category: "homeScreenView")
     static let homeViewModel = AppLogger(logger: Logger(subsystem: subsystem, category: "HomeViewModel"), category: "homeViewModel")
     static let tvSignIn = AppLogger(logger: Logger(subsystem: subsystem, category: "TVSignIn"), category: "tvSignIn")
+    static let uploads = AppLogger(logger: Logger(subsystem: subsystem, category: "Uploads"), category: "uploads")
     static let explore = AppLogger(logger: Logger(subsystem: subsystem, category: "Explore"), category: "explore")
     static let libraryView = AppLogger(logger: Logger(subsystem: subsystem, category: "LibraryView"), category: "libraryView")
     static let playlistCover = AppLogger(logger: Logger(subsystem: subsystem, category: "PlaylistCover"), category: "playlistCover")

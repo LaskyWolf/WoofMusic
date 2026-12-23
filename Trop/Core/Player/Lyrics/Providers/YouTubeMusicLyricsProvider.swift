@@ -8,7 +8,8 @@ import SwiftyTube
 
 /// YouTube Music's own lyrics, found by the song's id, so they can't be another song's.
 struct YouTubeMusicLyricsProvider: LyricsProvider {
-    let id = "youtubemusic"
+    static let providerId = "youtubemusic"
+    let id = providerId
     let name = "YouTube Music"
 
     func fetch(query: LyricsQuery) async throws -> [LyricLine] {

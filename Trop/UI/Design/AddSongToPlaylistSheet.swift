@@ -180,8 +180,8 @@ struct AddSongToPlaylistSheet: View {
                 for id in ids where removes {
                     try await PlaylistSongEdits.remove(songId: id, from: playlist.id)
                 }
-                for song in songs where !removes {
-                    try await PlaylistSongEdits.add(songId: song.videoId, to: playlist.id)
+                if !removes {
+                    try await PlaylistSongEdits.add(songIds: songs.map(\.videoId), to: playlist.id)
                 }
                 if songCounts[playlist.id] == nil {
                     let before = onlineSongs[playlist.id] ?? []
@@ -203,9 +203,7 @@ struct AddSongToPlaylistSheet: View {
         defer { isCreating = false }
         do {
             let playlistId = try await SyncBridge.mutations.createPlaylist(title: title)
-            for song in songs {
-                try await PlaylistSongEdits.add(songId: song.videoId, to: playlistId)
-            }
+            try await PlaylistSongEdits.add(songIds: songs.map(\.videoId), to: playlistId)
             await loadPlaylists()
         } catch {
             // Leave the sheet open so the user can retry.

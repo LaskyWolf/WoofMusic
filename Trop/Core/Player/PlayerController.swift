@@ -253,10 +253,12 @@ extension PlayerController {
     private func loadFile(_ url: URL, speed: String, volume: String) {
         let loadArguments = ["loadfile", url.absoluteString, "replace"]
         let pauseValue = desiredPlaying ? "no" : "yes"
+        let pitch = Self.fmt(PlaybackSpeed.shared.pitchFactor)
         let load = withMpv { mpv -> (result: Int32, entry: Int64) in
             mpv_set_property_string(mpv, "pause", pauseValue)
             mpv_set_property_string(mpv, "volume", volume)
             mpv_set_property_string(mpv, "speed", speed)
+            mpv_set_property_string(mpv, "pitch", pitch)
             let result = loadArguments.withUnsafeCArg { mpv_command(mpv, $0) }
             // Stays 0, which is before every file, if mpv can't say.
             var entry: Int64 = 0
@@ -389,6 +391,13 @@ extension PlayerController {
         let value = Self.fmt(rate)
         withMpv { mpv in _ = mpv_set_property_string(mpv, "speed", value) }
         updateNowPlayingProgress()
+    }
+
+    /// Changes the key and keeps the speed.
+    func setPitch(_ factor: Double) {
+        Crossfade.shared.finishNow()
+        let value = Self.fmt(factor)
+        withMpv { mpv in _ = mpv_set_property_string(mpv, "pitch", value) }
     }
 
     /// Sets the filter chain. mpv rejects the whole chain (error -9, "property

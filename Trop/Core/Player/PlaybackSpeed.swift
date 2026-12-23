@@ -8,7 +8,7 @@ import Observation
 
 /// Playback speed of the current item. A podcast episode starts at the speed
 /// last picked for its show; anything else starts at 1×. Reloading the same
-/// item (resume, repeat) keeps its speed.
+/// item (resume, repeat) keeps its speed. The pitch goes back to normal with every new item.
 @MainActor
 @Observable
 final class PlaybackSpeed {
@@ -22,7 +22,14 @@ final class PlaybackSpeed {
     /// Speeds where the dial gives a haptic notch.
     static let notches = [1, 1.25, 1.5, 2]
 
+    /// An octave down or up.
+    static let pitches = -12...12
+
     private(set) var rate: Double = 1
+    /// The key, in semitones from the recording's.
+    private(set) var pitch = 0
+    /// mpv's factor for `pitch`.
+    var pitchFactor: Double { pow(2, Double(pitch) / 12) }
     /// The item `rate` belongs to, and its show when it is a podcast episode.
     @ObservationIgnored private var videoId: String?
     @ObservationIgnored private var podcastId: String?
@@ -52,6 +59,7 @@ final class PlaybackSpeed {
         guard videoId == nil || videoId != self.videoId else { return rate }
         self.videoId = videoId
         self.podcastId = podcastId
+        pitch = 0
         rate = podcastId.flatMap { showRates[$0] } ?? 1
         return rate
     }
@@ -66,6 +74,18 @@ final class PlaybackSpeed {
         showRates[podcastId] = snapped
         UserDefaults.standard.set(showRates, forKey: Self.showRatesKey)
         if snapped != 1 { SettingsStore.shared.timeBender = true }
+    }
+
+    func setPitch(_ semitones: Int) {
+        let semitones = min(Self.pitches.upperBound, max(Self.pitches.lowerBound, semitones))
+        guard semitones != pitch else { return }
+        pitch = semitones
+        PlayerController.shared.setPitch(pitchFactor)
+    }
+
+    /// "+2", "−3", "0".
+    static func pitchLabel(_ semitones: Int) -> String {
+        semitones.formatted(.number.sign(strategy: .always(includingZero: false)))
     }
 
     /// `value` rounded to `step` and kept between `lowest` and `highest`.

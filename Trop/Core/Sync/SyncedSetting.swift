@@ -107,10 +107,13 @@ struct SyncedSetting {
 
     private static let disabledLyricsProviders = SyncedSetting(
         key: "settings.disabledLyricsProviders",
-        value: { settings in .list(settings.disabledLyricsProviders.sorted().map { .text($0) }) },
+        value: { settings in .list(settings.disabledLyricsProviders.sorted().filter(isSynced).map { .text($0) }) },
         change: { value in
             guard let ids = lyricsProviders(in: value) else { return nil }
-            return { SettingsStore.shared.disabledLyricsProviders = Set(ids) }
+            return {
+                let kept = SettingsStore.shared.disabledLyricsProviders.filter { !isSynced($0) }
+                SettingsStore.shared.disabledLyricsProviders = kept.union(ids)
+            }
         }
     )
 
@@ -118,21 +121,34 @@ struct SyncedSetting {
         key: "lyricsProviderOrder",
         value: { settings in
             let order = settings === SettingsStore.shared ? LyricsSettings.shared.providerOrder : LyricsProviderRegistry.defaultOrder
-            return .list(order.map { .text($0) })
+            return .list(order.filter(isSynced).map { .text($0) })
         },
         change: { value in
             // Opening the app adds missing providers. With one missing, that would count as a change made here.
-            guard let ids = lyricsProviders(in: value), ids.count == LyricsProviderRegistry.defaultOrder.count else { return nil }
-            return { LyricsSettings.shared.saveProviderOrder(ids) }
+            guard let ids = lyricsProviders(in: value), ids.count == LyricsProviderRegistry.defaultOrder.filter(isSynced).count else { return nil }
+            return { LyricsSettings.shared.saveProviderOrder(merged(ids, into: LyricsSettings.shared.providerOrder)) }
         }
     )
+
+    /// The desktop app has no YouTube Music lyrics and rejects a list with an id it doesn't know.
+    private static func isSynced(_ provider: String) -> Bool { provider != YouTubeMusicLyricsProvider.providerId }
+
+    /// `synced` as the new order, with the providers that don't sync kept at their place in `current`.
+    static func merged(_ synced: [String], into current: [String]) -> [String] {
+        var order = synced
+        for (index, id) in current.enumerated() where !isSynced(id) {
+            order.insert(id, at: min(index, order.count))
+        }
+        return order
+    }
 
     /// Nil if an id is unknown or there twice.
     private static func lyricsProviders(in value: SyncValue) -> [String]? {
         guard case .list(let list) = value else { return nil }
         var ids: [String] = []
         for item in list {
-            guard case .text(let id) = item, LyricsProviderRegistry.defaultOrder.contains(id), !ids.contains(id) else { return nil }
+            guard case .text(let id) = item, LyricsProviderRegistry.defaultOrder.contains(id), isSynced(id),
+                  !ids.contains(id) else { return nil }
             ids.append(id)
         }
         return ids

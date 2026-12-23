@@ -91,8 +91,9 @@ final class NowPlaying {
     var hasPrevious: Bool { previousIndex != nil }
 
     /// The songs Next and Previous go to. Offline they pass over the ones that aren't downloaded.
+    /// Next also passes over blocked songs.
     private var nextIndex: Int? {
-        PlayQueue.playableIndex(in: queueSongs, after: queueIndex, step: 1) { $0.isPlayable }
+        PlayQueue.playableIndex(in: queueSongs, after: queueIndex, step: 1) { $0.isPlayable && !BlockList.shared.blocks($0) }
     }
 
     private var previousIndex: Int? {
@@ -470,7 +471,7 @@ final class NowPlaying {
         failuresInARow += 1
         let needsDownload = error is URLError || failuresInARow >= Self.maxFailuresInARow
         let next = PlayQueue.playableIndex(in: queueSongs, after: queueIndex, step: 1) {
-            $0.isPlayable && (!needsDownload || DownloadManager.shared.downloadedIds.contains($0.videoId))
+            $0.isPlayable && !BlockList.shared.blocks($0) && (!needsDownload || DownloadManager.shared.downloadedIds.contains($0.videoId))
         }
         guard let next, !isResolvingNext else { return }
         queueIndex = next
@@ -674,6 +675,7 @@ final class NowPlaying {
     private static let maxFailuresInARow = 3
 
     func resetDominantColors() {
+        SettingsStore.shared.artworkAccent = nil
         dominantColors = [Color(red: 0.15, green: 0.15, blue: 0.2), Color(red: 0.05, green: 0.05, blue: 0.08)]
     }
 

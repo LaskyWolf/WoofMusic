@@ -25,10 +25,11 @@ struct AppearanceSettingsView: View {
             Section {
                 AccentFamilyPicker(selection: settings.accentName, pick: applyAppIcon)
                     .padding(.vertical, 4)
+                SettingsToggleRow("Match Artwork", icon: "photo.artframe", isOn: $settings.matchArtwork)
             } header: {
                 Text("Accent Color")
             } footer: {
-                Text("Applies to buttons, highlights, and selected items.")
+                Text("Applies to buttons, highlights, and selected items. Match Artwork takes the colour from the playing song's cover.")
             }
 
             Section {

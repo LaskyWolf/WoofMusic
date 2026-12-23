@@ -224,6 +224,7 @@ final class Crossfade {
             player.deck(deck, set: "pause", "yes")
             player.deck(deck, set: "volume", "100")
             player.deck(deck, set: "speed", "1")
+            player.deck(deck, set: "pitch", "1")
             clearEffects(deck)
         }
         if phase == .fading, let active {
@@ -312,6 +313,7 @@ final class Crossfade {
         player.deck(deck, set: "pause", "yes")
         player.deck(deck, set: "volume", "0")
         player.deck(deck, set: "speed", PlayerController.fmt(plan.mix.speed))
+        player.deck(deck, set: "pitch", "1")
         // Keep the audio output open between files: closing it deactivates
         // the audio session (see `complete`).
         player.deck(deck, set: "gapless-audio", "yes")
@@ -536,6 +538,7 @@ final class Crossfade {
             player.deck(outgoing, set: "pause", "yes")
             player.deck(outgoing, set: "volume", "100")
             player.deck(outgoing, set: "speed", "1")
+            player.deck(outgoing, set: "pitch", "1")
             clearEffects(outgoing)
         }
         if let incoming {

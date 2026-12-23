@@ -67,6 +67,7 @@ struct DetailRouteDestinationView: View {
 enum AutoPlaylistRoute: Hashable {
     case likedSongs
     case topSongs(limit: Int)
+    case uploaded
 }
 
 /// Dispatches a tapped `YTItem` to playback or a pushed detail route.

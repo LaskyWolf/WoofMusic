@@ -247,6 +247,7 @@ actor PersonalizationService {
         guard !LocalSong.isLocal(videoId) else { throw LocalSong.NotOnYouTube() }
         let json = try await innerTube.next(videoId: videoId, playlistId: "RDAMVM\(videoId)")
         guard let panel = RadioParser.panel(json) else { throw NSError(domain: "fetchRadio", code: 2, userInfo: [:]) }
+        let blocked = await BlockList.shared.contents
         let found = RadioParser.songs(in: panel)
         var songs = found.songs
         guard !songs.isEmpty else { throw NSError(domain: "fetchRadio", code: 1, userInfo: [:]) }
@@ -257,7 +258,10 @@ actor PersonalizationService {
         guard let radio = RadioParser.shaped(songs, current: found.current, options: options) else {
             throw NSError(domain: "fetchRadio", code: 1, userInfo: [:])
         }
-        return radio
+        // The song the radio is built from stays, even when it is blocked.
+        let playing = radio.songs.indices.contains(radio.currentIndex) ? radio.songs[radio.currentIndex].videoId : nil
+        let allowed = radio.songs.filter { $0.videoId == playing || !blocked.blocks($0) }
+        return (allowed, allowed.firstIndex { $0.videoId == playing } ?? 0)
     }
 
     private func automixSongs(in panel: [[String: Any]]) async -> [SongItem]? {

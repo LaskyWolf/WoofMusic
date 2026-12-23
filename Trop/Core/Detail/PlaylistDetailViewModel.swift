@@ -277,7 +277,8 @@ final class PlaylistDetailViewModel {
     private func loadAutoPlaylist(route: AutoPlaylistRoute) async {
         autoLoadGeneration += 1
         let generation = autoLoadGeneration
-        isLoading = true
+        // A new sort or new songs change the rows in place.
+        if playlist == nil { isLoading = true }
         error = nil
         do {
             let (title, entities) = try await autoPlaylistSongs(route)
@@ -310,11 +311,13 @@ final class PlaylistDetailViewModel {
         }
     }
 
-    /// The title and stored songs of Liked Songs or My Top, in the chosen sort or period.
+    /// The title and stored songs of Liked Songs, Uploaded or My Top, in the chosen sort or period.
     private func autoPlaylistSongs(_ route: AutoPlaylistRoute) async throws -> (title: String, songs: [SongEntity]) {
         switch route {
         case .likedSongs:
             return ("Liked Songs", try await DatabaseService.shared.fetchAllLikedSongs(sort: autoSongSort))
+        case .uploaded:
+            return ("Uploaded", try await DatabaseService.shared.fetchUploadedSongs(sort: autoSongSort))
         case .topSongs(let limit):
             await SyncBridge.mutations.repairOrphanSongs()
             let songs = autoTopPeriod == .allTime

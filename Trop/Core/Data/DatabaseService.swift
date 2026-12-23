@@ -329,8 +329,17 @@ extension DatabaseService {
     }
 
     func fetchAllLikedSongs(sort: LibrarySongSort = .recentlyAdded) async throws -> [SongEntity] {
+        try await fetchSongs(where: Column("liked") == true, sort: sort)
+    }
+
+    /// The account's uploads to YouTube Music.
+    func fetchUploadedSongs(sort: LibrarySongSort) async throws -> [SongEntity] {
+        try await fetchSongs(where: Column("is_uploaded") == true && Column("in_library") != nil, sort: sort)
+    }
+
+    private func fetchSongs(where condition: SQLExpression, sort: LibrarySongSort) async throws -> [SongEntity] {
         try await dbPool.read { db in
-            var request = SongEntity.filter(Column("liked") == true)
+            var request = SongEntity.filter(condition)
             switch sort {
             case .title:
                 request = request.order(Column("title").asc)

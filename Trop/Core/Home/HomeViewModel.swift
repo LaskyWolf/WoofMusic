@@ -94,7 +94,7 @@ final class HomeViewModel {
         mergeSections()
     }
 
-    /// Re-reads settings that affect the feed (explicit filter, quick picks).
+    /// Re-reads what affects the feed: the explicit filter, quick picks and blocked songs.
     func syncSettings() {
         let settings = SettingsStore.shared
         hideExplicit = settings.hideExplicit
@@ -372,7 +372,8 @@ final class HomeViewModel {
         let all = selectedChip != nil
             ? serverSections
             : cachedLocalSections + serverSections + cachedPhase2Sections
-        let merged = HomeSections.ordered(all, hideExplicit: hideExplicit, showQuickPicks: SettingsStore.shared.showQuickPicks)
+        let allowed = all.map { section in section.with(items: section.items.filter { !BlockList.shared.blocks($0) }) }
+        let merged = HomeSections.ordered(allowed, hideExplicit: hideExplicit, showQuickPicks: SettingsStore.shared.showQuickPicks)
         homeSections = merged
     }
 

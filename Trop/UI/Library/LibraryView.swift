@@ -172,6 +172,7 @@ struct LibraryView: View {
             LazyVStack(spacing: 0) {
                 if !isLandscape { LibraryShortcuts() }
                 LibraryDownloadCard()
+                UploadsRow()
 
                 switch selectedFilter {
                 case .some(let filter):

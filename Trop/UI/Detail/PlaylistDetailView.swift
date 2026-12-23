@@ -80,6 +80,7 @@ struct PlaylistDetailView: View {
             await viewModel.load()
             await fetchEntity()
         }
+        .modifier(UploadsPage(isOn: viewModel.autoRoute == .uploaded) { await viewModel.load() })
         .alert("Couldn't delete playlist", isPresented: Binding(
             get: { deleteError != nil },
             set: { if !$0 { deleteError = nil } }
@@ -124,6 +125,7 @@ struct PlaylistDetailView: View {
                 if canEditSongs {
                     Button("Add Songs", systemImage: "plus") { showAddSongs = true }
                 }
+                if viewModel.autoRoute == .uploaded { UploadButton() }
             }
         }
     }
@@ -157,7 +159,8 @@ struct PlaylistDetailView: View {
         }
 
         if playlist.songs.isEmpty {
-            DetailEmptyLabel(text: "No songs found")
+            DetailEmptyLabel(text: viewModel.autoRoute == .uploaded
+                ? "Tap + to upload your own MP3, M4A, FLAC, OGG, Opus or WMA files to YouTube Music." : "No songs found")
                 .frame(maxWidth: .infinity)
                 .bareListRow()
         } else {
@@ -234,7 +237,7 @@ struct PlaylistDetailView: View {
         HStack {
             Spacer()
             switch viewModel.autoRoute {
-            case .likedSongs:
+            case .likedSongs, .uploaded:
                 Picker("Sort", selection: Binding(
                     get: { viewModel.autoSongSort },
                     set: { viewModel.autoSongSort = $0 }

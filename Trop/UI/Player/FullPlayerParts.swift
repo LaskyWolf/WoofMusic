@@ -146,7 +146,7 @@ struct PlayerProgressSection: View {
 
     /// Shows the speed and opens the dial; accent-filled away from 1×.
     private func speedChip(rate: Double) -> some View {
-        let isChanged = rate != 1
+        let isChanged = rate != 1 || speed.pitch != 0
         return Button {
             onChipTap()
         } label: {

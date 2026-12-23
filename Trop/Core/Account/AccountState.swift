@@ -343,6 +343,7 @@ final class AccountState {
         await EpisodePlaybackStore.shared.reloadForActiveProfile()
         SearchViewModel.forgetRecency()
         MoodDetailCache.clear()
+        BlockList.shared.reloadForActiveProfile()
         LastFMTokenStore.shared.reloadForActiveProfile()
         ListenBrainz.shared.reloadForActiveProfile()
         Odesli.shared.reloadForActiveProfile()

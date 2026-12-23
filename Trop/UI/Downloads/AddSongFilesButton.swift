@@ -14,19 +14,23 @@ import ffmpegkit
 
 struct AddSongFilesButton: View {
     var body: some View {
-        Button("Add Files…", systemImage: "folder.badge.plus") { SongFilePicker.shared.show() }
+        Button("Add Files…", systemImage: "folder.badge.plus") {
+            SongFilePicker.shared.show(types: SongFiles.types) { SongFiles.shared.add($0) }
+        }
     }
 }
 
 /// iOS's file picker. It hands over copies, and downloads iCloud files first.
 @MainActor
-private final class SongFilePicker: NSObject, UIDocumentPickerDelegate {
+final class SongFilePicker: NSObject, UIDocumentPickerDelegate {
     static let shared = SongFilePicker()
 
     private static let retryDelay = Duration.milliseconds(100)
     private static let maxRetries = 10
+    private var onPick: (([URL]) -> Void)?
 
-    func show() {
+    func show(types: [UTType], onPick: @escaping ([URL]) -> Void) {
+        self.onPick = onPick
         Task {
             var retries = 0
             // A menu that's still closing blocks the picker.
@@ -34,7 +38,7 @@ private final class SongFilePicker: NSObject, UIDocumentPickerDelegate {
                 try? await Task.sleep(for: Self.retryDelay)
                 retries += 1
             }
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: SongFiles.types, asCopy: true)
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
             picker.allowsMultipleSelection = true
             picker.delegate = self
             topViewController()?.present(picker, animated: true)
@@ -42,6 +46,7 @@ private final class SongFilePicker: NSObject, UIDocumentPickerDelegate {
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        SongFiles.shared.add(urls)
+        onPick?(urls)
+        onPick = nil
     }
 }

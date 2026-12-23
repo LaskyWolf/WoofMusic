@@ -165,6 +165,7 @@ struct HomeView: View {
             await SyncBridge.checkAndSyncIfStale()
         }
         .onChange(of: settings.hideExplicit) { _, _ in viewModel.syncSettings() }
+        .onChange(of: BlockList.shared.contents) { _, _ in viewModel.syncSettings() }
         .onChange(of: settings.showQuickPicks) { _, isOn in quickPicksToggled(isOn) }
         .onChange(of: settings.quickPicksSize) { _, _ in Task { await viewModel.refresh() } }
         .onChange(of: settings.contentCountry) { _, _ in Task { await viewModel.refresh() } }

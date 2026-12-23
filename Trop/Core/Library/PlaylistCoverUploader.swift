@@ -48,10 +48,13 @@ enum PlaylistCoverUploader {
         LocalPlaylistCover.delete(old)
     }
 
-    /// Removes the cover of a playlist that only lives on this iPhone.
-    static func removeLocalCover(from playlistId: String) async throws {
+    /// Removes the custom cover. A synced playlist goes back to YouTube Music's own.
+    static func removeCover(from playlistId: String) async throws {
         guard var entity = try? await DatabaseService.shared.fetchOne(PlaylistEntity.self, key: playlistId) else {
             throw UploadError.rejected(step: "playlist not found")
+        }
+        if entity.browseId != nil {
+            try await InnerTubeClient.tropShared.removePlaylistCover(playlistId: playlistId)
         }
         let old = entity.thumbnailUrl
         entity.thumbnailUrl = nil

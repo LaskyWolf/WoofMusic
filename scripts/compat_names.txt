@@ -62,6 +62,9 @@ settings.downloadQuality
 settings.equalizerEnabled
 settings.fadeOnSwitch
 settings.infiniteRadio
+settings.matchArtwork
+blockList
+tvSignInTokens
 settings.equalizerGains
 settings.equalizerPresetID
 settings.gaplessPlayback
