@@ -38,10 +38,11 @@ enum PlaylistSongEdits {
             for id in songIds { try await add(songId: id, to: playlistId) }
             return
         }
-        // YouTube refuses the whole edit when one song is already there.
+        // YouTube refuses the whole edit when one song is already there, or in it twice.
         // A playlist made just now may not open yet.
         let present = (try? await onlineRowIds(playlistId)).map { Set($0.keys) }
-        let missing = songIds.filter { present?.contains($0) != true && !LocalSong.isLocal($0) }
+        var seen = present ?? []
+        let missing = songIds.filter { !LocalSong.isLocal($0) && seen.insert($0).inserted }
         let hasSavedSongs = try await !SyncBridge.store.likedPlaylistSongIdsOrdered(playlistId: playlistId).isEmpty
         for start in stride(from: 0, to: missing.count, by: songsPerEdit) {
             let batch = missing[start..<min(start + songsPerEdit, missing.count)]

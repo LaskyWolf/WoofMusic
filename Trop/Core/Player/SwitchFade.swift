@@ -41,7 +41,8 @@ final class SwitchFade {
 
     /// The user picked song `id`. A second pick within `doubleTapWindow` skips the fade.
     /// False when it is the same song again: that one plays on instead of starting over.
-    func pick(_ id: String, at date: Date = Date(), isOn: Bool = SettingsStore.shared.fadeOnSwitch) -> Bool {
+    func pick(_ id: String, at date: Date = Date(), isOn: Bool? = nil) -> Bool {
+        let isOn = isOn ?? SettingsStore.shared.fadeOnSwitch
         let last = lastPick.flatMap { isOn && date.timeIntervalSince($0.date) < Self.doubleTapWindow ? $0 : nil }
         if last?.id == id {
             cutsPick = isPickWaiting
