@@ -31,19 +31,22 @@ It plays without ads and mixes songs like a DJ.
 
 ## Features
 
-- Your YouTube Music Home, Explore, moods and genres, with Flow, On Repeat, Rewind and artist mixes
-- AutoMix, equalizer, sleep timer, landscape player and song comments
+- Your YouTube Music Home, Explore, moods and genres, with Flow, On Repeat, Rewind and artist mixes, and a For You page in Explore
+- AutoMix, equalizer, speed and pitch, landscape player and song comments
+- Sleep timer, and sleep sessions that play calm music until it ends
+- Radios that keep going: endless with a setting, or longer with a button at the end of the queue
+- Songs and artists you block stay out of radios, suggestions and the queue
 - Two-column Home, Library, Explore and Downloads on iPhone in landscape
 - Crate Dig, a small game on Home while offline: find the record each piece of a cover comes from
 - Library sync, playlist editing, offline downloads and multi-select
 - Playlists you can edit can be reordered by dragging their songs
-- Audio files can be added from the Files app
+- Audio files can be added from the Files app, or uploaded to your YouTube Music library
 - Music videos in Search, Home, Explore and artist pages, matched with their songs, with a setting to never show video
 - Monthly Woof Recap with 50 badges
 - Optional sync of settings, History, Recap and badges with Woof Music on your computer, using one private code for every Woof app
 - With the same code, shows what your other devices play and moves the music between them, from the player's ⋯ menu
 - Listen Together rooms that work with Metrolist
-- Synced lyrics from five providers, translated on the device
+- Synced lyrics from six providers, translated on the device
 - Several Google accounts, search and Incognito mode
 - Notifications for new releases from the artists you follow
 - Widgets, Siri and Shortcuts, Last.fm, ListenBrainz and Discord

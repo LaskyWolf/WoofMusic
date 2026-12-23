@@ -30,9 +30,11 @@ extension PlayerController {
                     Log.player.info("mpv ready: loading deferred stream")
                     let pauseValue = self.desiredPlaying ? "no" : "yes"
                     let speedValue = Self.fmt(PlaybackSpeed.shared.rate)
+                    let pitchValue = Self.fmt(PlaybackSpeed.shared.pitchFactor)
                     _ = self.withMpv { mpv in
                         mpv_set_property_string(mpv, "pause", pauseValue)
                         mpv_set_property_string(mpv, "speed", speedValue)
+                        mpv_set_property_string(mpv, "pitch", pitchValue)
                         return ["loadfile", url, "replace"].withUnsafeCArg { mpv_command(mpv, $0) }
                     }
                 }
