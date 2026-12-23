@@ -39,7 +39,7 @@ A value of the wrong type, or one the app doesn't offer, isn't applied. It stays
 
 | Key | iPhone | Desktop |
 | --- | --- | --- |
-| `translateLyrics`, `translateLanguage`, `artworkSwipeNavigation`, `wifiOnlyDownloads`, `infiniteRadio`, `fadeOnSwitch` | Offered | Not offered |
+| `translateLyrics`, `translateLanguage`, `artworkSwipeNavigation`, `wifiOnlyDownloads` | Offered | Not offered |
 
 On the iPhone, the settings belong to the device. On the desktop, they belong to the Google account in use, and each account needs the code once.
 

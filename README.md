@@ -26,9 +26,9 @@ It plays without ads and mixes songs like a DJ.
 
 **[WoofMusic Desktop](https://github.com/LaskyWolf/WoofMusicDesktop)** is the same player for Linux and Windows, written in Rust. The Windows version has not been tested yet. Each app works on its own. Used together:
 
-- With the same Google account, your likes, playlists, albums and artists are on both.
-- With the same private sync code, settings, History, Recap and badges sync between them.
-- With that code, each one also shows what the other plays, and can take over the music.
+- with the same Google account, your likes, playlists, albums and artists are on both
+- with the same private [sync code](#sync), settings, History, Recap and badges sync between them
+- with that code, each one also shows what the other plays, and can take over the music
 
 ## Highlights
 
@@ -54,14 +54,23 @@ It plays without ads and mixes songs like a DJ.
 - Audio files can be added from the Files app, or uploaded to your YouTube Music library
 - Music videos in Search, Home, Explore and artist pages, matched with their songs, with a setting to never show video
 - Monthly Woof Recap with 50 badges
-- Optional sync of settings, History, Recap and badges with Woof Music on your computer, using one private code for every Woof app
-- With the same code, shows what your other devices play and moves the music between them, from the player's ⋯ menu
+- Optional [sync](#sync) with WoofMusic Desktop and your other devices
 - Listen Together rooms that work with Metrolist
 - Synced lyrics from six providers, translated on the device
 - Several Google accounts, search and Incognito mode
 - Notifications for new releases from the artists you follow
 - Widgets, Siri and Shortcuts, Last.fm, ListenBrainz and Discord
 - Opens YouTube, YouTube Music and Shazam links from any app, and Spotify and Apple Music links with an Odesli API key
+
+## Sync
+
+Settings Sync, on the account page at the top of Settings, connects the app to WoofMusic Desktop and to your other devices, through Woof Cloud. Everything is encrypted before it leaves the iPhone. Make a code on one device and enter it on the others. The same code works in every Woof app.
+
+- **Settings** are the same on every device. Appearance, the equalizer, Listen Together and Library Sync stay on each one.
+- **Plays** are shared between devices signed in to the same Google account. History, badges and Recap count them all.
+- **Devices**, in the player's ⋯ menu, shows what your other devices play, controls it, and moves the music from one to another. When a device isn't connected, its last song and queue can still go on here.
+
+Accounts and downloaded songs stay on each device. Save your code: if you lose it, nobody can get it back for you.
 
 ## Speed
 
