@@ -163,6 +163,12 @@ final class NowPlaying {
         isRadio = defaults.bool(forKey: Self.isRadioKey)
         isShuffleOn = UserDefaults.standard.bool(forKey: Self.shuffleKey)
         isRepeatOn = UserDefaults.standard.bool(forKey: Self.repeatKey)
+        // Shows the song in the mini player, where Play loads it. After `init`: the services this wakes read `shared`.
+        // ponytail: the song starts over; save its position too if people miss it.
+        Task {
+            guard videoId == nil, let currentSong else { return }
+            update(with: currentSong)
+        }
     }
 
     func persistQueueState() {
@@ -188,10 +194,13 @@ final class NowPlaying {
         UserDefaults.standard.set(isRepeatOn, forKey: Self.repeatKey)
     }
 
-    func setQueue(_ songs: [SongItem], startIndex: Int, isRadio: Bool = false) {
+    /// `unshuffled` turns shuffle on: it is the order that comes back when shuffle goes off.
+    func setQueue(_ songs: [SongItem], startIndex: Int, isRadio: Bool = false, unshuffled: [SongItem]? = nil) {
         queue.set(songs, startIndex: startIndex)
+        queue.original = unshuffled
         self.isRadio = isRadio
-        isShuffleOn = false
+        SettingsStore.shared.isSleeping = false
+        isShuffleOn = unshuffled != nil
         persistQueueState()
     }
 

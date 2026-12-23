@@ -122,4 +122,20 @@ final class PlayQueueTests: XCTestCase {
         q.remove(at: 9)
         XCTAssertEqual(q.original?.count, 4)
     }
+
+    func testARadioEndsWithFiveSongsLeft() {
+        var q = PlayQueue()
+        q.set((0..<10).map { song("\($0)") }, startIndex: 3)
+        XCTAssertFalse(q.isRadioEnding)
+        q.index = 4
+        XCTAssertTrue(q.isRadioEnding)
+        XCTAssertFalse(PlayQueue().isRadioEnding)
+    }
+
+    func testNewSongsLeavesOutQueuedRepeatedAndUnavailableOnes() {
+        var q = PlayQueue()
+        q.set(songs("a", "b"), startIndex: 0)
+        let radio = songs("b", "c", "c") + [song("gone", unavailable: true), song("d")]
+        XCTAssertEqual(q.newSongs(in: radio).map(\.videoId), ["c", "d"])
+    }
 }

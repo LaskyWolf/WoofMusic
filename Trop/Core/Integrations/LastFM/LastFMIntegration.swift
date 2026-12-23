@@ -260,7 +260,7 @@ final class LastFMIntegration {
         let album = song.album
         let duration = song.duration
         let ts = songStartedAtSec
-        guard isEnabled, !SettingsStore.shared.isIncognito, !artist.isEmpty, !track.isEmpty else { return }
+        guard isEnabled, SettingsStore.shared.countsPlays, !artist.isEmpty, !track.isEmpty else { return }
         if lastScrobbledVideoId == song.videoId { return }
         lastScrobbledVideoId = song.videoId
         Task {
@@ -278,7 +278,7 @@ final class LastFMIntegration {
     private func updateNowPlaying(song: SongItem) {
         let artist = song.artists.map(\.name).joined(separator: ", ")
         let track = song.title
-        guard !SettingsStore.shared.isIncognito, !artist.isEmpty, !track.isEmpty else { return }
+        guard SettingsStore.shared.countsPlays, !artist.isEmpty, !track.isEmpty else { return }
         Task {
             try? await LastFMService.shared.updateNowPlaying(
                 artist: artist, track: track, album: song.album,

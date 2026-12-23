@@ -374,6 +374,12 @@ extension PlayerController {
 
     func togglePlayPause() { setPaused(!isPaused) }
 
+    /// How loud the playing deck is, 0...1.
+    func setVolume(_ level: Double) {
+        guard let activeDeck else { return }
+        deck(activeDeck, set: "volume", Crossfade.mpvVolume(level))
+    }
+
     /// mpv keeps the pitch at any speed (its default scaletempo filter).
     /// Called by `PlaybackSpeed`, which owns the chosen speed.
     func setSpeed(_ rate: Double) {

@@ -48,4 +48,15 @@ final class NowPlayingTests: XCTestCase {
         XCTAssertTrue(NowPlaying.previousRestarts(at: 5.1, hasPrevious: true))
         XCTAssertTrue(NowPlaying.previousRestarts(at: 0, hasPrevious: false))
     }
+
+    func testAShuffledListGetsItsOwnOrderBack() {
+        let np = NowPlaying.shared
+        let list = ["a", "b", "c"].map { SongItem(videoId: $0, title: $0, artists: [], duration: 0, isExplicit: false) }
+        np.setQueue([list[2], list[0], list[1]], startIndex: 0, unshuffled: list)
+        defer { np.setQueue([], startIndex: 0) }
+        XCTAssertTrue(np.isShuffleOn)
+        np.disableShuffle()
+        XCTAssertEqual(np.queueSongs.map(\.videoId), ["a", "b", "c"])
+        XCTAssertEqual(np.queueIndex, 2)
+    }
 }

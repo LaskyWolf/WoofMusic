@@ -72,4 +72,13 @@ final class CrossfadeTests: XCTestCase {
         let mix = MixPlanner.Mix(fadeStart: 100, fadeLength: 8, inStart: 0, speed: 1)
         XCTAssertTrue(Crossfade.summary(of: mix, style: .echo, tail: nil, head: nil).hasPrefix("AutoMix timed, style echo, at 100.0s"))
     }
+
+    func testASwitchFadeStartsWithTheOldSongAndEndsWithTheNew() {
+        let start = SwitchFade.gains(at: 0, from: 0.5)
+        XCTAssertEqual(start.outgoing, 0.5, accuracy: 0.001)
+        XCTAssertEqual(start.incoming, 0, accuracy: 0.001)
+        let end = SwitchFade.gains(at: 2, from: 0.5)
+        XCTAssertEqual(end.outgoing, 0, accuracy: 0.001)
+        XCTAssertEqual(end.incoming, 1, accuracy: 0.001)
+    }
 }

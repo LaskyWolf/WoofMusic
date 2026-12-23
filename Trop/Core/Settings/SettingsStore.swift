@@ -496,6 +496,12 @@ final class SettingsStore {
         didSet { Self.defaults.set(isIncognito, forKey: Keys.isIncognito) }
     }
 
+    /// A sleep session plays. Not saved: it ends with the app.
+    var isSleeping = false
+
+    /// Whether plays count for the history, the stats and the scrobblers.
+    var countsPlays: Bool { !isIncognito && !isSleeping }
+
     // MARK: - Downloads & storage
 
     var downloadQuality: DownloadQuality {

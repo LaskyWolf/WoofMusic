@@ -26,6 +26,7 @@ extension StreamResolveProviders {
                 sessionId: PlaybackManager.sessionId
             )
         }
+        providers.tvAccessToken = { await TVSignInStore.shared.accessToken() }
         providers.resolvedFormatHandler = { info in
             _ = try? await DatabaseService.shared.insertOrReplace(FormatEntity(
                 id: info.videoId,

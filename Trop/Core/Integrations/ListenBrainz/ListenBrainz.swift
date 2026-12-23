@@ -90,7 +90,7 @@ final class ListenBrainz {
     // ponytail: a listen that fails to send is dropped, not queued; add an
     // offline queue if listens go missing on bad connections.
     private func send(type: ListenBrainzService.ListenType, listenedAt: Date?, token: String) {
-        guard !SettingsStore.shared.isIncognito else { return }
+        guard SettingsStore.shared.countsPlays else { return }
         let np = NowPlaying.shared
         guard !np.title.isEmpty, !np.displayArtist.isEmpty, let videoId = np.videoId else { return }
         let isLocal = LocalSong.isLocal(videoId)

@@ -37,6 +37,7 @@ enum LyricsProviderRegistry {
     static let all: [LyricsProvider] = [
         LRCLIBProvider(),
         MusixmatchProvider(),
+        YouTubeMusicLyricsProvider(),
         NeteaseProvider(),
         KugouProvider(),
         GeniusProvider()
@@ -44,6 +45,7 @@ enum LyricsProviderRegistry {
 
     static let defaultOrder: [String] = [
         "musixmatch",
+        "youtubemusic",
         "lrclib",
         "netease",
         "kugou",

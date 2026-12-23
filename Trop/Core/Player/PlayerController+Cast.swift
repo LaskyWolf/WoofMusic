@@ -19,10 +19,10 @@ extension PlayerController {
             return
         }
         var streamURL = url
-        if url.isFileURL {
+        if !url.isCastable {
             // Downloads live on the phone, so the device gets the stream
             guard let result = try? await PlaybackManager.shared.resolve(videoId: videoId),
-                  let network = URL(string: result.streamUrl), !network.isFileURL else {
+                  let network = URL(string: result.streamUrl), network.isCastable else {
                 Log.cast.error("No stream to cast for downloaded videoId=\(videoId)")
                 np.isLoadingTrack = false
                 np.isPlaying = false

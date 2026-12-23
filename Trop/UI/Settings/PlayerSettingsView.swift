@@ -32,6 +32,12 @@ struct PlayerSettingsView: View {
                 Text("Audio")
             }
 
+            Section {
+                SettingsNavigationRow("TV Sign-In", icon: "tv") { TVSignInView() }
+            } footer: {
+                Text("For YouTube Premium audio quality.")
+            }
+
             transitionsSection
 
             Section {

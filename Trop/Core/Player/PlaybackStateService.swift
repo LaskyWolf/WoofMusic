@@ -124,7 +124,7 @@ actor PlaybackStateService {
     }
 
     private func addPlayTime(videoId: String, eventId: Int?, deltaMs: Int64) async {
-        guard SettingsStore.shared.trackPlayHistory, !SettingsStore.shared.isIncognito, !videoId.isEmpty else { return }
+        guard SettingsStore.shared.trackPlayHistory, SettingsStore.shared.countsPlays, !videoId.isEmpty else { return }
         await ensureSongEntity(videoId: videoId)
         do {
             try await db.addPlayTime(songId: videoId, eventId: eventId, playTimeMs: deltaMs)
@@ -171,13 +171,13 @@ actor PlaybackStateService {
     }
 
     private func recordPlayback(videoId: String, playTimeMs: Int64) async {
-        if !SettingsStore.shared.isIncognito {
+        if SettingsStore.shared.countsPlays {
             await MainActor.run {
                 guard let song = NowPlaying.shared.queueSongs.first(where: { $0.videoId == videoId }) else { return }
                 ActivityStore.shared.markHeard(song)
             }
         }
-        guard SettingsStore.shared.trackPlayHistory, !SettingsStore.shared.isIncognito else {
+        guard SettingsStore.shared.trackPlayHistory, SettingsStore.shared.countsPlays else {
             Log.playbackState.debug("Play history tracking disabled — skipping recording")
             return
         }

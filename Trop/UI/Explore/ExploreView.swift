@@ -14,6 +14,7 @@ struct ExploreView: View {
     @Bindable private var router = AppRouter.shared
 
     @State private var pendingRoute: DetailRoute?
+    @State private var showsSleepSession = false
     /// Shared by this tab's covers and the pages they open, for the zoom transition.
     @Namespace private var coverZoom
 
@@ -34,6 +35,7 @@ struct ExploreView: View {
                 }
                 .onAppear { viewModel.load() }
         }
+        .sheet(isPresented: $showsSleepSession) { SleepTimerSheet() }
         .coverZoomNamespace(coverZoom)
     }
 
@@ -151,6 +153,35 @@ struct ExploreView: View {
         }
     }
 
+    /// For You's way to the sleep session, which starts without a song playing.
+    private var sleepSessionRow: some View {
+        Button { showsSleepSession = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "moon.zzz.fill")
+                    .font(.title3)
+                    .foregroundStyle(settings.accentColor)
+                    .frame(width: 44, height: 44)
+                    .background(settings.accentColor.opacity(0.18), in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Sleep Session").font(.headline)
+                    Text(settings.isSleeping ? "Playing now" : "Calm music that fades out and stays out of your history")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .multilineTextAlignment(.leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ZoomPressStyle())
+        .padding(.horizontal, DesignTokens.screenHPadding)
+        .padding(.bottom, DesignTokens.sectionGap)
+    }
+
     // MARK: - Content
 
     @ViewBuilder
@@ -199,6 +230,7 @@ struct ExploreView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 subgenreCards
+                if viewModel.showsForYou { sleepSessionRow }
                 ExploreSectionsList(
                     sections: sections.filter { $0.id != side?.id },
                     pendingRoute: $pendingRoute,
@@ -229,7 +261,15 @@ struct ExploreView: View {
     @ViewBuilder
     private func moodContent(_ mood: MoodItem) -> some View {
         if let sections = viewModel.moodSections {
-            if sections.isEmpty {
+            if sections.isEmpty, viewModel.showsForYou {
+                ContentUnavailableView {
+                    Label("Nothing here yet", systemImage: "sparkles")
+                } description: {
+                    Text("Play or like a few songs, and this page fills with music like them.")
+                } actions: {
+                    Button("Sleep Session") { showsSleepSession = true }
+                }
+            } else if sections.isEmpty {
                 ContentUnavailableView(
                     "Nothing here",
                     systemImage: "square.grid.2x2",

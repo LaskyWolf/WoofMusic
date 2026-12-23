@@ -12,6 +12,8 @@ struct SleepTimerSheet: View {
     @State private var duration: TimeInterval
     /// Measured height of the sheet's content; the first value is replaced on the first layout.
     @State private var contentHeight: CGFloat = 520
+    @State private var sessionStart: Task<Void, Never>?
+    @State private var sessionFailed = false
 
     private static let lastMinutesKey = "sleepTimerLastMinutes"
     private static let defaultMinutes = 15
@@ -61,6 +63,10 @@ struct SleepTimerSheet: View {
             .buttonStyle(.bordered)
             .controlSize(.large)
             .accessibilityAddTraits(timer.stopsAtSongEnd ? .isSelected : [])
+            // Without music there is no song to wait for.
+            .disabled(!NowPlaying.shared.isBarPresented)
+
+            sleepSession(minutes: minutes)
         }
         .padding(.horizontal, 20)
         .padding(.top, 16)
@@ -76,6 +82,56 @@ struct SleepTimerSheet: View {
         // As tall as the content, so nothing is left empty under End of Song;
         // large stays available for big Dynamic Type sizes.
         .appSheetChrome([.height(contentHeight), .large])
+        .onDisappear { sessionStart?.cancel() }
+    }
+
+    /// Starts calm music for the chosen time, or ends it.
+    @ViewBuilder
+    private func sleepSession(minutes: Int) -> some View {
+        VStack(spacing: 8) {
+            if SettingsStore.shared.isSleeping {
+                Button {
+                    SleepSession.end()
+                    dismiss()
+                } label: {
+                    Label("End Sleep Session", systemImage: "stop.fill").frame(maxWidth: .infinity)
+                }
+            } else {
+                Button { startSession(minutes: minutes) } label: {
+                    HStack(spacing: 8) {
+                        if sessionStart != nil { ProgressView() } else { Image(systemName: "moon.zzz") }
+                        Text("Sleep Session")
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .disabled(sessionStart != nil || minutes < 1)
+            }
+            Text(sessionFailed
+                ? "No sleep music found. Check your connection and try again."
+                : "Plays calm music for the time above, then fades out. It doesn't count in your history.")
+                .font(.footnote)
+                .foregroundStyle(sessionFailed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                .multilineTextAlignment(.center)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+    }
+
+    private func startSession(minutes: Int) {
+        UserDefaults.standard.set(minutes, forKey: Self.lastMinutesKey)
+        sessionFailed = false
+        sessionStart = Task {
+            do {
+                try await SleepSession.start(minutes: minutes)
+                dismiss()
+            } catch {
+                if !error.isCancellation {
+                    Log.player.error("Sleep session failed: \(error)")
+                    sessionFailed = true
+                }
+            }
+            sessionStart = nil
+        }
     }
 
     /// Inline title, in place of a navigation bar, so the measured height covers
