@@ -8,13 +8,16 @@ on:
       - "**/*.swift"
 
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     # Linting needs no Xcode, and Linux runners don't queue like macOS ones.
     runs-on: ubuntu-latest
     container: ghcr.io/realm/swiftlint:0.65.1
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
 
 
       - name: Run SwiftLint
