@@ -23,7 +23,7 @@ It plays without ads and mixes songs like a DJ.
 
 | | |
 | --- | --- |
-| 🎧 **AutoMix** | DJ-style transitions: the songs share a tempo (also at half or double speed), the bass swaps on the bar, and each mix picks an effect: sweep, EQ swap, loop, echo, wash, riser or tape stop. Songs whose beats don't match still get a timed effect. |
+| 🎧 **AutoMix** | DJ-style transitions: the songs share a tempo (also at half or double speed), the bass swaps on the bar, and each mix picks an effect: sweep, EQ swap, loop, echo, wash, riser or tape stop. Songs whose beats don't match get a timed effect, and two that clash in other ways too can play one after the other instead. |
 | 🌊 **Smart Crossfade** | Fades into the next song where the current one winds down. |
 | ⬇️ **Real downloads** | Songs, albums and playlists play offline with their covers. Without a connection, Home shows what is saved, and the queue skips the rest. |
 | 👤 **Separate accounts** | Each Google account keeps its own library, downloads, history, Recap and linked services. |

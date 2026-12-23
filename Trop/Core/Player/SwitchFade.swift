@@ -15,6 +15,14 @@ final class SwitchFade {
     static let shared = SwitchFade()
 
     static let seconds = 3.0
+    /// Two picks this close together skip the fade.
+    static let doubleTapWindow: TimeInterval = 0.5
+
+    private var lastPick: (id: String, date: Date)?
+    /// The picked song hasn't started to load yet.
+    private var isPickWaiting = false
+    /// The picked song loads without a fade.
+    private var cutsPick = false
 
     private var outgoing: MpvDeck?
     private var task: Task<Void, Never>?
@@ -29,6 +37,31 @@ final class SwitchFade {
     nonisolated static func gains(at progress: Double, from startLevel: Double) -> (outgoing: Double, incoming: Double) {
         let t = min(1, max(0, progress))
         return (startLevel * cos(t * .pi / 2), sin(t * .pi / 2))
+    }
+
+    /// The user picked song `id`. A second pick within `doubleTapWindow` skips the fade.
+    /// False when it is the same song again: that one plays on instead of starting over.
+    func pick(_ id: String, at date: Date = Date(), isOn: Bool = SettingsStore.shared.fadeOnSwitch) -> Bool {
+        let last = lastPick.flatMap { isOn && date.timeIntervalSince($0.date) < Self.doubleTapWindow ? $0 : nil }
+        if last?.id == id {
+            cutsPick = isPickWaiting
+            end()
+            return false
+        }
+        lastPick = (id, date)
+        isPickWaiting = true
+        cutsPick = last != nil
+        return true
+    }
+
+    /// Song `id` starts to load: whether it was picked with a double tap. Asked once per pick.
+    func takeCut(for id: String?) -> Bool {
+        guard let id, id == lastPick?.id else { return false }
+        defer {
+            isPickWaiting = false
+            cutsPick = false
+        }
+        return cutsPick
     }
 
     /// The decks have swapped: `deck` still plays the old song.

@@ -37,6 +37,7 @@ let package = Package(
                 "Trop/Core/Player/Lyrics/Romanizer/LyricsRomanizer.swift",
                 "Trop/Core/Player/MixFrame.swift",
                 "Trop/Core/Player/MixPlanner.swift",
+                "Trop/Core/Player/NormalEndings.swift",
                 "Trop/Core/Player/PlayQueue.swift",
                 "Trop/Core/Player/TrackAnalyzer.swift",
                 "Trop/Core/Account/ProfileStorage.swift",

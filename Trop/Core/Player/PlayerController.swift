@@ -182,7 +182,7 @@ extension PlayerController {
             return
         }
 
-        let fades = await beginSwitchFade(isNewSong: isNewSong, generation: generation)
+        let fades = await beginSwitchFade(to: videoId, isNewSong: isNewSong, generation: generation)
         guard generation == playGeneration else { return }
         applyPlaybackSettings()
 
@@ -196,12 +196,16 @@ extension PlayerController {
     }
 
     /// Moves playback to the spare deck while the old song plays on, when the new one should fade in.
-    private func beginSwitchFade(isNewSong: Bool, generation: Int) async -> Bool {
+    private func beginSwitchFade(to videoId: String?, isNewSong: Bool, generation: Int) async -> Bool {
         guard isNewSong, desiredPlaying, SettingsStore.shared.fadeOnSwitch, playState.value == .playing, isAudible,
               let spare = await spareDeck(), generation == playGeneration,
               // The old song can pause or end while the spare deck starts.
-              desiredPlaying, playState.value == .playing, let old = activeDeck, old != spare else {
-            if generation == playGeneration { SwitchFade.shared.skip() }
+              desiredPlaying, playState.value == .playing, let old = activeDeck, old != spare,
+              !SwitchFade.shared.takeCut(for: videoId) else {
+            if generation == playGeneration {
+                _ = SwitchFade.shared.takeCut(for: videoId)
+                SwitchFade.shared.skip()
+            }
             return false
         }
         // A cancelled mix can leave the position its song had to start from.

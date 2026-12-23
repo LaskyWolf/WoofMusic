@@ -356,7 +356,10 @@ final class NowPlaying {
 
     func playNext(automatic: Bool = false) {
         guard let next = nextIndex, !isResolvingNext else { return }
-        if !automatic { lastManualSkipTime = Date() }
+        if !automatic {
+            lastManualSkipTime = Date()
+            _ = SwitchFade.shared.pick(queueSongs[next].videoId)
+        }
         queueIndex = next
         playCurrentSong(logContext: "playNext", skipsOnFailure: automatic)
     }
@@ -405,6 +408,7 @@ final class NowPlaying {
         guard let previous = previousIndex, !isResolvingNext else { return }
         lastManualSkipTime = Date()
         playNextEnd = nil
+        _ = SwitchFade.shared.pick(queueSongs[previous].videoId)
         queueIndex = previous
         playCurrentSong(logContext: "playPrevious")
     }

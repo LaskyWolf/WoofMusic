@@ -77,6 +77,8 @@ final class Crossfade {
     private var speedTask: Task<Void, Never>?
     /// Song whose transition failed, so the tick doesn't retry it every 0.25 s.
     var failedFor: String?
+    /// Songs AutoMix leaves unmixed because the next one is too hard to mix.
+    var normalEndings = NormalEndings()
     /// Transition settings read when the playing song started, so changing
     /// them takes effect from the next song.
     // swiftlint:disable:next large_tuple
@@ -120,6 +122,7 @@ final class Crossfade {
     func tick() {
         let np = NowPlaying.shared
         followSong(np.videoId)
+        if np.isPlaying, np.duration > 0 { normalEndings.heard(secondsLeft: np.duration - np.currentTime) }
         if phase == .fading {
             // Play Next or a reorder changed what follows: the mix can still be called off.
             if !promoted, let plan, np.nextSong?.videoId != plan.toId { reset(reason: "queue changed") }
@@ -140,6 +143,7 @@ final class Crossfade {
     private func followSong(_ id: String?) {
         if failedFor != nil, failedFor != id { failedFor = nil }
         guard let id, songSettings?.songId != id else { return }
+        normalEndings.songChanged(autoMix: songSettings?.autoMix == true)
         let settings = SettingsStore.shared
         songSettings = (id, settings.autoMixEnabled, settings.crossfadeEnabled, settings.crossfadeSeconds)
     }
@@ -156,7 +160,7 @@ final class Crossfade {
     private func advance(at position: Double, from current: String, to next: String, duration: Double) {
         switch phase {
         case .idle:
-            guard position >= Self.planDelay, failedFor != current else { return }
+            guard position >= Self.planDelay, failedFor != current, !normalEndings.ends(current, before: next) else { return }
             phase = .planning
             let token = planToken
             planTask = Task { await makePlan(from: current, to: next, duration: duration, token: token) }
@@ -525,6 +529,7 @@ final class Crossfade {
     private func promote() {
         guard let plan else { return }
         promoted = true
+        normalEndings.mixed()
         player.promoteSpare(videoId: plan.toId, loudness: plan.loudness, echoDelay: plan.echoDelay)
         NowPlaying.shared.advanceForCrossfade(to: plan.toId)
         player.setNowPlayingMetadata()

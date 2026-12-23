@@ -275,7 +275,8 @@ struct QueueView: View {
     }
 
     private func playSong(at index: Int) {
-        guard np.queueSongs.indices.contains(index), np.queueSongs[index].isPlayable else { return }
+        guard np.queueSongs.indices.contains(index), np.queueSongs[index].isPlayable,
+              SwitchFade.shared.pick(np.queueSongs[index].videoId) else { return }
         np.lastManualSkipTime = Date()
         np.moveQueueIndex(to: index)
         np.playCurrentSong(logContext: "resolveAndPlay", manageResolvingFlag: false)

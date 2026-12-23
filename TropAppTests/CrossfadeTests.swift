@@ -81,4 +81,36 @@ final class CrossfadeTests: XCTestCase {
         XCTAssertEqual(end.outgoing, 0, accuracy: 0.001)
         XCTAssertEqual(end.incoming, 1, accuracy: 0.001)
     }
+
+    func testASecondPickRightAfterCutsTheFade() {
+        let fade = SwitchFade()
+        let start = Date()
+        XCTAssertTrue(fade.pick("a", at: start, isOn: true))
+        XCTAssertFalse(fade.takeCut(for: "a"), "One tap fades")
+        XCTAssertTrue(fade.pick("b", at: start + 0.4, isOn: true))
+        XCTAssertFalse(fade.takeCut(for: "a"), "Only the song picked last")
+        XCTAssertTrue(fade.takeCut(for: "b"))
+        XCTAssertFalse(fade.takeCut(for: "b"), "Once per pick")
+        XCTAssertTrue(fade.pick("c", at: start + 1, isOn: true))
+        XCTAssertFalse(fade.takeCut(for: "c"), "Later than the window")
+    }
+
+    func testTheSameSongPickedTwicePlaysOn() {
+        let fade = SwitchFade()
+        let start = Date()
+        XCTAssertTrue(fade.pick("a", at: start, isOn: true))
+        XCTAssertFalse(fade.pick("a", at: start + 0.2, isOn: true))
+        XCTAssertTrue(fade.takeCut(for: "a"), "Still loading: no fade")
+        XCTAssertFalse(fade.pick("a", at: start + 0.3, isOn: true))
+        XCTAssertFalse(fade.takeCut(for: "a"), "Already loaded: nothing left to cut")
+        XCTAssertTrue(fade.pick("a", at: start + 0.6, isOn: true), "Later it starts over")
+    }
+
+    func testPicksAreAllNewWithTheFadeOff() {
+        let fade = SwitchFade()
+        let start = Date()
+        XCTAssertTrue(fade.pick("a", at: start, isOn: false))
+        XCTAssertTrue(fade.pick("a", at: start + 0.1, isOn: false))
+        XCTAssertFalse(fade.takeCut(for: "a"))
+    }
 }

@@ -218,4 +218,68 @@ final class MixPlannerTests: XCTestCase {
     func testStylesThatNeedEffectFilters() {
         XCTAssertEqual(MixPlanner.Style.allCases.filter { !$0.needsEffectFilters }, [.blend, .loop, .tapeStop])
     }
+
+    // MARK: - Too hard to mix
+
+    private func song(_ bpm: Double?, pitchClass: Int? = 0) -> TrackAnalyzer.Result {
+        var song = TrackAnalyzer.Result(soundStart: 0, soundEnd: 40, bpm: bpm, firstBeat: 0, downbeat: 0)
+        song.key = pitchClass.map { TrackAnalyzer.Key(pitchClass: $0, isMinor: false) }
+        return song
+    }
+
+    /// Beats that match are never too hard. Without them, one more clash is needed.
+    func testTooHardNeedsASecondClash() {
+        let timed = MixPlanner.Mix(fadeStart: 0, fadeLength: 8, inStart: 0, speed: 1)
+        var sung = timed
+        sung.duckUntil = 0.5
+        func hard(_ mix: MixPlanner.Mix, _ bpm: Double?, _ pitchClass: Int?) -> String? {
+            MixPlanner.tooHard(mix, tail: song(128), head: song(bpm, pitchClass: pitchClass))
+        }
+        XCTAssertNil(hard(sung, 124, 6))
+        XCTAssertNil(hard(sung, 64, 6), "Half the tempo")
+        XCTAssertNil(hard(timed, 112, 0))
+        XCTAssertNil(hard(timed, 112, nil), "No key found")
+        XCTAssertEqual(hard(timed, 112, 6), "keys clash")
+        XCTAssertEqual(hard(sung, 112, 0), "both sing")
+        XCTAssertEqual(hard(sung, 100, 6), "tempos far apart, keys clash, both sing")
+        XCTAssertNil(hard(timed, nil, 0), "No beat, nothing else against it")
+        XCTAssertEqual(hard(timed, nil, 6), "keys clash")
+    }
+
+    /// Too-hard pairs in a row: end, end, mix, repeating.
+    func testAtMostTwoNormalEndingsInARow() {
+        var endings = NormalEndings()
+        let ended = (0..<11).map { index -> Bool in
+            let ends = endings.allowsAnother
+            if ends {
+                endings.end("\(index)", before: "\(index + 1)")
+                endings.heard(secondsLeft: 0.2)
+            } else {
+                endings.mixed()
+            }
+            endings.songChanged(autoMix: true)
+            return ends
+        }
+        XCTAssertEqual(ended, (0..<11).map { $0 % 3 != 2 })
+    }
+
+    func testSkippedSongsAndOtherModesDoNotCount() {
+        var endings = NormalEndings()
+        for _ in 0..<4 {
+            endings.heard(secondsLeft: 60)
+            endings.songChanged(autoMix: true)
+            endings.heard(secondsLeft: 0)
+            endings.songChanged(autoMix: false)
+        }
+        XCTAssertTrue(endings.allowsAnother)
+    }
+
+    func testAnotherNextSongIsPlannedAgain() {
+        var endings = NormalEndings()
+        endings.end("a", before: "b")
+        XCTAssertTrue(endings.ends("a", before: "b"))
+        XCTAssertFalse(endings.ends("a", before: "c"))
+        endings.songChanged(autoMix: true)
+        XCTAssertFalse(endings.ends("a", before: "b"))
+    }
 }

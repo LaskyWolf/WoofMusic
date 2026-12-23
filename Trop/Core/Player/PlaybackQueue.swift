@@ -23,6 +23,7 @@ enum PlaybackQueue {
         // Offline, the first downloaded song from there on starts. With none, what is playing goes on.
         guard let index = PlayQueue.playableIndex(in: songs, after: start - 1, step: 1, canPlay: { $0.isPlayable }) else { return }
         let first = songs[index]
+        guard SwitchFade.shared.pick(first.videoId) else { return }
         NowPlaying.shared.setQueue(
             songs, startIndex: index, isRadio: isRadio, unshuffled: unshuffled?.filter(\.isAvailable)
         )
@@ -60,7 +61,7 @@ enum PlaybackQueue {
     static func startRadio(for song: SongItem, options: RadioOptions = .default) {
         guard song.isAvailable else { return }
         let isCurrentSong = NowPlaying.shared.videoId == song.videoId
-        if !isCurrentSong {
+        if !isCurrentSong, SwitchFade.shared.pick(song.videoId) {
             NowPlaying.shared.setQueue([song], startIndex: 0)
             Task { try? await PlaybackManager.shared.resolveAndPlay(videoId: song.videoId) }
         }
@@ -83,7 +84,7 @@ enum PlaybackQueue {
     /// Plays a single song, then continues with its radio queue when available.
     /// Used by Home/Search/Explore tap-to-play.
     static func playSingleWithRadio(_ song: SongItem, log: AppLogger) {
-        guard song.isPlayable else { return }
+        guard song.isPlayable, SwitchFade.shared.pick(song.videoId) else { return }
         NowPlaying.shared.setQueue([song], startIndex: 0)
         Task { @MainActor in
             // Asked for while the song loads, so Up Next fills sooner.
