@@ -7,14 +7,34 @@ import SwiftUI
 
 /// A heavily blurred copy of the artwork that fades down into the page,
 /// behind the centred headers of the artist, playlist and album pages.
+/// A page with a big cover shows that instead, sharp.
 struct BlurredArtworkBackdrop: View {
     let url: String?
+    @Environment(\.pageCover) private var cover
     static let height: CGFloat = 400
+    /// Scrolled this far, any cover is out of sight.
+    static let travel: CGFloat = 600
     /// Extra height above the header, so the blur reaches under the status
     /// bar and the navigation bar, and fills the pull-down overscroll.
     static let overflow: CGFloat = 300
 
     var body: some View {
+        if let cover {
+            AsyncImageView(url: url, contentMode: .fill)
+                .overlay { AnimatedCoverView(query: cover.animated, shape: .square) }
+                .frame(height: cover.height)
+                .frame(maxWidth: .infinity)
+                .clipped()
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0.55), .init(color: .clear, location: 0.9)], startPoint: .top, endPoint: .bottom))
+                .padding(.top, -cover.topInset)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        } else {
+            blurred
+        }
+    }
+
+    private var blurred: some View {
         AsyncImageView(url: url, contentMode: .fill)
             .frame(height: Self.height + Self.overflow)
             .frame(maxWidth: .infinity)
@@ -76,8 +96,7 @@ private struct ScrollingBackdrop: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                // Past its own height the backdrop is out of sight.
-                min(geometry.contentOffset.y + geometry.contentInsets.top, BlurredArtworkBackdrop.height)
+                min(geometry.contentOffset.y + geometry.contentInsets.top, BlurredArtworkBackdrop.travel)
             } action: { _, offset in
                 scrolled = offset
             }

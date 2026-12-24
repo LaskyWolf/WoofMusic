@@ -8,11 +8,12 @@ final class TitleFontTests: XCTestCase {
 
     func testTheTitleComesBeforeTheGenres() {
         XCTAssertEqual(pick("Merry Christmas", ["metal"]), .mountainsOfChristmas)
+        XCTAssertEqual(pick("Midnight Drive", ["metal"]), .fasterOne)
     }
 
     func testGenresCountInTheirOrder() {
         XCTAssertEqual(pick("Album", ["country", "metal"]), .rye)
-        XCTAssertTrue([.bungee, .anton, .bowlbyOne].contains(pick("Album", ["american", "hip-hop"])))
+        XCTAssertTrue([.bungee, .anton, .bowlbyOne, .sedgwickAve, .archivoBlack, .rubikMonoOne].contains(pick("Album", ["american", "hip-hop"])))
     }
 
     func testMatchesWholeWordsOnly() {

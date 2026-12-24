@@ -709,21 +709,26 @@ struct FullPlayerView: View {
 
     @ViewBuilder
     private func artworkPage(for song: SongItem, size: CGSize) -> some View {
-        let isVideo = showsVideo && song.videoId == np.currentSong?.videoId
+        let isCurrent = song.videoId == np.currentSong?.videoId
+        let isVideo = showsVideo && isCurrent
         if showsCardCover {
             let coverSize = Self.cardCoverSize(in: size, isVideo: isVideo)
             cover(for: song)
                 .frame(width: coverSize.width, height: coverSize.height)
-                .overlay { if isVideo { video(song) } }
+                .overlay { if isVideo { video(song) } else if isCurrent { animatedCover(song, .square) } }
                 .clipShape(RoundedRectangle(cornerRadius: Self.cardCoverRadius, style: .continuous))
                 .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
                 .frame(width: size.width, height: size.height)
         } else {
             cover(for: song)
                 .frame(width: size.width, height: size.height)
-                .overlay { if isVideo { video(song) } }
+                .overlay { if isVideo { video(song) } else if isCurrent { animatedCover(song, .tall) } }
                 .clipped()
         }
+    }
+
+    private func animatedCover(_ song: SongItem, _ shape: AnimatedCoverShape) -> some View {
+        AnimatedCoverView(query: song.animatedCover, shape: shape, isActive: !showsPanel && !showsFullscreenCover)
     }
 
     /// The Immersive video fills the cover's area, so only its middle shows.

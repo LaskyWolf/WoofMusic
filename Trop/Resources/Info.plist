@@ -48,15 +48,19 @@
 	<key>UIAppFonts</key>
 	<array>
 		<string>AbrilFatface-Regular.ttf</string>
+		<string>AlfaSlabOne-Regular.ttf</string>
 		<string>Anton-Regular.ttf</string>
+		<string>ArchivoBlack-Regular.ttf</string>
 		<string>Audiowide-Regular.ttf</string>
 		<string>Bangers-Regular.ttf</string>
 		<string>BowlbyOne-Regular.ttf</string>
 		<string>Bricolage.ttf</string>
 		<string>Bungee-Regular.ttf</string>
 		<string>CaveatBrush-Regular.ttf</string>
+		<string>Chewy-Regular.ttf</string>
 		<string>CinzelDecorative-Bold.ttf</string>
 		<string>Creepster-Regular.ttf</string>
+		<string>FasterOne-Regular.ttf</string>
 		<string>GreatVibes-Regular.ttf</string>
 		<string>KaushanScript-Regular.ttf</string>
 		<string>Limelight-Regular.ttf</string>
@@ -72,7 +76,9 @@
 		<string>PressStart2P-Regular.ttf</string>
 		<string>Righteous-Regular.ttf</string>
 		<string>RockSalt-Regular.ttf</string>
+		<string>RubikMonoOne-Regular.ttf</string>
 		<string>Rye-Regular.ttf</string>
+		<string>SedgwickAveDisplay-Regular.ttf</string>
 		<string>ShadowsIntoLight.ttf</string>
 		<string>Shrikhand-Regular.ttf</string>
 		<string>Silkscreen-Regular.ttf</string>

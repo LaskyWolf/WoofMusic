@@ -12,6 +12,21 @@ extension EnvironmentValues {
     @Entry var pageLook: PageLook?
     /// The font of the page's title. Nil for the app's own.
     @Entry var pageTitleFont: TitleFont?
+    /// The big cover at the top of the page. Nil where the header shows a small one.
+    @Entry var pageCover: PageCover?
+}
+
+/// A cover from edge to edge under the navigation bar, which melts into the page.
+struct PageCover: Equatable {
+    let height: CGFloat
+    /// The status bar and the navigation bar, which the cover reaches under.
+    let topInset: CGFloat
+    let animated: AnimatedCoverQuery?
+
+    /// Where the header's text starts, below the visible part of the cover.
+    var textTop: CGFloat { max(0, height * 0.86 - topInset) }
+    /// How far the page scrolls before the cover and the title are gone.
+    var scrollAway: CGFloat { height - topInset }
 }
 
 extension CoverPalette.RGB {
@@ -21,13 +36,13 @@ extension CoverPalette.RGB {
 extension TitleFont {
     private static let baseSize: CGFloat = 22
 
-    /// Sized so its letters are about as wide as the app's own bold ones.
-    var font: Font {
+    /// Sized so its letters are about as wide as the app's own bold ones at `size`.
+    func font(size: CGFloat = baseSize, relativeTo style: Font.TextStyle = .title3) -> Font {
         let sample = "Hamburgefonstiv" as NSString
         let width = { (font: UIFont) in sample.size(withAttributes: [.font: font]).width }
-        guard let own = UIFont(name: rawValue, size: Self.baseSize) else { return .title3.bold() }
+        guard let own = UIFont(name: rawValue, size: Self.baseSize) else { return .system(style).bold() }
         let ratio = width(.systemFont(ofSize: Self.baseSize, weight: .bold)) / width(own)
-        return .custom(rawValue, size: Self.baseSize * min(max(ratio, 0.6), 1.5), relativeTo: .title3)
+        return .custom(rawValue, size: size * min(max(ratio, 0.6), 1.5), relativeTo: style)
     }
 
     /// Whether the font has every letter of `text`. Emoji and symbols come from the system in any font.
@@ -42,8 +57,10 @@ extension TitleFont {
 extension View {
     /// Paints an album, playlist or artist page in its cover's colours, and picks its title's font.
     /// Goes last, around the page and its toolbar. `artist` gives the genre.
-    func coverPageStyle(id: String, url: String?, title: String?, artist: String?) -> some View {
-        modifier(CoverPageStyle(id: id, url: url, title: title, artist: artist))
+    func coverPageStyle(
+        id: String, url: String?, title: String?, artist: String?, animatedCover: AnimatedCoverQuery? = nil
+    ) -> some View {
+        modifier(CoverPageStyle(id: id, url: url, title: title, artist: artist, animatedCover: animatedCover))
     }
 
     /// The page's text colour, or the system's on a page without a look.
@@ -81,12 +98,27 @@ private struct CoverPageStyle: ViewModifier {
     let url: String?
     let title: String?
     let artist: String?
+    let animatedCover: AnimatedCoverQuery?
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var space: Space?
     @State private var tones: CoverTones?
     @State private var titleFont: TitleFont?
 
+    /// On an iPad the cover stops here instead of filling the screen.
+    private static let maxCoverHeight: CGFloat = 520
+
     private struct Page: Equatable {
         let url, title, artist: String?
+    }
+
+    private struct Space: Equatable {
+        let width, topInset: CGFloat
+    }
+
+    private var cover: PageCover? {
+        guard SettingsStore.shared.coverPages, url != nil, verticalSizeClass != .compact, let space else { return nil }
+        return PageCover(height: min(space.width, Self.maxCoverHeight), topInset: space.topInset, animated: animatedCover)
     }
 
     func body(content: Content) -> some View {
@@ -95,6 +127,8 @@ private struct CoverPageStyle: ViewModifier {
         content
             .environment(\.pageLook, look)
             .environment(\.pageTitleFont, settings.coverPages ? titleFont : nil)
+            .environment(\.pageCover, cover)
+            .onGeometryChange(for: Space.self) { Space(width: $0.size.width, topInset: $0.safeAreaInsets.top) } action: { space = $0 }
             .foregroundStyle(look?.ink.color ?? .primary, look?.softInk.color ?? .secondary)
             .tint(look?.accent.color ?? settings.accentColor)
             .background { (look?.ground.color ?? .clear).ignoresSafeArea() }

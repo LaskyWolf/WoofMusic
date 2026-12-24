@@ -133,9 +133,13 @@ struct DetailHeaderCard<Cover: View, Secondary: View, Buttons: View>: View {
     /// the cover, bigger and spread across the column.
     @Environment(\.controlSize) private var controlSize
     @Environment(\.pageTitleFont) private var titleFont
+    @Environment(\.pageCover) private var pageCover
 
     var body: some View {
-        if controlSize == .large {
+        if let pageCover {
+            bigCoverBody
+                .padding(.top, pageCover.textTop)
+        } else if controlSize == .large {
             VStack(spacing: 20) {
                 HStack(alignment: .center, spacing: 14) {
                     coverView
@@ -168,11 +172,36 @@ struct DetailHeaderCard<Cover: View, Secondary: View, Buttons: View>: View {
                 .lineLimit(1)
         }
         Text(title)
-            .font(titleFont?.font ?? .title3.weight(.bold))
+            .font(titleFont?.font() ?? .title3.weight(.bold))
             .lineLimit(titleFont == nil ? 2 : 3)
             .minimumScaleFactor(titleFont == nil ? 1 : 0.7)
             .multilineTextAlignment(.leading)
         secondary()
+    }
+
+    /// Everything centred under the page's big cover, which the backdrop draws.
+    private var bigCoverBody: some View {
+        VStack(spacing: 6) {
+            Text(title)
+                .font(titleFont?.font(size: 36, relativeTo: .largeTitle) ?? .largeTitle.weight(.bold))
+                .lineLimit(3)
+                .minimumScaleFactor(0.6)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+            if !meta.isEmpty {
+                Text(meta)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            secondary()
+            HStack(spacing: 18) { buttons() }
+                .buttonStyle(ZoomPressStyle(scale: 0.92))
+                .padding(.top, 10)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, DesignTokens.screenHPadding)
+        .accessibilityElement(children: .contain)
     }
 
     private var compactBody: some View {
@@ -201,11 +230,13 @@ private struct DetailBarTitle: ViewModifier {
     let title: String
     let pinnedTitle: String?
     @State private var isHeaderScrolledAway = false
+    @Environment(\.pageCover) private var cover
 
     func body(content: Content) -> some View {
+        let headerHeight = cover?.scrollAway ?? DesignTokens.artLarge
         content
             .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentOffset.y + geometry.contentInsets.top > DesignTokens.artLarge
+                geometry.contentOffset.y + geometry.contentInsets.top > headerHeight
             } action: { _, isScrolledAway in
                 isHeaderScrolledAway = isScrolledAway
             }

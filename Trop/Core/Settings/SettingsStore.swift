@@ -296,6 +296,11 @@ final class SettingsStore {
         didSet { Self.defaults.set(coverPages, forKey: Keys.coverPages) }
     }
 
+    /// The official animated cover, in the player, on album pages and on the Lock Screen.
+    var animatedCovers: Bool {
+        didSet { Self.defaults.set(animatedCovers, forKey: Keys.animatedCovers) }
+    }
+
     var playerBackgroundStyle: PlayerBackgroundStyle {
         didSet { Self.defaults.set(playerBackgroundStyle.rawValue, forKey: Keys.playerBackgroundStyle) }
     }
@@ -601,6 +606,7 @@ final class SettingsStore {
         static let infiniteRadio = "settings.infiniteRadio"
         static let matchArtwork = "settings.matchArtwork"
         static let coverPages = "settings.coverPages"
+        static let animatedCovers = "settings.animatedCovers"
         static let autoplaySimilar = "settings.autoplaySimilar"
         static let listenTogetherServerURL = "settings.listenTogetherServerURL"
         static let listenTogetherUsername = "settings.listenTogetherUsername"
@@ -662,6 +668,7 @@ final class SettingsStore {
         accentName = accent
         matchArtwork = Self.load(saved, Keys.matchArtwork, default: false)
         coverPages = Self.load(saved, Keys.coverPages, default: true)
+        animatedCovers = Self.load(saved, Keys.animatedCovers, default: true)
         playerBackgroundStyle = Self.loadEnum(saved, Keys.playerBackgroundStyle, default: .dynamic)
         playerStyle = Self.loadEnum(saved, Keys.playerStyle, default: .immersive)
         defaultTab = Self.load(saved, Keys.defaultTab, default: 0)

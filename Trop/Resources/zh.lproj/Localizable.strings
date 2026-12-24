@@ -364,5 +364,6 @@
 "Couldn't delete the upload. Try again." = "无法删除上传内容，请重试。";
 "Tap + to upload your own MP3, M4A, FLAC, OGG, Opus or WMA files to YouTube Music." = "轻点“+”，将你自己的 MP3、M4A、FLAC、OGG、Opus 或 WMA 文件上传到 YouTube Music。";
 "Style Pages by Cover" = "根据封面设置页面样式";
-"Pages" = "页面";
-"Album, playlist and artist pages take their colours and title font from the cover and the genre." = "专辑、播放列表和艺人页面的颜色和标题字体取自封面和流派。";
+"Covers" = "封面";
+"Animated Covers" = "动态封面";
+"Album, playlist and artist pages take their colours and title font from the cover and the genre. Animated covers come from Apple Music, for albums that have one, and download over Wi-Fi." = "专辑、播放列表和艺人页面的颜色和标题字体取自封面和流派。动态封面来自 Apple Music（仅限提供动态封面的专辑），通过 Wi-Fi 下载。";

@@ -142,6 +142,7 @@ extension PlayerController {
         let livePos = live?.pos ?? 0
         let elapsed = livePos > 0 ? livePos : np.currentTime
 
+        LockScreenCover.shared.load(for: np.currentSong, next: np.nextSong)
         nowPlayingInfo = Self.lockScreenInfo(for: np, duration: duration, elapsed: elapsed)
         publishNowPlaying(nowPlayingInfo, isPlaying: np.isPlaying)
         lastProgressPush = (elapsed, Date(), np.queueSongs.count)
@@ -171,7 +172,7 @@ extension PlayerController {
         if let image = np.thumbnailUIImage {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
         }
-        return info
+        return info.merging(LockScreenCover.shared.entries(for: np.videoId)) { $1 }
     }
 
     private static func playbackRate(_ np: NowPlaying) -> Double {
@@ -188,6 +189,7 @@ extension PlayerController {
         if let image = np.thumbnailUIImage {
             nowPlayingInfo[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
         }
+        nowPlayingInfo.merge(LockScreenCover.shared.entries(for: np.videoId)) { $1 }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
         WidgetSync.shared.refresh()
     }
