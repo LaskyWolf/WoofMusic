@@ -52,30 +52,27 @@ struct UploadsPage: ViewModifier {
     }
 }
 
-/// Library's way to the Uploaded page.
-struct UploadsRow: View {
-    @Environment(\.settingsStore) private var settings
-
+/// The Downloads menu: add files to this iPhone, or upload them to YouTube Music.
+struct SongFilesMenuItems: View {
     var body: some View {
+        AddSongFilesButton()
         if AccountState.shared.isLoggedIn {
-            NavigationLink(value: DetailRoute.autoPlaylist(.uploaded)) {
-                HStack(spacing: 12) {
-                    Image(systemName: "icloud.and.arrow.up.fill")
-                        .foregroundStyle(settings.accentColor)
-                        .frame(width: 32)
-                    Text("Uploaded").font(.headline)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                        .accessibilityHidden(true)
+            Section {
+                if !Connectivity.shared.isOffline {
+                    Button("Upload to YouTube Music…", systemImage: "icloud.and.arrow.up") {
+                        SongFilePicker.shared.show(types: UploadLibrary.types) { files in
+                            UploadLibrary.shared.upload(files)
+                            // That page shows the progress and any error.
+                            openUploads()
+                        }
+                    }
                 }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+                Button("Uploaded Songs", systemImage: "cloud", action: openUploads)
             }
-            .buttonStyle(ZoomPressStyle())
-            .padding(.horizontal, DesignTokens.screenHPadding)
-            .padding(.bottom, DesignTokens.sectionGap)
         }
+    }
+
+    private func openUploads() {
+        AppRouter.shared.open(.autoPlaylist(.uploaded))
     }
 }

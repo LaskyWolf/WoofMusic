@@ -44,6 +44,8 @@ struct DownloadsView: View {
                 if SongFiles.shared.isAdding {
                     ProgressView()
                         .accessibilityLabel("Adding songs")
+                } else if AccountState.shared.isLoggedIn {
+                    Menu("Add Songs", systemImage: "plus") { SongFilesMenuItems() }
                 } else {
                     AddSongFilesButton()
                 }

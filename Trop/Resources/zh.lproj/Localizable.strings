@@ -353,6 +353,9 @@
 "Match Artwork" = "匹配封面";
 "Applies to buttons, highlights, and selected items. Match Artwork takes the colour from the playing song's cover." = "应用于按钮、高亮和所选项目。“匹配封面”使用正在播放歌曲封面的颜色。";
 "Uploaded" = "已上传";
+"Upload to YouTube Music…" = "上传到 YouTube Music…";
+"Uploaded Songs" = "已上传的歌曲";
+"Add Files…" = "添加文件…";
 "Uploads" = "上传内容";
 "Upload" = "上传";
 "Uploading…" = "正在上传…";

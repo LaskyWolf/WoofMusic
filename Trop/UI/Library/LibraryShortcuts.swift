@@ -38,7 +38,7 @@ struct LibraryShortcuts: View {
                 DownloadsSubtitle()
             }
             .liftedMenu {
-                AddSongFilesButton()
+                SongFilesMenuItems()
             }
         }
         .padding(.horizontal, DesignTokens.screenHPadding)

@@ -42,6 +42,7 @@ struct LibraryView: View {
         return Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: count)
     }
     private static let wideStickerSize: CGFloat = 80
+    private static let sortTapSize: CGFloat = 44
     private var isList: Bool { settings.libraryLayout == .list }
     /// Full-width rows shrink less on press than grid cards.
     private var pressScale: CGFloat { isList ? 0.98 : 0.94 }
@@ -145,11 +146,19 @@ struct LibraryView: View {
                     selectedFilter = selectedFilter == filter ? nil : filter
                 }
             )
+            // The filters fade out before the button. No wider than their end margin, so the last one shows whole.
+            .mask {
+                HStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: DesignTokens.screenHPadding)
+                }
+            }
             sortMenu
         }
     }
 
-    /// The order of every section, kept in Settings.
+    /// The order of every section, kept in Settings. A round button that matches the filter chips.
     private var sortMenu: some View {
         @Bindable var settings = settings
         return Menu {
@@ -158,11 +167,18 @@ struct LibraryView: View {
             }
         } label: {
             Image(systemName: "arrow.up.arrow.down")
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 44, minHeight: 44)
+                .font(.subheadline.weight(.medium))
+                // Not `.primary`: a menu's label would take the accent color.
+                .foregroundStyle(Color.primary)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(width: DesignTokens.controlHeight, height: DesignTokens.controlHeight)
+                .background(Color(.systemGray5), in: .circle)
+                .frame(width: Self.sortTapSize, height: Self.sortTapSize)
+                .contentShape(.rect)
         }
+        .buttonStyle(ZoomPressStyle())
         .accessibilityLabel("Sort")
-        .padding(.trailing, DesignTokens.screenHPadding - 8)
+        .padding(.trailing, DesignTokens.screenHPadding - (Self.sortTapSize - DesignTokens.controlHeight) / 2)
     }
 
     // MARK: - Feed Content
@@ -172,7 +188,6 @@ struct LibraryView: View {
             LazyVStack(spacing: 0) {
                 if !isLandscape { LibraryShortcuts() }
                 LibraryDownloadCard()
-                UploadsRow()
 
                 switch selectedFilter {
                 case .some(let filter):

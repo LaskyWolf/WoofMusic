@@ -51,7 +51,7 @@ It plays without ads and mixes songs like a DJ.
 - Crate Dig, a small game on Home while offline: find the record each piece of a cover comes from
 - Library sync, playlist editing, offline downloads and multi-select
 - Playlists you can edit can be reordered by dragging their songs
-- Audio files can be added from the Files app, or uploaded to your YouTube Music library
+- Audio files can be added from the Files app, or uploaded to your YouTube Music library, with a long press on Downloads
 - Music videos in Search, Home, Explore and artist pages, matched with their songs, with a setting to never show video
 - Monthly Woof Recap with 50 badges
 - Optional [sync](#sync) with WoofMusic Desktop and your other devices
