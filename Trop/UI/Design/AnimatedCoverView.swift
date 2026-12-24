@@ -4,6 +4,7 @@
 //
 
 import AVFoundation
+import Combine
 import SwiftUI
 
 /// Goes over a still cover and fades in the official animated one, when there is one.
