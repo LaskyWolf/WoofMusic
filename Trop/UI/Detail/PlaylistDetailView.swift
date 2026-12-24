@@ -116,7 +116,7 @@ struct PlaylistDetailView: View {
     private var songs: [SongItem] { viewModel.playlist?.songs ?? [] }
 
     private var coverUrl: String? {
-        viewModel.playlist?.thumbnailUrl ?? songs.first.flatMap {
+        LikedCover.address(for: playlistId) ?? viewModel.playlist?.thumbnailUrl ?? songs.first.flatMap {
             DownloadCovers.shared.address(for: $0.videoId, url: $0.thumbnailUrl)
         }
     }
@@ -227,7 +227,7 @@ struct PlaylistDetailView: View {
         let songArtwork = Array(playlist.songs.lazy
             .compactMap { DownloadCovers.shared.address(for: $0.videoId, url: $0.thumbnailUrl) }
             .prefix(4))
-        switch Self.coverArt(thumbnailUrl: playlist.thumbnailUrl, songArtwork: songArtwork) {
+        switch Self.coverArt(thumbnailUrl: LikedCover.address(for: playlistId) ?? playlist.thumbnailUrl, songArtwork: songArtwork) {
         case .image(let url):
             AsyncImageView(url: url)
                 .clipShape(RoundedRectangle(cornerRadius: DesignTokens.cardRadius, style: .continuous))

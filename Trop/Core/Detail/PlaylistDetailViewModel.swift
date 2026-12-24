@@ -299,7 +299,7 @@ final class PlaylistDetailViewModel {
                 descriptionText: nil,
                 songCount: songs.count,
                 duration: songs.reduce(0) { $0 + $1.duration },
-                thumbnailUrl: nil,
+                thumbnailUrl: autoRoute == .likedSongs ? LikedCover.address : nil,
                 playlistId: "",
                 songs: songs
             )

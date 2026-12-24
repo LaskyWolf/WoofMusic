@@ -40,6 +40,16 @@ private func extractItemStats(from segments: [[String]]) -> ItemStats {
     return stats
 }
 
+/// The app's own cover of Liked Songs, a heart sticker on pink, the same as in WoofMusic Desktop.
+enum LikedCover {
+    static let address = Bundle.main.url(forResource: "LikedCover", withExtension: "png")?.absoluteString
+
+    /// Nil for any other playlist.
+    static func address(for playlistId: String) -> String? {
+        ["LM", "VLLM"].contains(playlistId) ? address : nil
+    }
+}
+
 enum YTItem {
     case song(SongItem)
     case album(AlbumItem)
@@ -75,7 +85,7 @@ enum YTItem {
         case .song(let s): return s.thumbnailUrl
         case .album(let a): return a.thumbnailUrl
         case .artist(let a): return a.thumbnailUrl
-        case .playlist(let p): return p.thumbnailUrl
+        case .playlist(let p): return LikedCover.address(for: p.id) ?? p.thumbnailUrl
         case .podcast(let p): return p.thumbnailUrl
         case .episode(let e): return e.thumbnailUrl
         }
