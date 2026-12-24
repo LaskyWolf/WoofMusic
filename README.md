@@ -2,7 +2,7 @@
 
 <img src=".github/assets/banner.svg" width="100%" alt="Woof Music: YouTube Music, native on iPhone" />
 
-[![iOS 26+](https://img.shields.io/badge/iOS-26%2B-black?logo=apple)](#install)
+[![iOS 26.2+](https://img.shields.io/badge/iOS-26.2%2B-black?logo=apple)](#install)
 [![SwiftUI](https://img.shields.io/badge/Swift-SwiftUI-F05138?logo=swift&logoColor=white)](Trop)
 [![Player: mpv](https://img.shields.io/badge/player-mpv-691f69)](https://mpv.io)
 [![License: GPLv3](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE.txt)
@@ -95,7 +95,7 @@ Accounts and downloaded songs stay on each device. Save your code: if you lose i
 
 ## Install
 
-You need iOS 26 or later and a YouTube Music account.
+You need iOS 26.2 or later and a YouTube Music account.
 
 **From the Flarestore source (easiest):** open https://woof-cloud.wolflasky.workers.dev/woofmusic on your iPhone and tap **Add to SideStore** or **Add to AltStore**, or add `https://woof-cloud.wolflasky.workers.dev/flarestore/source.json` as a source by hand. Install the app from there; updates arrive the same way.
 
