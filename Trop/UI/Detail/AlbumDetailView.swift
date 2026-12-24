@@ -53,6 +53,12 @@ struct AlbumDetailView: View {
             guard viewModel.isLoading else { return }
             await viewModel.load()
         }
+        .coverPageStyle(
+            id: browseId,
+            url: viewModel.album?.thumbnailUrl,
+            title: viewModel.album?.title,
+            artist: viewModel.album?.artists.first?.name
+        )
     }
 
     @ViewBuilder

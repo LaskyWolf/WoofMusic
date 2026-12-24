@@ -97,6 +97,18 @@ struct PlaylistDetailView: View {
         } message: {
             Text(viewModel.editError ?? "")
         }
+        .coverPageStyle(
+            id: viewModel.playlist?.playlistId ?? playlistId,
+            url: coverUrl,
+            title: viewModel.playlist?.title,
+            artist: mainArtist
+        )
+    }
+
+    /// The artist with the most songs, whose genre stands for the playlist's.
+    private var mainArtist: String? {
+        Dictionary(grouping: songs.compactMap(\.artists.first?.name), by: \.self)
+            .max { ($0.value.count, $1.key) < ($1.value.count, $0.key) }?.key
     }
 
     // MARK: - Multi-select
@@ -198,7 +210,7 @@ struct PlaylistDetailView: View {
             if let desc = playlist.descriptionText, !desc.isEmpty {
                 Text(desc)
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .pageInk(soft: true)
                     .lineLimit(3)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, DesignTokens.screenHPadding + 4)

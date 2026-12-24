@@ -132,6 +132,7 @@ struct DetailHeaderCard<Cover: View, Secondary: View, Buttons: View>: View {
     /// Large in the landscape side column: the buttons get their own row under
     /// the cover, bigger and spread across the column.
     @Environment(\.controlSize) private var controlSize
+    @Environment(\.pageTitleFont) private var titleFont
 
     var body: some View {
         if controlSize == .large {
@@ -167,8 +168,9 @@ struct DetailHeaderCard<Cover: View, Secondary: View, Buttons: View>: View {
                 .lineLimit(1)
         }
         Text(title)
-            .font(.title3.weight(.bold))
-            .lineLimit(2)
+            .font(titleFont?.font ?? .title3.weight(.bold))
+            .lineLimit(titleFont == nil ? 2 : 3)
+            .minimumScaleFactor(titleFont == nil ? 1 : 0.7)
             .multilineTextAlignment(.leading)
         secondary()
     }
@@ -219,16 +221,18 @@ extension View {
 }
 
 /// Round glass icon face for the header card buttons. `primary` tints the glass
-/// with that colour and makes the glyph white.
+/// with that colour and makes the glyph white, or the page's own colours on a page with a look.
 struct HeaderRoundIcon: View {
     let systemImage: String
     var primary: Color?
-    var tint: Color = .primary
+    /// Nil for the page's text colour.
+    var tint: Color?
     var motion: GlyphScript?
     var trigger: AnyHashable = 0
 
     /// Bigger in the landscape side column (`controlSize` large).
     @Environment(\.controlSize) private var controlSize
+    @Environment(\.pageLook) private var look
 
     private var scale: CGFloat { controlSize == .large ? 1.3 : 1 }
     /// The tinted play button is larger than the other buttons beside it.
@@ -239,9 +243,9 @@ struct HeaderRoundIcon: View {
             .font(.system(size: (primary == nil ? 15 : 19) * scale, weight: .bold))
             .contentTransition(.symbolEffect(.replace))
             .glyphMotion(motion, trigger: trigger)
-            .foregroundStyle(primary == nil ? tint : .white)
+            .foregroundStyle(primary == nil ? tint ?? look?.ink.color ?? .primary : look?.onAccent.color ?? .white)
             .frame(width: size, height: size)
-            .glassEffect((primary.map { Glass.regular.tint($0) } ?? Glass.regular).interactive(), in: .circle)
+            .glassEffect((primary.map { Glass.regular.tint(look?.accent.color ?? $0) } ?? Glass.regular).interactive(), in: .circle)
             .contentShape(Circle())
     }
 }

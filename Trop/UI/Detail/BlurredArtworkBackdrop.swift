@@ -20,7 +20,7 @@ struct BlurredArtworkBackdrop: View {
             .frame(maxWidth: .infinity)
             .clipped()
             .blur(radius: 40, opaque: true)
-            .opacity(0.7)
+            .tonedDownBackdrop()
             // Solid at the top, gone at the bottom, so the songs sit on the plain page.
             .mask(LinearGradient(stops: [.init(color: .black, location: 0.55), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
             .padding(.top, -Self.overflow)
@@ -114,7 +114,7 @@ private struct DetailSideHeader<Header: View>: ViewModifier {
                         .overlay { AsyncImageView(url: url, contentMode: .fill) }
                         .clipped()
                         .blur(radius: 40, opaque: true)
-                        .opacity(0.7)
+                        .tonedDownBackdrop()
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)

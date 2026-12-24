@@ -291,6 +291,11 @@ final class SettingsStore {
         accentColor = (matchArtwork ? artworkAccent?.accentTone : nil) ?? Self.accentColor(named: accentName)
     }
 
+    /// Album, playlist and artist pages take their colours and title font from the cover and genre.
+    var coverPages: Bool {
+        didSet { Self.defaults.set(coverPages, forKey: Keys.coverPages) }
+    }
+
     var playerBackgroundStyle: PlayerBackgroundStyle {
         didSet { Self.defaults.set(playerBackgroundStyle.rawValue, forKey: Keys.playerBackgroundStyle) }
     }
@@ -595,6 +600,7 @@ final class SettingsStore {
         static let fadeOnSwitch = "settings.fadeOnSwitch"
         static let infiniteRadio = "settings.infiniteRadio"
         static let matchArtwork = "settings.matchArtwork"
+        static let coverPages = "settings.coverPages"
         static let autoplaySimilar = "settings.autoplaySimilar"
         static let listenTogetherServerURL = "settings.listenTogetherServerURL"
         static let listenTogetherUsername = "settings.listenTogetherUsername"
@@ -655,6 +661,7 @@ final class SettingsStore {
         accentColor = Self.accentColor(named: accent)
         accentName = accent
         matchArtwork = Self.load(saved, Keys.matchArtwork, default: false)
+        coverPages = Self.load(saved, Keys.coverPages, default: true)
         playerBackgroundStyle = Self.loadEnum(saved, Keys.playerBackgroundStyle, default: .dynamic)
         playerStyle = Self.loadEnum(saved, Keys.playerStyle, default: .immersive)
         defaultTab = Self.load(saved, Keys.defaultTab, default: 0)

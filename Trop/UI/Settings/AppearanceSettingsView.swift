@@ -33,6 +33,14 @@ struct AppearanceSettingsView: View {
             }
 
             Section {
+                SettingsToggleRow("Style Pages by Cover", icon: "paintpalette", isOn: $settings.coverPages)
+            } header: {
+                Text("Pages")
+            } footer: {
+                Text("Album, playlist and artist pages take their colours and title font from the cover and the genre.")
+            }
+
+            Section {
                 SettingsPickerRow("Player Style", icon: "play.rectangle", selection: $settings.playerStyle)
                 SettingsPickerRow("Player Background", icon: "photo", selection: $settings.playerBackgroundStyle)
             } header: {

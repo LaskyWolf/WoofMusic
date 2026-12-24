@@ -45,6 +45,8 @@ let package = Package(
                 "Trop/Core/Detail/AlbumPageParser.swift",
                 "Trop/Core/Detail/ArtistPageParser.swift",
                 "Trop/Core/Detail/DetailModels.swift",
+                "Trop/Core/Detail/PageLook.swift",
+                "Trop/Core/Detail/TitleFont.swift",
                 "Trop/Core/Detail/PlaylistPageParser.swift",
                 "Trop/Core/Detail/PodcastPageParser.swift",
                 "Trop/Core/Integrations/Discord/DiscordActivity.swift",

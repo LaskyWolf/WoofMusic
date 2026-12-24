@@ -25,7 +25,7 @@ Encryption and the API are described in Woof Cloud's README. The test vector the
 
 `disabledLyricsProviders` and `lyricsProviderOrder` sync as lists of provider ids: `musixmatch`, `lrclib`, `netease`, `kugou`, `genius`. A list with an unknown or repeated id isn't applied. The iPhone also needs all five ids in `lyricsProviderOrder`. Its sixth provider, `youtubemusic`, is never sent. It saves that order as JSON data in `UserDefaults`.
 
-Never synced: everything on the Appearance page (`themeMode`, `accentName`, `playerBackgroundStyle`, `playerStyle`, `defaultTab`, `libraryLayout`, `lyricsAlignment`, `leftHandedTabBar`), Library's order (`librarySort`), sign-ins and tokens, Incognito, search history, the equalizer (it depends on the headphones or speakers), the Listen Together server and name, the last radio options, and the library sync switches.
+Never synced: everything on the Appearance page (`themeMode`, `accentName`, `matchArtwork`, `coverPages`, `playerBackgroundStyle`, `playerStyle`, `defaultTab`, `libraryLayout`, `lyricsAlignment`, `leftHandedTabBar`), Library's order (`librarySort`), sign-ins and tokens, Incognito, search history, the equalizer (it depends on the headphones or speakers), the Listen Together server and name, the last radio options, and the library sync switches.
 
 Plays sync apart from the settings: see `play-sync.md`. Older versions synced the Appearance page, so its keys can still be in `values`. They stay there like keys an app doesn't know.
 

@@ -30,7 +30,13 @@ extension UIImage {
     /// Returns a fallback set if extraction fails.
     func extractDominantColors() -> [Color] {
         let fallback = [Color(red: 0.15, green: 0.15, blue: 0.2), Color(red: 0.05, green: 0.05, blue: 0.08)]
-        guard let cgImage = self.cgImage else { return fallback }
+        guard let rawData = tinyPixels(), let palette = CoverPalette.pick(rgba: rawData) else { return fallback }
+        return [palette.primary, palette.secondary].map { Color(red: $0.r, green: $0.g, blue: $0.b) }
+    }
+
+    /// The image as 8 by 8 RGBA pixels.
+    func tinyPixels() -> [UInt8]? {
+        guard let cgImage = self.cgImage else { return nil }
 
         let side = 8
         var rawData = [UInt8](repeating: 0, count: side * side * 4)
@@ -42,11 +48,9 @@ extension UIImage {
             bytesPerRow: side * 4,
             space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return fallback }
+        ) else { return nil }
         context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
-
-        guard let palette = CoverPalette.pick(rgba: rawData) else { return fallback }
-        return [palette.primary, palette.secondary].map { Color(red: $0.r, green: $0.g, blue: $0.b) }
+        return rawData
     }
 
     func centerCroppedSquare() -> UIImage {

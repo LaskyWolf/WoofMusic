@@ -5,15 +5,15 @@
 
 import Foundation
 
-/// Describes what kind of act an artist is ("Band", "Singer", "Rapper"…).
-/// YouTube Music only says "Artist", so the type comes from MusicBrainz.
+/// Describes what kind of act an artist is ("Band", "Singer", "Rapper"…), and their genres.
+/// YouTube Music only says "Artist", so both come from MusicBrainz.
 /// Each name is looked up once; hits and misses are cached in UserDefaults.
 actor ArtistKindService {
     static let shared = ArtistKindService()
 
     /// Bump the version when the labels change, so old entries are looked up again.
-    private static let defaultsKey = "artistKindCache.v2"
-    private static let legacyDefaultsKey = "artistKindCache"
+    private static let defaultsKey = "artistKindCache.v3"
+    private static let legacyDefaultsKeys = ["artistKindCache", "artistKindCache.v2"]
     private static let userAgent = "WoofMusic/1.3 ( https://github.com/LaskyWolf/WoofMusic )"
     /// MusicBrainz allows 1 request per second; a small margin keeps us under it.
     private static let requestInterval: TimeInterval = 1.1
@@ -23,13 +23,15 @@ actor ArtistKindService {
     /// Keeps the UserDefaults entry small; it is rewritten on every new name.
     private static let maxCachedNames = 500
 
-    /// Lowercased name → label. An empty label records a miss.
+    private static let maxGenres = 5
+
+    /// Lowercased name → the label, then the genres, one per line. An empty label records a miss.
     private var cache: [String: String]
     private var nextRequestDate = Date.distantPast
 
     init() {
         cache = UserDefaults.standard.dictionary(forKey: Self.defaultsKey) as? [String: String] ?? [:]
-        UserDefaults.standard.removeObject(forKey: Self.legacyDefaultsKey)
+        Self.legacyDefaultsKeys.forEach(UserDefaults.standard.removeObject)
     }
 
     /// The artist's kind, or nil when MusicBrainz has no confident match.
@@ -37,38 +39,43 @@ actor ArtistKindService {
     /// task is cancelled, the lookup leaves the queue instead of delaying the
     /// rows still on screen.
     func kind(for name: String) async -> String? {
+        await entry(for: name)?.first.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// The artist's genres, the most common first, then their kind: a "Rapper" can have no genres.
+    func genres(for name: String) async -> [String] {
+        await entry(for: name).map { Array($0.dropFirst() + $0.prefix(1)) } ?? []
+    }
+
+    private func entry(for name: String) async -> [String]? {
         let key = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !key.isEmpty else { return nil }
         for _ in 0..<Self.maxAttempts {
-            if let cached = cache[key] { return Self.nonEmpty(cached) }
+            if let cached = cache[key] { return cached.components(separatedBy: "\n") }
             guard await waitForTurn() else { return nil }
             // Another caller may have looked the same name up while this one waited.
-            if let cached = cache[key] { return Self.nonEmpty(cached) }
+            if let cached = cache[key] { return cached.components(separatedBy: "\n") }
             // Rate limited, offline or cancelled: don't cache, try again.
             guard let artists = await search(name: name) else { continue }
-            let label = Self.label(matching: name, in: artists)
-            store(label, for: key)
-            return Self.nonEmpty(label)
+            let entry = Self.entry(matching: name, in: artists)
+            store(entry.joined(separator: "\n"), for: key)
+            return entry
         }
         return nil
     }
 
-    /// An empty label records a miss, which callers see as nil.
-    private static func nonEmpty(_ label: String) -> String? {
-        label.isEmpty ? nil : label
-    }
-
-    /// The label of the confident exact-name match, or "" when there is none.
-    private static func label(matching name: String, in artists: [MBArtist]) -> String {
+    /// The label and genres of the confident exact-name match; an empty label when there is none.
+    private static func entry(matching name: String, in artists: [MBArtist]) -> [String] {
         let match = artists.first {
             ($0.score ?? 0) >= minimumScore
                 && $0.name.caseInsensitiveCompare(name) == .orderedSame
         }
-        return match.flatMap(label(for:)) ?? ""
+        let genres = (match?.tags ?? []).sorted { ($0.count ?? 0) > ($1.count ?? 0) }.prefix(maxGenres).map(\.name)
+        return [match.flatMap(label(for:)) ?? ""] + genres
     }
 
-    private func store(_ label: String, for key: String) {
-        cache[key] = label
+    private func store(_ entry: String, for key: String) {
+        cache[key] = entry
         // ponytail: evicts arbitrary names, not the oldest; an evicted name is just looked up again.
         while cache.count > Self.maxCachedNames, let evicted = cache.keys.first(where: { $0 != key }) {
             cache.removeValue(forKey: evicted)
@@ -165,5 +172,6 @@ actor ArtistKindService {
 
     private struct MBTag: Decodable {
         let name: String
+        let count: Int?
     }
 }
