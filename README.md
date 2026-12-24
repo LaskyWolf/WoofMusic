@@ -43,6 +43,8 @@ It plays without ads and mixes songs like a DJ.
 ## Features
 
 - Your YouTube Music Home, Explore, moods and genres, with Flow, On Repeat, Rewind and artist mixes, and a For You page in Explore
+- Album, playlist and artist pages with colors and a title font chosen from their cover
+- Official animated covers in the player, on album pages and on the Lock Screen, for albums that have one
 - AutoMix, equalizer, speed and pitch, landscape player and song comments
 - Sleep timer, and sleep sessions that play calm music until it ends
 - Radios that keep going: endless with a setting, or longer with a button at the end of the queue
@@ -88,6 +90,7 @@ Accounts and downloaded songs stay on each device. Save your code: if you lose i
 - Lyrics providers receive the title and artist of songs they look up.
 - YouTube Music receives each play while you are signed in, so it appears in your history.
 - Deezer receives the names of the artists you follow, to date their new releases.
+- Apple receives the artist, album and title of the music whose animated cover is looked up. Turn off Animated Covers in Appearance to stop that.
 - Odesli receives the Spotify and Apple Music links you open, only after you add an API key.
 - To check whether a user video is a YouTube Short, youtube.com receives its ID.
 - Last.fm, ListenBrainz and Discord receive what you play only after you connect them.
