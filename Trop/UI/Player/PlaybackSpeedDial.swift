@@ -65,21 +65,24 @@ struct PlaybackSpeedDial: View {
 
     /// The key, a semitone at a time. A tap on the number puts it back.
     private var pitchRow: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 10) {
             Text("Pitch")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.7))
-            Spacer()
-            pitchButton("minus", change: -1)
+            Slider(
+                value: Binding(get: { Double(speed.pitch) }, set: { setPitch(Int($0.rounded())) }),
+                in: Double(PlaybackSpeed.pitches.lowerBound)...Double(PlaybackSpeed.pitches.upperBound),
+                step: 1
+            )
+            .tint(SettingsStore.shared.accentColor)
             Button { setPitch(0) } label: {
                 Text(PlaybackSpeed.pitchLabel(speed.pitch))
                     .font(.callout.weight(.semibold).monospacedDigit())
-                    .frame(minWidth: 40, minHeight: 32)
+                    .frame(minWidth: 40, minHeight: 44)
                     .contentShape(Rectangle())
             }
-            pitchButton("plus", change: 1)
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
         .padding(.horizontal, 14)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Pitch")
@@ -87,20 +90,10 @@ struct PlaybackSpeedDial: View {
         .accessibilityAdjustableAction { setPitch(speed.pitch + ($0 == .increment ? 1 : -1)) }
     }
 
-    private func pitchButton(_ icon: String, change: Int) -> some View {
-        Button { setPitch(speed.pitch + change) } label: {
-            Image(systemName: icon)
-                .font(.caption.weight(.bold))
-                .frame(width: 44, height: 32)
-                .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .contentShape(Rectangle())
-        }
-        .disabled(!PlaybackSpeed.pitches.contains(speed.pitch + change))
-    }
-
     private func setPitch(_ semitones: Int) {
+        let old = speed.pitch
         speed.setPitch(semitones)
-        hapticCount &+= 1
+        if speed.pitch != old { hapticCount &+= 1 }
     }
 
     private func presetButton(_ preset: Double) -> some View {

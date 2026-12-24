@@ -324,8 +324,6 @@
 "Play or like a few songs, and this page fills with music like them." = "Play or like a few songs, and this page fills with music like them.";
 "Sleep Session" = "Sleep Session";
 "End Sleep Session" = "End Sleep Session";
-"Playing now" = "Playing now";
-"Calm music that fades out and stays out of your history" = "Calm music that fades out and stays out of your history";
 "Plays calm music for the time above, then fades out. It doesn't count in your history." = "Plays calm music for the time above, then fades out. It doesn't count in your history.";
 "No sleep music found. Check your connection and try again." = "No sleep music found. Check your connection and try again.";
 "TV Sign-In" = "TV Sign-In";
@@ -349,6 +347,7 @@
 "Nothing Blocked" = "Nothing Blocked";
 "To block a song or artist, open a song's menu and tap More." = "To block a song or artist, open a song's menu and tap More.";
 "Swipe left to allow a song or artist again." = "Swipe left to allow a song or artist again.";
+"Infinite Radio adds more songs when a radio has 5 left. It applies to every radio." = "Infinite Radio adds more songs when a radio has 5 left. It applies to every radio.";
 "Pitch" = "Pitch";
 "Match Artwork" = "Match Artwork";
 "Applies to buttons, highlights, and selected items. Match Artwork takes the colour from the playing song's cover." = "Applies to buttons, highlights, and selected items. Match Artwork takes the colour from the playing song's cover.";

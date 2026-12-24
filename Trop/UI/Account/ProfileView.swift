@@ -49,6 +49,12 @@ struct ProfileView: View {
 
             if account.isLoggedIn { signedInSections }
 
+            Section {
+                SettingsNavigationRow("TV Sign-In", icon: "tv") { TVSignInView() }
+            } footer: {
+                Text("For YouTube Premium audio quality.")
+            }
+
             AppUpdateSection()
         }
         .listSectionSpacing(.compact)

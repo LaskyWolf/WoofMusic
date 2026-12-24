@@ -324,8 +324,6 @@
 "Play or like a few songs, and this page fills with music like them." = "播放或喜欢几首歌曲后，这里会显示类似的音乐。";
 "Sleep Session" = "睡眠时段";
 "End Sleep Session" = "结束睡眠时段";
-"Playing now" = "正在播放";
-"Calm music that fades out and stays out of your history" = "舒缓的音乐，逐渐淡出，且不计入历史记录";
 "Plays calm music for the time above, then fades out. It doesn't count in your history." = "在上方设定的时间内播放舒缓的音乐，然后淡出。不计入历史记录。";
 "No sleep music found. Check your connection and try again." = "没有找到助眠音乐。请检查网络连接后重试。";
 "TV Sign-In" = "电视登录";
@@ -349,6 +347,7 @@
 "Nothing Blocked" = "没有屏蔽内容";
 "To block a song or artist, open a song's menu and tap More." = "要屏蔽歌曲或艺人，请打开歌曲菜单并轻点“更多”。";
 "Swipe left to allow a song or artist again." = "向左轻扫即可重新允许播放歌曲或艺人。";
+"Infinite Radio adds more songs when a radio has 5 left. It applies to every radio." = "电台只剩 5 首歌曲时，“无限电台”会添加更多歌曲。此设置适用于所有电台。";
 "Pitch" = "音高";
 "Match Artwork" = "匹配封面";
 "Applies to buttons, highlights, and selected items. Match Artwork takes the colour from the playing song's cover." = "应用于按钮、高亮和所选项目。“匹配封面”使用正在播放歌曲封面的颜色。";
