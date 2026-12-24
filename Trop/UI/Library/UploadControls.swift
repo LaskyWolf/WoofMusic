@@ -17,6 +17,7 @@ struct UploadButton: View {
                 ProgressView().accessibilityLabel("Uploading…")
             } else {
                 Label("Upload", systemImage: "plus")
+                    .foregroundStyle(.tint)
             }
         }
     }

@@ -33,12 +33,13 @@ struct AppearanceSettingsView: View {
             }
 
             Section {
-                SettingsToggleRow("Style Pages by Cover", icon: "paintpalette", isOn: $settings.coverPages)
+                SettingsToggleRow("Cover Colors on Pages", icon: "paintpalette", isOn: $settings.coverPages)
+                SettingsToggleRow("Title Fonts", icon: "textformat", isOn: $settings.titleFonts)
                 SettingsToggleRow("Animated Covers", icon: "play.square.stack", isOn: $settings.animatedCovers)
             } header: {
                 Text("Covers")
             } footer: {
-                Text("Album, playlist and artist pages take their colours and title font from the cover and the genre. Animated covers come from Apple Music, for albums that have one, and download over Wi-Fi.")
+                Text("Albums, playlists, artists, podcasts and Downloads take their colours from the cover. Title Fonts gives each page a font that fits its title and genre. Animated covers come from Apple Music, for albums that have one, and download over Wi-Fi.")
             }
 
             Section {

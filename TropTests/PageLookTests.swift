@@ -45,6 +45,12 @@ final class PageLookTests: XCTestCase {
         XCTAssertGreaterThan(cover.accent.r, 0.9)
     }
 
+    func testAPageWithoutACoverIsPurpleWithBlueButtons() throws {
+        let tones = try XCTUnwrap(CoverTones.noCover)
+        XCTAssertGreaterThan(tones.main.r, tones.main.g)
+        XCTAssertEqual(tones.accent.r, 0)
+    }
+
     func testASeeThroughCoverHasNoLook() {
         XCTAssertNil(CoverTones(rgba: [255, 0, 0, 0]))
     }

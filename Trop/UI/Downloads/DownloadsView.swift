@@ -37,7 +37,7 @@ struct DownloadsView: View {
                     .detailBarTitle("Downloads")
             }
         }
-        .background(Color(.systemGroupedBackground))
+        .background { PageGround(fallback: Color(.systemGroupedBackground)).ignoresSafeArea() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -61,6 +61,7 @@ struct DownloadsView: View {
                 await downloadManager.reload()
             }
         }
+        .coverPageStyle(id: "downloads", url: covers.first, title: tracks.isEmpty ? nil : "Downloads", artist: nil)
     }
 
     private var emptyView: some View {

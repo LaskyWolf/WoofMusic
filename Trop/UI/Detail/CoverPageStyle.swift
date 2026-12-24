@@ -12,7 +12,7 @@ extension EnvironmentValues {
     @Entry var pageLook: PageLook?
     /// The font of the page's title. Nil for the app's own.
     @Entry var pageTitleFont: TitleFont?
-    /// The big cover at the top of the page. Nil where the header shows a small one.
+    /// The big cover at the top of an album or artist page. Nil where the header shows a small one.
     @Entry var pageCover: PageCover?
 }
 
@@ -55,12 +55,12 @@ extension TitleFont {
 }
 
 extension View {
-    /// Paints an album, playlist or artist page in its cover's colours, and picks its title's font.
-    /// Goes last, around the page and its toolbar. `artist` gives the genre.
+    /// Paints a page in its cover's colours, and picks its title's font.
+    /// Goes last, around the page and its toolbar. `artist` gives the genre; the title is nil until the page has loaded.
     func coverPageStyle(
-        id: String, url: String?, title: String?, artist: String?, animatedCover: AnimatedCoverQuery? = nil
+        id: String, url: String?, title: String?, artist: String?, hasBigCover: Bool = false, animatedCover: AnimatedCoverQuery? = nil
     ) -> some View {
-        modifier(CoverPageStyle(id: id, url: url, title: title, artist: artist, animatedCover: animatedCover))
+        modifier(CoverPageStyle(id: id, url: url, title: title, artist: artist, hasBigCover: hasBigCover, animatedCover: animatedCover))
     }
 
     /// The page's text colour, or the system's on a page without a look.
@@ -72,6 +72,14 @@ extension View {
     func tonedDownBackdrop() -> some View {
         modifier(TonedDownBackdrop())
     }
+}
+
+/// The page's background colour, or `fallback` on a page without a look.
+struct PageGround: View {
+    let fallback: Color
+    @Environment(\.pageLook) private var look
+
+    var body: some View { look?.ground.color ?? fallback }
 }
 
 private struct PageInk: ViewModifier {
@@ -98,6 +106,7 @@ private struct CoverPageStyle: ViewModifier {
     let url: String?
     let title: String?
     let artist: String?
+    let hasBigCover: Bool
     let animatedCover: AnimatedCoverQuery?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -117,7 +126,7 @@ private struct CoverPageStyle: ViewModifier {
     }
 
     private var cover: PageCover? {
-        guard SettingsStore.shared.coverPages, url != nil, verticalSizeClass != .compact, let space else { return nil }
+        guard hasBigCover, SettingsStore.shared.coverPages, url != nil, verticalSizeClass != .compact, let space else { return nil }
         return PageCover(height: min(space.width, Self.maxCoverHeight), topInset: space.topInset, animated: animatedCover)
     }
 
@@ -126,7 +135,7 @@ private struct CoverPageStyle: ViewModifier {
         let look = settings.coverPages ? (tones ?? CoverTonesCache.shared.known(url)).map { PageLook($0, dark: colorScheme == .dark) } : nil
         content
             .environment(\.pageLook, look)
-            .environment(\.pageTitleFont, settings.coverPages ? titleFont : nil)
+            .environment(\.pageTitleFont, settings.titleFonts ? titleFont : nil)
             .environment(\.pageCover, cover)
             .onGeometryChange(for: Space.self) { Space(width: $0.size.width, topInset: $0.safeAreaInsets.top) } action: { space = $0 }
             .foregroundStyle(look?.ink.color ?? .primary, look?.softInk.color ?? .secondary)
@@ -138,10 +147,13 @@ private struct CoverPageStyle: ViewModifier {
     }
 
     private func load() async {
-        guard let title, SettingsStore.shared.coverPages else { return }
-        let tones = await CoverTonesCache.shared.tones(of: url)
+        let settings = SettingsStore.shared
+        guard let title, settings.coverPages || settings.titleFonts else { return }
+        var tones = CoverTones.noCover
+        if url != nil { tones = await CoverTonesCache.shared.tones(of: url) }
         guard !Task.isCancelled else { return }
         self.tones = tones
+        guard settings.titleFonts else { return }
         var genres: [String] = []
         if let artist { genres = await ArtistKindService.shared.genres(for: artist) }
         guard !Task.isCancelled else { return }

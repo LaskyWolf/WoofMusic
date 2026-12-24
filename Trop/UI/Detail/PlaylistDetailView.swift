@@ -512,6 +512,7 @@ private struct PlaylistPeopleChip: View {
     @State private var showPeople = false
     /// Profile picked in the sheet, opened once the sheet is gone.
     @State private var pickedChannel: String?
+    @Environment(\.pageLook) private var look
 
     private var isShared: Bool { !playlist.collaboratorAvatarUrls.isEmpty }
 
@@ -556,7 +557,8 @@ private struct PlaylistPeopleChip: View {
                         }
                     }
             } else if !isShared, let authorId = playlist.authorBrowseId {
-                NavigationLink(value: DetailRoute.artist(browseId: authorId)) { chip(tappable: false) }
+                // A link would get the list row's own arrow.
+                Button { AppRouter.shared.open(.artist(browseId: authorId)) } label: { chip(tappable: false) }
             } else {
                 chip(tappable: false)
             }
@@ -570,7 +572,7 @@ private struct PlaylistPeopleChip: View {
             HStack(spacing: -6) {
                 ForEach(Array(avatarUrls.prefix(3).enumerated()), id: \.offset) { index, url in
                     avatar(url, size: 20)
-                        .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 1.5))
+                        .overlay(Circle().stroke(look?.ground.color ?? Color(.systemBackground), lineWidth: 1.5))
                         // The facepile lists the owner first.
                         .overlay { if isShared && index == 0 { OwnerCrown(size: 20) } }
                 }

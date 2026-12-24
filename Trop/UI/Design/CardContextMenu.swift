@@ -114,8 +114,8 @@ private struct ArtistCardMenu: View {
 extension View {
     /// A long press lifts only what the view draws, so text would float over the blur. This
     /// background matches what's behind the view, so it only shows once the view is lifted.
-    /// The margin goes back after the menu, so the layout doesn't change. A nil background
-    /// is for a view that fills its own shape.
+    /// A page with a look puts its own colour there. The margin goes back after the menu, so the
+    /// layout doesn't change. A nil background is for a view that fills its own shape.
     @ViewBuilder
     func liftedMenu<Items: View>(
         background: Color? = Color(.systemBackground),
@@ -125,7 +125,7 @@ extension View {
         if let background {
             let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
             padding(margin)
-                .background(background, in: shape)
+                .background { PageGround(fallback: background).clipShape(shape) }
                 .contentShape(.contextMenuPreview, shape)
                 .contextMenu(menuItems: items)
                 .padding(-margin)

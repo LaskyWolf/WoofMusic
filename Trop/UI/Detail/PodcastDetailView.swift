@@ -34,6 +34,8 @@ struct PodcastDetailView: View {
             guard viewModel.isLoading else { return }
             await viewModel.load()
         }
+        // No artist: a show's name could match an unrelated one in MusicBrainz.
+        .coverPageStyle(id: browseId, url: viewModel.podcast?.thumbnailUrl, title: viewModel.podcast?.title, artist: nil)
     }
 
     @ViewBuilder
@@ -126,7 +128,7 @@ struct PodcastDetailView: View {
         }, label: {
             HeaderRoundIcon(
                 systemImage: viewModel.isSubscribed ? "bookmark.fill" : "bookmark",
-                tint: viewModel.isSubscribed ? SettingsStore.shared.accentColor : .primary,
+                tint: viewModel.isSubscribed ? SettingsStore.shared.accentColor : nil,
                 motion: tappedSubscribe ? (viewModel.isSubscribed ? .bookmarkDrop : .deflate) : nil,
                 trigger: viewModel.isSubscribed
             )
@@ -480,6 +482,7 @@ private struct ExpandableDescriptionText: View {
     var collapsedLimit: Int = 140
 
     @State private var expanded = false
+    @Environment(\.pageLook) private var look
 
     private var isTruncated: Bool { text.count > collapsedLimit }
 
@@ -497,7 +500,7 @@ private struct ExpandableDescriptionText: View {
         var str = AttributedString(displayText)
         guard isTruncated else { return str }
         var toggle = AttributedString(toggleLabel)
-        toggle.foregroundColor = SettingsStore.shared.accentColor
+        toggle.foregroundColor = look?.accent.color ?? SettingsStore.shared.accentColor
         toggle.font = .caption.weight(.semibold)
         str.append(toggle)
         return str

@@ -62,7 +62,8 @@ struct ArtistDetailView: View {
             url: viewModel.artist?.thumbnailUrl,
             title: viewModel.artist?.name,
             // A listener's name could match an unrelated MusicBrainz artist.
-            artist: viewModel.artist.flatMap { $0.hasMusic ? $0.name : nil }
+            artist: viewModel.artist.flatMap { $0.hasMusic ? $0.name : nil },
+            hasBigCover: true
         )
     }
 

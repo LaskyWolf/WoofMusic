@@ -41,6 +41,9 @@ struct CoverTones: Equatable {
     /// The relative luminance of the brightest pixel.
     let brightest: Double
 
+    /// The blue and purple of the picture a playlist without a cover shows.
+    static let noCover = CoverTones(rgba: [175, 82, 222, 255, 175, 82, 222, 255, 0, 122, 255, 255])
+
     /// `rgba` is a tiny thumbnail of the cover. Nil when every pixel is see-through.
     init?(rgba: [UInt8]) {
         guard let mostVibrant = CoverPalette.pick(rgba: rgba)?.primary else { return nil }
@@ -64,7 +67,7 @@ struct CoverTones: Equatable {
     }
 }
 
-/// The colours of an album, playlist or artist page, made from its cover.
+/// The colours of a page, made from its cover.
 /// Text stays readable on every cover: at least 5.5:1 on `ground`.
 struct PageLook: Equatable {
     let ground: CoverPalette.RGB

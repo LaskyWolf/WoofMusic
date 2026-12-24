@@ -363,7 +363,8 @@
 "Delete this upload from YouTube Music? This can't be undone." = "Delete this upload from YouTube Music? This can't be undone.";
 "Couldn't delete the upload. Try again." = "Couldn't delete the upload. Try again.";
 "Tap + to upload your own MP3, M4A, FLAC, OGG, Opus or WMA files to YouTube Music." = "Tap + to upload your own MP3, M4A, FLAC, OGG, Opus or WMA files to YouTube Music.";
-"Style Pages by Cover" = "Style Pages by Cover";
+"Cover Colors on Pages" = "Cover Colors on Pages";
+"Title Fonts" = "Title Fonts";
 "Covers" = "Covers";
 "Animated Covers" = "Animated Covers";
-"Album, playlist and artist pages take their colours and title font from the cover and the genre. Animated covers come from Apple Music, for albums that have one, and download over Wi-Fi." = "Album, playlist and artist pages take their colours and title font from the cover and the genre. Animated covers come from Apple Music, for albums that have one, and download over Wi-Fi.";
+"Albums, playlists, artists, podcasts and Downloads take their colours from the cover. Title Fonts gives each page a font that fits its title and genre. Animated covers come from Apple Music, for albums that have one, and download over Wi-Fi." = "Albums, playlists, artists, podcasts and Downloads take their colours from the cover. Title Fonts gives each page a font that fits its title and genre. Animated covers come from Apple Music, for albums that have one, and download over Wi-Fi.";

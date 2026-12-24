@@ -256,7 +256,7 @@ extension View {
 struct HeaderRoundIcon: View {
     let systemImage: String
     var primary: Color?
-    /// Nil for the page's text colour.
+    /// Marks an icon that is on; the page's own accent replaces it on a page with a look. Nil for the text colour.
     var tint: Color?
     var motion: GlyphScript?
     var trigger: AnyHashable = 0
@@ -274,7 +274,7 @@ struct HeaderRoundIcon: View {
             .font(.system(size: (primary == nil ? 15 : 19) * scale, weight: .bold))
             .contentTransition(.symbolEffect(.replace))
             .glyphMotion(motion, trigger: trigger)
-            .foregroundStyle(primary == nil ? tint ?? look?.ink.color ?? .primary : look?.onAccent.color ?? .white)
+            .foregroundStyle(primary == nil ? tint.map { look?.accent.color ?? $0 } ?? look?.ink.color ?? .primary : look?.onAccent.color ?? .white)
             .frame(width: size, height: size)
             .glassEffect((primary.map { Glass.regular.tint(look?.accent.color ?? $0) } ?? Glass.regular).interactive(), in: .circle)
             .contentShape(Circle())

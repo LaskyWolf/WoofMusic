@@ -58,6 +58,7 @@ struct AlbumDetailView: View {
             url: viewModel.album?.thumbnailUrl,
             title: viewModel.album?.title,
             artist: viewModel.album?.artists.first?.name,
+            hasBigCover: true,
             animatedCover: viewModel.album.flatMap { album in
                 album.artists.first.map { AnimatedCoverQuery(artist: $0.name, album: album.title, title: album.songs.first?.title) }
             }

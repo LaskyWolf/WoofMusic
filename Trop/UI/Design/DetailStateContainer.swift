@@ -109,6 +109,8 @@ struct DetailEmptyLabel: View {
             Text(text.localized)
                 .font(.subheadline)
                 .pageInk(soft: true)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
         }
     }
 }

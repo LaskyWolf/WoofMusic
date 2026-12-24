@@ -10,6 +10,7 @@ import SwiftUI
 /// A song downloading, with Cancel, or one that failed, with its reason, Try Again and Dismiss.
 struct ActiveDownloadRow: View {
     @Environment(SettingsStore.self) private var settings
+    @Environment(\.pageLook) private var look
     let videoId: String
     var progress: Double = 0
     /// Set when the download failed.
@@ -30,7 +31,7 @@ struct ActiveDownloadRow: View {
                 Text("\(Int(progress * 100))%")
                     .font(.caption.weight(.semibold))
                     .monospacedDigit()
-                    .foregroundStyle(settings.accentColor)
+                    .foregroundStyle(.tint)
                 Button { DownloadManager.shared.cancel(videoId: videoId) } label: {
                     Image(systemName: "xmark")
                         .font(.caption.weight(.bold))
@@ -45,7 +46,7 @@ struct ActiveDownloadRow: View {
         .padding(12)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
+                .fill(look?.ink.color.opacity(0.1) ?? Color(.secondarySystemGroupedBackground))
         )
         .task { await loadMetadata() }
     }
@@ -54,7 +55,6 @@ struct ActiveDownloadRow: View {
         VStack(alignment: .trailing, spacing: 6) {
             Button("Try Again") { DownloadManager.shared.retry(videoId: videoId) }
                 .buttonStyle(.bordered)
-                .tint(settings.accentColor)
             Button("Dismiss") { DownloadManager.shared.cancel(videoId: videoId) }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
@@ -109,24 +109,23 @@ struct ActiveDownloadRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 ProgressView(value: progress)
-                    .tint(settings.accentColor)
             }
         }
     }
 
     private var downloadRing: some View {
         ZStack {
-            Circle()
-                .fill(Color(.systemBackground))
+            PageGround(fallback: Color(.systemBackground))
+                .clipShape(Circle())
                 .frame(width: 22, height: 22)
             Circle()
                 .trim(from: 0, to: progress)
-                .stroke(settings.accentColor, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .stroke(.tint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .frame(width: 18, height: 18)
             Image(systemName: "arrow.down")
                 .font(.system(size: 8, weight: .bold))
-                .foregroundStyle(settings.accentColor)
+                .foregroundStyle(.tint)
                 .glyphMotion(.arrowDrop, trigger: 0, playsOnAppear: true)
         }
     }
