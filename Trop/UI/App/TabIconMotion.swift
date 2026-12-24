@@ -43,7 +43,7 @@ enum TabIconMotion {
         }
     }
 
-    /// Image views inside a `UITabBar` that show the SF Symbol `symbol`.
+    /// Image views inside a `UITabBar` that show the SF Symbol `symbol`, filled or not.
     static func iconViews(named symbol: String, in view: UIView, insideTabBar: Bool = false) -> [UIImageView] {
         let inside = insideTabBar || view is UITabBar
         var found: [UIImageView] = []
@@ -56,9 +56,11 @@ enum TabIconMotion {
         return found
     }
 
+    /// The tab bar draws the filled version of a symbol that has one.
     /// UIKit has no public symbol name; a symbol image's description reads `…(system: house.fill)…`.
     static func showsSymbol(_ image: UIImage?, named symbol: String) -> Bool {
         guard let image, image.isSymbolImage else { return false }
-        return image.description.contains("system: \(symbol))")
+        let description = image.description
+        return [symbol, symbol + ".fill"].contains { description.contains("system: \($0))") }
     }
 }
