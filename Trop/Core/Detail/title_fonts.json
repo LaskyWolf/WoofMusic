@@ -1,0 +1,338 @@
+{
+  "styles": [
+    {
+      "name": "christmas",
+      "title": 12,
+      "weight": 700,
+      "words": ["christmas", "xmas", "natale", "natalizie", "navidad", "noel", "weihnachten", "jingle bells", "santa claus"],
+      "fonts": ["MountainsOfChristmas"],
+      "artists": []
+    },
+    {
+      "name": "halloween",
+      "title": 12,
+      "weight": 700,
+      "words": ["halloween", "horror", "horrorcore", "spooky", "haunted", "haunting", "creepy"],
+      "fonts": ["Creepster"],
+      "artists": ["rob zombie", "the misfits", "misfits"]
+    },
+    {
+      "name": "kids",
+      "title": 8,
+      "weight": 700,
+      "words": ["kids", "children", "children s music", "nursery", "nursery rhymes", "cartoon", "cartoons", "disney", "lullaby", "lullabies", "bambini", "baby shark"],
+      "fonts": ["Chewy", "SourGummy", "Gluten", "Grandstander", "Sniglet", "Fredoka", "LondrinaSolid", "TitanOne"],
+      "artists": ["cocomelon", "pinkfong", "kidz bop", "the wiggles", "super simple songs"]
+    },
+    {
+      "name": "driving",
+      "title": 4,
+      "weight": 800,
+      "words": ["drive", "driving", "racing", "race", "speed", "road trip", "roadtrip", "eurobeat", "highway", "autostrada", "viaggio"],
+      "fonts": ["FasterOne", "Tektur", "Audiowide", "Teko"],
+      "artists": ["dave rodgers"]
+    },
+    {
+      "name": "games",
+      "title": 5,
+      "weight": 600,
+      "words": ["chiptune", "8 bit", "8bit", "16 bit", "video game", "video games", "videogame", "videogames", "game music", "gaming", "minecraft", "nintendo", "undertale", "pokemon"],
+      "fonts": ["PressStart", "Silkscreen", "Vt323", "PixelifySans", "Handjet", "KodeMono"],
+      "artists": ["c418", "toby fox", "koji kondo", "lena raine", "anamanaguchi", "disasterpeace", "chipzel"]
+    },
+    {
+      "name": "hyperpop",
+      "title": 5,
+      "weight": 600,
+      "words": ["hyperpop", "digicore", "glitchcore", "glitch", "bitpop", "pc music"],
+      "fonts": ["PixelifySans", "Handjet", "KodeMono", "Unbounded", "Genos", "Silkscreen"],
+      "artists": ["100 gecs", "sophie", "a g cook", "glaive", "ericdoa", "danny l harle", "hannah diamond", "slayyyter", "arca"]
+    },
+    {
+      "name": "goth",
+      "title": 6,
+      "weight": 700,
+      "words": ["black metal", "death metal", "doom metal", "gothic", "goth", "gothic rock", "darkwave", "dark wave", "witch house", "symphonic metal"],
+      "fonts": ["UnifrakturCook", "NewRocker", "GrenzeGotisch", "Texturina", "Creepster"],
+      "artists": ["behemoth", "burzum", "mayhem", "darkthrone", "dimmu borgir", "cradle of filth", "cannibal corpse", "death", "opeth", "gojira", "type o negative", "the sisters of mercy", "bauhaus", "siouxsie and the banshees", "ghost", "nightwish", "within temptation"]
+    },
+    {
+      "name": "metal",
+      "title": 6,
+      "weight": 900,
+      "words": ["metal", "metalcore", "deathcore", "heavy metal", "thrash metal", "nu metal", "power metal", "hard rock", "djent"],
+      "fonts": ["MetalMania", "NewRocker", "GrenzeGotisch", "AlfaSlabOne", "PassionOne"],
+      "artists": ["metallica", "iron maiden", "black sabbath", "slayer", "megadeth", "judas priest", "pantera", "slipknot", "korn", "system of a down", "rammstein", "motörhead", "motorhead", "disturbed", "avenged sevenfold", "bring me the horizon", "tool", "anthrax", "sepultura", "dio", "ozzy osbourne", "manowar", "helloween", "sabaton", "dream theater", "mastodon", "lamb of god", "trivium", "five finger death punch", "sleep token"]
+    },
+    {
+      "name": "punk",
+      "title": 6,
+      "weight": 700,
+      "words": ["punk", "punk rock", "pop punk", "post punk", "grunge", "emo", "garage rock", "skate punk", "hardcore punk", "riot grrrl"],
+      "fonts": ["PermanentMarker", "RockSalt", "CabinSketch", "StardosStencil", "AmaticSC", "SedgwickAve", "LondrinaSolid"],
+      "artists": ["green day", "blink 182", "ramones", "sex pistols", "the clash", "the offspring", "nirvana", "pearl jam", "soundgarden", "alice in chains", "hole", "my chemical romance", "fall out boy", "paramore", "sum 41", "avril lavigne", "rancid", "bad religion", "nofx", "simple plan", "dead kennedys", "idles", "fontaines d c", "joy division", "the stooges", "machine gun kelly", "panic at the disco", "twenty one pilots"]
+    },
+    {
+      "name": "retrowave",
+      "title": 5,
+      "weight": 600,
+      "words": ["synthwave", "vaporwave", "retrowave", "outrun", "synth pop", "synthpop", "new wave", "italo disco", "80s", "anni 80", "1980s", "eighties", "neon"],
+      "fonts": ["Monoton", "Orbitron", "Audiowide", "Righteous", "Vt323", "Oxanium", "Syncopate"],
+      "artists": ["the midnight", "kavinsky", "perturbator", "carpenter brut", "timecop1983", "fm 84", "gunship", "com truise", "macintosh plus", "depeche mode", "new order", "a ha", "eurythmics", "duran duran", "pet shop boys", "the human league", "tears for fears", "soft cell", "erasure", "giorgio moroder", "m83", "chvrches", "the weeknd"]
+    },
+    {
+      "name": "disco",
+      "title": 6,
+      "weight": 700,
+      "words": ["disco", "nu disco", "funk", "70s", "anni 70", "1970s", "seventies", "groove", "groovy", "boogie", "funky"],
+      "fonts": ["Shrikhand", "Righteous", "Monoton", "Lobster", "SansitaSwashed", "OleoScript"],
+      "artists": ["bee gees", "abba", "chic", "earth wind fire", "donna summer", "gloria gaynor", "kc and the sunshine band", "boney m", "village people", "parliament", "funkadelic", "james brown", "kool the gang", "sister sledge", "jamiroquai", "chromeo", "silk sonic", "sly the family stone", "rick james", "prince", "vulfpeck", "cerrone", "nile rodgers"]
+    },
+    {
+      "name": "electronic",
+      "title": 6,
+      "weight": 600,
+      "words": ["electronic", "electronica", "edm", "house", "french house", "deep house", "techno", "trance", "dubstep", "drum and bass", "dnb", "dance", "electro", "rave", "dj", "idm", "remix", "club", "club mix", "big room", "hardstyle", "breakbeat"],
+      "fonts": ["Audiowide", "Orbitron", "ChakraPetch", "Oxanium", "Tomorrow", "Genos", "Quantico", "Syncopate", "Righteous"],
+      "artists": ["daft punk", "deadmau5", "skrillex", "avicii", "tiësto", "tiesto", "calvin harris", "david guetta", "martin garrix", "swedish house mafia", "the chemical brothers", "the prodigy", "justice", "kraftwerk", "aphex twin", "fatboy slim", "eric prydz", "porter robinson", "madeon", "zedd", "marshmello", "diplo", "major lazer", "disclosure", "fred again", "flume", "kygo", "armin van buuren", "above beyond", "carl cox", "charlotte de witte", "amelie lens", "peggy gou", "fisher", "john summit", "dom dolla", "pendulum", "chase status", "sub focus", "netsky", "rufus du sol", "odesza", "bicep", "four tet", "jamie xx", "underworld", "orbital", "moby", "faithless", "basement jaxx", "gigi d agostino", "benny benassi", "eiffel 65", "alan walker", "the chainsmokers", "dj snake", "alok", "robin schulz", "stromae", "caribou", "burial", "autechre", "boards of canada", "gesaffelstein", "modjo", "stardust", "robyn", "meduza", "anyma", "tale of us"]
+    },
+    {
+      "name": "hiphop",
+      "title": 6,
+      "weight": 800,
+      "words": ["hip hop", "hiphop", "rap", "trap", "drill", "phonk", "rapper", "gangsta rap", "boom bap", "freestyle", "mixtape", "cypher", "gangsta"],
+      "fonts": ["Bungee", "SedgwickAve", "Anton", "BowlbyOne", "BigShouldersStencil", "BigShouldersDisplay", "RubikMonoOne", "PassionOne", "Oswald", "AlumniSans"],
+      "artists": ["kendrick lamar", "drake", "eminem", "kanye west", "ye", "jay z", "nas", "2pac", "tupac", "the notorious b i g", "travis scott", "j cole", "lil wayne", "50 cent", "snoop dogg", "dr dre", "ice cube", "n w a", "wu tang clan", "a tribe called quest", "outkast", "tyler the creator", "a ap rocky", "asap rocky", "future", "metro boomin", "21 savage", "playboi carti", "lil uzi vert", "migos", "cardi b", "nicki minaj", "megan thee stallion", "doja cat", "post malone", "mac miller", "childish gambino", "run the jewels", "mf doom", "madvillain", "public enemy", "run dmc", "beastie boys", "missy elliott", "lauryn hill", "kid cudi", "juice wrld", "xxxtentacion", "pop smoke", "central cee", "dave", "stormzy", "skepta", "sfera ebbasta", "marracash", "gue", "guè", "salmo", "fabri fibra", "thasup", "tha supreme", "lazza", "geolier", "capo plaza", "ghali", "tedua", "club dogo", "caparezza", "kordhell", "booba", "damso", "pnl", "bad gyal", "denzel curry", "jpegmafia", "logic", "wiz khalifa", "gucci mane", "young thug", "gunna", "lil baby", "dababy", "ice spice", "doechii", "mobb deep", "cypress hill", "de la soul", "the roots"]
+    },
+    {
+      "name": "jazz",
+      "title": 6,
+      "weight": 500,
+      "words": ["jazz", "swing", "bossa nova", "big band", "bebop", "cool jazz", "smooth jazz", "lounge", "crooner", "vocal jazz", "1920s", "20s", "speakeasy"],
+      "fonts": ["Limelight", "PoiretOne", "AbrilFatface", "JosefinSans", "BodoniModa", "Imbue", "Philosopher", "AlumniSans"],
+      "artists": ["miles davis", "john coltrane", "louis armstrong", "ella fitzgerald", "duke ellington", "billie holiday", "thelonious monk", "charles mingus", "dave brubeck", "the dave brubeck quartet", "chet baker", "herbie hancock", "bill evans", "bill evans trio", "charlie parker", "dizzy gillespie", "frank sinatra", "nat king cole", "tony bennett", "dean martin", "michael bublé", "michael buble", "diana krall", "norah jones", "stan getz", "joão gilberto", "antônio carlos jobim", "nina simone", "art blakey", "wes montgomery", "kamasi washington", "robert glasper", "gregory porter", "laufey", "django reinhardt", "glenn miller", "benny goodman", "oscar peterson", "sun ra", "paolo conte", "postmodern jukebox", "caravan palace", "parov stelar"]
+    },
+    {
+      "name": "blues",
+      "title": 6,
+      "weight": 600,
+      "words": ["blues", "delta blues", "blues rock", "rhythm and blues", "bluesy"],
+      "fonts": ["Rye", "SpecialElite", "Rokkitt", "Limelight", "Kreon", "Oswald"],
+      "artists": ["b b king", "muddy waters", "robert johnson", "howlin wolf", "john lee hooker", "buddy guy", "stevie ray vaughan", "etta james", "joe bonamassa", "gary clark jr", "albert king", "zucchero", "the black keys", "eric clapton"]
+    },
+    {
+      "name": "classical",
+      "title": 6,
+      "weight": 500,
+      "words": ["classical", "classica", "orchestra", "orchestral", "philharmonic", "opera", "soundtrack", "original motion picture soundtrack", "score", "piano", "baroque", "symphony", "symphonic", "sinfonia", "concerto", "sonata", "nocturne", "nocturnes", "prelude", "preludes", "requiem", "etude", "études", "op", "adagio", "allegro", "andante", "choir", "composer", "string quartet", "violin", "cello"],
+      "fonts": ["CinzelDecorative", "PlayfairDisplaySC", "Cinzel", "BodoniModa", "Imbue", "AbrilFatface", "GreatVibes", "Eczar"],
+      "artists": ["ludwig van beethoven", "wolfgang amadeus mozart", "johann sebastian bach", "frédéric chopin", "claude debussy", "antonio vivaldi", "pyotr ilyich tchaikovsky", "franz schubert", "erik satie", "igor stravinsky", "johannes brahms", "giuseppe verdi", "giacomo puccini", "richard wagner", "sergei rachmaninoff", "gustav mahler", "joseph haydn", "robert schumann", "franz liszt", "maurice ravel", "hans zimmer", "john williams", "ennio morricone", "howard shore", "ludovico einaudi", "yiruma", "max richter", "philip glass", "ólafur arnalds", "nils frahm", "ramin djawadi", "alexandre desplat", "james horner", "danny elfman", "nino rota", "luciano pavarotti", "andrea bocelli", "maria callas", "yo yo ma", "lang lang", "glenn gould", "london symphony orchestra", "berliner philharmoniker", "joe hisaishi", "gustavo santaolalla", "michael giacchino"]
+    },
+    {
+      "name": "country",
+      "title": 6,
+      "weight": 700,
+      "words": ["country", "bluegrass", "western", "americana", "cowboy", "cowgirl", "honky tonk", "nashville", "outlaw country", "rodeo"],
+      "fonts": ["Rye", "Rokkitt", "AlfaSlabOne", "Podkova", "BioRhyme", "SpecialElite", "Kreon"],
+      "artists": ["johnny cash", "dolly parton", "willie nelson", "waylon jennings", "hank williams", "garth brooks", "shania twain", "kenny rogers", "luke combs", "morgan wallen", "zach bryan", "chris stapleton", "carrie underwood", "tim mcgraw", "blake shelton", "kacey musgraves", "george strait", "alan jackson", "luke bryan", "tyler childers", "sturgill simpson", "alison krauss", "lainey wilson", "jelly roll", "shaboozey", "patsy cline", "loretta lynn", "brooks dunn"]
+    },
+    {
+      "name": "folk",
+      "title": 5,
+      "weight": 500,
+      "words": ["folk", "indie folk", "folk rock", "acoustic", "acustico", "singer songwriter", "bedroom pop", "unplugged", "campfire", "cantautori", "cantautore"],
+      "fonts": ["ShadowsIntoLight", "CaveatBrush", "AmaticSC", "SpecialElite", "Kreon", "JosefinSlab", "Caveat", "Podkova", "CabinSketch"],
+      "artists": ["bob dylan", "joni mitchell", "simon garfunkel", "nick drake", "bon iver", "fleet foxes", "iron wine", "sufjan stevens", "the lumineers", "mumford sons", "of monsters and men", "phoebe bridgers", "elliott smith", "leonard cohen", "cat stevens", "neil young", "tracy chapman", "ben howard", "vance joy", "noah kahan", "gregory alan isakov", "big thief", "adrianne lenker", "father john misty", "josé gonzález", "damien rice", "ed sheeran", "jack johnson", "passenger", "clairo", "beabadoobee", "girl in red", "fabrizio de andré", "francesco guccini", "lucio dalla", "lucio battisti", "francesco de gregori", "rino gaetano", "hozier"]
+    },
+    {
+      "name": "chill",
+      "title": 4,
+      "weight": 300,
+      "words": ["lofi", "lo fi", "chill", "chillout", "chillhop", "ambient", "sleep", "sleeping", "relax", "relaxing", "study", "studying", "focus", "calm", "meditation", "spa", "coffee", "rain", "new age", "downtempo", "trip hop", "dream pop", "shoegaze"],
+      "fonts": ["PoiretOne", "Comfortaa", "ShadowsIntoLight", "JosefinSans", "Caveat", "Arima", "Philosopher"],
+      "artists": ["lofi girl", "chillhop music", "nujabes", "j dilla", "brian eno", "enya", "tycho", "bonobo", "khruangbin", "idealism", "jinsang", "massive attack", "portishead", "air", "cocteau twins", "mazzy star", "slowdive", "my bloody valentine", "beach house", "cigarettes after sex", "the xx", "sigur rós", "zero 7", "hiroshi yoshimura", "tame impala"]
+    },
+    {
+      "name": "sad",
+      "title": 4,
+      "weight": 300,
+      "words": ["sad", "sadness", "heartbreak", "heartbroken", "broken heart", "cry", "crying", "tears", "lonely", "alone", "breakup", "triste", "tristezza", "melancholy"],
+      "fonts": ["ShadowsIntoLight", "Caveat", "RockSalt", "AmaticSC", "SpecialElite", "Imbue", "JosefinSlab"],
+      "artists": ["billie eilish", "lana del rey", "lewis capaldi", "tom odell", "radiohead", "keaton henson", "joji", "conan gray", "gracie abrams", "mitski"]
+    },
+    {
+      "name": "latin",
+      "title": 6,
+      "weight": 700,
+      "words": ["latin", "latino", "latina", "reggaeton", "salsa", "bachata", "cumbia", "merengue", "dembow", "tango", "samba", "flamenco", "latin pop", "urbano latino", "mpb", "sertanejo", "funk carioca"],
+      "fonts": ["KaushanScript", "Lobster", "Pacifico", "Merienda", "OleoScript", "SansitaSwashed", "Lemonada", "Chewy"],
+      "artists": ["bad bunny", "j balvin", "daddy yankee", "karol g", "shakira", "luis fonsi", "ozuna", "maluma", "rosalía", "rosalia", "don omar", "enrique iglesias", "ricky martin", "marc anthony", "romeo santos", "aventura", "anitta", "rauw alejandro", "feid", "peso pluma", "celia cruz", "buena vista social club", "carlos santana", "santana", "gloria estefan", "juanes", "manu chao", "gipsy kings", "astor piazzolla", "selena", "becky g", "myke towers", "anuel aa", "caetano veloso", "gilberto gil", "jorge ben jor"]
+    },
+    {
+      "name": "summer",
+      "title": 4,
+      "weight": 700,
+      "words": ["reggae", "dancehall", "ska", "dub", "summer", "summertime", "estate", "verano", "beach", "spiaggia", "tropical", "surf", "surf rock", "island", "sunshine", "sunset", "afrobeats", "afrobeat", "reggae rock", "amapiano"],
+      "fonts": ["Pacifico", "Lemonada", "Chewy", "KaushanScript", "Merienda", "Arima", "Shrikhand", "Gluten"],
+      "artists": ["bob marley the wailers", "bob marley", "peter tosh", "jimmy cliff", "sean paul", "shaggy", "damian marley", "toots and the maytals", "ub40", "sublime", "the beach boys", "dick dale", "burna boy", "wizkid", "davido", "rema", "tems", "tyla", "ayra starr", "fela kuti", "madness", "the specials", "alborosie", "sud sound system", "jack harlow"]
+    },
+    {
+      "name": "romance",
+      "title": 3,
+      "weight": 500,
+      "words": ["love", "lovers", "loving", "romantic", "romance", "wedding", "valentine", "valentines", "valentine s day", "kiss", "amore", "amor", "heart", "cuore", "ballad", "ballads"],
+      "fonts": ["GreatVibes", "DancingScript", "Pacifico", "Lobster", "Merienda", "Fraunces"],
+      "artists": ["barry white", "céline dion", "celine dion", "lionel richie", "air supply", "laura pausini", "eros ramazzotti"]
+    },
+    {
+      "name": "soul",
+      "title": 6,
+      "weight": 700,
+      "words": ["soul", "neo soul", "r b", "rnb", "motown", "gospel", "contemporary r b", "quiet storm"],
+      "fonts": ["Lobster", "Shrikhand", "AbrilFatface", "Fraunces", "OleoScript", "SansitaSwashed", "Pacifico", "DancingScript"],
+      "artists": ["marvin gaye", "stevie wonder", "aretha franklin", "otis redding", "sam cooke", "al green", "ray charles", "the supremes", "the temptations", "the jackson 5", "bill withers", "curtis mayfield", "isaac hayes", "amy winehouse", "adele", "alicia keys", "john legend", "usher", "beyoncé", "beyonce", "sza", "frank ocean", "d angelo", "erykah badu", "daniel caesar", "h e r", "summer walker", "kali uchis", "steve lacy", "anderson paak", "whitney houston", "mariah carey", "toni braxton", "tlc", "destiny s child", "brent faiyaz", "solange", "sade", "luther vandross", "michael kiwanuka", "leon bridges", "hiatus kaiyote", "victoria monét", "chris brown", "ne yo", "boyz ii men", "giorgia", "mahmood"]
+    },
+    {
+      "name": "oldies",
+      "title": 5,
+      "weight": 600,
+      "words": ["oldies", "rock and roll", "rock n roll", "rockabilly", "doo wop", "50s", "60s", "1950s", "1960s", "anni 50", "anni 60", "fifties", "sixties", "jukebox", "golden oldies", "vintage"],
+      "fonts": ["Lobster", "Limelight", "OleoScript", "Shrikhand", "YanoneKaffeesatz", "Righteous", "SansitaSwashed"],
+      "artists": ["elvis presley", "chuck berry", "buddy holly", "little richard", "jerry lee lewis", "roy orbison", "the everly brothers", "fats domino", "the platters", "the beatles", "the kinks", "the monkees", "the shirelles", "the ronettes", "paul anka", "bill haley his comets", "stray cats", "renato carosone", "fred buscaglione", "adriano celentano", "mina"]
+    },
+    {
+      "name": "party",
+      "title": 5,
+      "weight": 900,
+      "words": ["party", "festa", "workout", "gym", "hype", "pump", "pump up", "running", "fitness", "cardio", "beast mode", "motivation", "allenamento", "palestra", "karaoke", "hits", "bangers", "banger", "viral", "birthday", "compleanno"],
+      "fonts": ["Bangers", "TitanOne", "Bungee", "Unbounded", "RubikMonoOne", "Chewy", "PassionOne", "SourGummy", "Fredoka"],
+      "artists": ["lmfao", "pitbull", "black eyed peas", "the black eyed peas", "flo rida", "ke ha", "kesha", "vengaboys", "aqua", "scooter", "spice girls"]
+    },
+    {
+      "name": "psychedelic",
+      "title": 6,
+      "weight": 700,
+      "words": ["psychedelic", "psychedelic rock", "psychedelia", "prog", "progressive rock", "prog rock", "space rock", "acid rock", "krautrock", "stoner rock", "trippy"],
+      "fonts": ["Shrikhand", "Righteous", "Monoton", "Fraunces", "Syne", "Arima", "SansitaSwashed"],
+      "artists": ["pink floyd", "jimi hendrix", "the jimi hendrix experience", "the doors", "jefferson airplane", "grateful dead", "cream", "yes", "genesis", "king crimson", "emerson lake palmer", "hawkwind", "king gizzard the lizard wizard", "king gizzard and the lizard wizard", "mgmt", "premiata forneria marconi", "the flaming lips", "the 13th floor elevators", "pond", "temples"]
+    },
+    {
+      "name": "rock",
+      "title": 5,
+      "weight": 800,
+      "words": ["rock", "classic rock", "alternative rock", "alternative", "indie rock", "garage", "southern rock", "arena rock", "glam rock", "britpop", "rocker", "band", "90s", "anni 90", "1990s"],
+      "fonts": ["AlfaSlabOne", "Anton", "PermanentMarker", "BowlbyOne", "BigShouldersDisplay", "Teko", "SmoochSans", "PassionOne", "StardosStencil", "AlumniSans"],
+      "artists": ["led zeppelin", "queen", "ac dc", "the rolling stones", "guns n roses", "aerosmith", "u2", "foo fighters", "red hot chili peppers", "the who", "bruce springsteen", "david bowie", "fleetwood mac", "eagles", "van halen", "bon jovi", "deep purple", "kiss", "lynyrd skynyrd", "creedence clearwater revival", "zz top", "the police", "dire straits", "r e m", "oasis", "blur", "arctic monkeys", "the strokes", "the killers", "kings of leon", "muse", "linkin park", "queens of the stone age", "the white stripes", "royal blood", "greta van fleet", "måneskin", "maneskin", "vasco rossi", "ligabue", "litfiba", "pixies", "weezer", "the smashing pumpkins", "rage against the machine", "audioslave", "the cure", "the smiths", "interpol", "franz ferdinand", "cage the elephant", "journey", "scorpions", "def leppard", "tom petty and the heartbreakers", "the cranberries", "wet leg", "evanescence", "imagine dragons", "coldplay", "the 1975", "tash sultana"]
+    },
+    {
+      "name": "pop",
+      "title": 4,
+      "weight": 700,
+      "words": ["pop", "dance pop", "electropop", "art pop", "indie pop", "pop rock", "teen pop", "europop", "k pop", "kpop", "j pop", "boy band", "girl group", "singer", "idol", "2000s", "sanremo"],
+      "fonts": ["Righteous", "Unbounded", "TitanOne", "Syne", "Shrikhand", "Fredoka", "BowlbyOne", "SansitaSwashed", "Lemonada", "Fraunces", "Pacifico", "Gluten", "YanoneKaffeesatz", "Bungee"],
+      "artists": ["taylor swift", "ariana grande", "dua lipa", "lady gaga", "katy perry", "rihanna", "justin bieber", "harry styles", "sabrina carpenter", "olivia rodrigo", "chappell roan", "charli xcx", "miley cyrus", "selena gomez", "britney spears", "madonna", "michael jackson", "kylie minogue", "bruno mars", "maroon 5", "one direction", "backstreet boys", "n sync", "troye sivan", "carly rae jepsen", "lorde", "halsey", "sia", "shawn mendes", "p nk", "christina aguilera", "justin timberlake", "jennifer lopez", "bts", "blackpink", "twice", "newjeans", "le sserafim", "aespa", "stray kids", "seventeen", "exo", "red velvet", "itzy", "ive", "babymonster", "tate mcrae", "addison rae", "benson boone", "elodie", "annalisa", "tiziano ferro", "jovanotti", "marco mengoni", "angelina mango", "blanco", "ultimo", "tommaso paradiso", "thegiornalisti", "cher", "george michael", "wham", "rosé", "jennie", "lisa", "cyndi lauper", "hikaru utada", "ado", "yoasobi", "olivia dean", "raye"]
+    }
+  ],
+  "vivid": ["Righteous", "Shrikhand", "TitanOne", "BowlbyOne", "AlfaSlabOne", "Unbounded", "Syne", "SansitaSwashed", "YanoneKaffeesatz", "Fredoka", "Lemonada"],
+  "calm": ["AbrilFatface", "PlayfairDisplaySC", "PoiretOne", "SpecialElite", "CaveatBrush", "Fraunces", "BodoniModa", "JosefinSans", "Philosopher", "Cinzel", "Eczar", "BioRhyme", "Arima"],
+  "loud": ["Anton", "BowlbyOne", "AlfaSlabOne", "Oswald", "BigShouldersDisplay", "AlumniSans", "SmoochSans", "PassionOne", "Bungee"],
+  "quiet": ["SpecialElite", "ShadowsIntoLight", "CaveatBrush", "PoiretOne", "Caveat", "AmaticSC", "JosefinSlab", "Comfortaa"],
+  "wide": ["PressStart", "RubikMonoOne", "Bungee", "Monoton", "FasterOne", "Audiowide", "UnifrakturCook", "CinzelDecorative", "BowlbyOne", "Unbounded", "Syncopate", "BioRhyme", "Orbitron", "RockSalt", "Lemonada"],
+  "weights": {
+    "AlumniSans": [300, 500, 700, 900],
+    "AmaticSC": [400, 700],
+    "Arima": [300, 500, 700],
+    "BigShouldersDisplay": [300, 500, 700, 900],
+    "BigShouldersStencil": [300, 500, 700, 900],
+    "BioRhyme": [300, 500, 700, 800],
+    "BodoniModa": [400, 500, 700, 900],
+    "CabinSketch": [400, 700],
+    "Caveat": [400, 500, 700],
+    "ChakraPetch": [300, 400, 700],
+    "Cinzel": [400, 500, 700, 900],
+    "CinzelDecorative": [400, 700, 900],
+    "Comfortaa": [300, 500, 700],
+    "DancingScript": [400, 500, 700],
+    "Eczar": [400, 500, 700, 800],
+    "Epilogue": [300, 500, 700, 900],
+    "Exo2": [300, 500, 700, 900],
+    "Fraunces": [300, 500, 700, 900],
+    "Fredoka": [300, 500, 700],
+    "Genos": [300, 500, 700, 900],
+    "Gluten": [300, 500, 700, 900],
+    "Grandstander": [300, 500, 700, 900],
+    "GrenzeGotisch": [300, 500, 700, 900],
+    "Handjet": [300, 500, 700, 900],
+    "Imbue": [300, 500, 700, 900],
+    "JosefinSans": [300, 500, 700],
+    "JosefinSlab": [300, 500, 700],
+    "Jost": [300, 500, 700, 900],
+    "KodeMono": [400, 500, 700],
+    "Kreon": [300, 500, 700],
+    "LeagueSpartan": [300, 500, 700, 900],
+    "Lemonada": [300, 500, 700],
+    "LondrinaSolid": [300, 400, 900],
+    "Merienda": [300, 500, 700, 900],
+    "MontserratAlternates": [300, 700, 900],
+    "MountainsOfChristmas": [400, 700],
+    "OleoScript": [400, 700],
+    "Orbitron": [400, 500, 700, 900],
+    "Oswald": [300, 500, 700],
+    "Outfit": [300, 500, 700, 900],
+    "Oxanium": [300, 500, 700, 800],
+    "PassionOne": [400, 700, 900],
+    "Philosopher": [400, 700],
+    "PixelifySans": [400, 500, 700],
+    "PlayfairDisplaySC": [400, 700, 900],
+    "Podkova": [400, 500, 700, 800],
+    "Quantico": [400, 700],
+    "Quicksand": [300, 500, 700],
+    "Rokkitt": [300, 500, 700, 900],
+    "SansitaSwashed": [300, 500, 700, 900],
+    "SmoochSans": [300, 500, 700, 900],
+    "Sniglet": [400, 800],
+    "SourGummy": [300, 500, 700, 900],
+    "SpaceGrotesk": [300, 500, 700],
+    "StardosStencil": [400, 700],
+    "Syncopate": [400, 700],
+    "Syne": [700, 800],
+    "Teko": [300, 500, 700],
+    "Tektur": [400, 500, 700, 900],
+    "Texturina": [300, 500, 700, 900],
+    "Tomorrow": [300, 700, 900],
+    "Unbounded": [300, 500, 700, 900],
+    "Urbanist": [300, 500, 700, 900],
+    "YanoneKaffeesatz": [300, 500, 700]
+  },
+  "plain": ["ArchivoBlack", "Bricolage", "Epilogue", "Exo2", "Jost", "LeagueSpartan", "MontserratAlternates", "Outfit", "Quicksand", "SpaceGrotesk", "Urbanist"],
+  "lyrics": {
+    "ChakraPetch": ["Audiowide", "Orbitron", "Oxanium", "Tomorrow", "Quantico"],
+    "Exo2": ["Genos", "Tektur", "FasterOne", "ChakraPetch"],
+    "SpaceGrotesk": ["PressStart", "Silkscreen", "Vt323", "PixelifySans", "Handjet", "KodeMono"],
+    "Outfit": ["Monoton"],
+    "Bricolage": ["Righteous"],
+    "Epilogue": ["Unbounded"],
+    "MontserratAlternates": ["Syne", "Syncopate"],
+    "Quicksand": ["Comfortaa", "Fredoka"],
+    "Urbanist": ["PoiretOne"],
+    "Jost": ["JosefinSans", "Limelight"],
+    "ArchivoBlack": ["BowlbyOne", "RubikMonoOne"],
+    "LeagueSpartan": ["Bungee"],
+    "Oswald": ["Anton", "BigShouldersDisplay", "BigShouldersStencil", "PassionOne", "Teko", "AlumniSans"],
+    "AlumniSans": ["Oswald", "SmoochSans", "YanoneKaffeesatz", "LondrinaSolid"],
+    "Merienda": ["GreatVibes", "DancingScript", "KaushanScript", "MountainsOfChristmas"],
+    "Arima": ["Merienda", "Pacifico", "Lemonada", "Philosopher"],
+    "Philosopher": ["Arima"],
+    "Kreon": ["Lobster", "OleoScript", "SansitaSwashed", "Shrikhand"],
+    "CaveatBrush": ["ShadowsIntoLight", "RockSalt", "PermanentMarker", "SedgwickAve", "AmaticSC", "Caveat"],
+    "Caveat": ["CaveatBrush"],
+    "Grandstander": ["Chewy", "SourGummy", "Gluten", "Sniglet", "TitanOne", "Bangers", "CabinSketch"],
+    "SourGummy": ["Grandstander"],
+    "Rokkitt": ["AlfaSlabOne", "JosefinSlab", "SpecialElite", "StardosStencil"],
+    "Podkova": ["Rokkitt", "BioRhyme", "Rye", "Kreon"],
+    "BioRhyme": ["Podkova"],
+    "Fraunces": ["AbrilFatface", "BodoniModa", "Imbue"],
+    "Eczar": ["Fraunces", "Cinzel", "CinzelDecorative", "PlayfairDisplaySC", "Texturina"],
+    "Texturina": ["UnifrakturCook", "NewRocker", "GrenzeGotisch", "MetalMania", "Creepster", "Eczar"]
+  }
+}

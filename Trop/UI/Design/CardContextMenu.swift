@@ -111,11 +111,53 @@ private struct ArtistCardMenu: View {
     }
 }
 
+/// A view whose background only shows while a long press lifts it.
+private struct LiftedCard<Card: View, Items: View>: View {
+    let card: Card
+    let background: Color
+    let margin: CGFloat
+    let items: Items
+    @State private var size: CGSize?
+    @Environment(\.pageLook) private var look
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let source = card
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+            .padding(margin)
+            .contentShape(.contextMenuPreview, shape)
+        Group {
+            if background == .clear {
+                source.contextMenu { items }
+            } else {
+                source.contextMenu { items } preview: { lifted }
+            }
+        }
+        // The margin goes back, so the layout doesn't change.
+        .padding(-margin)
+    }
+
+    /// Drawn apart from the page, so it gets the page's size, colours and settings again.
+    private var lifted: some View {
+        card
+            .frame(width: size?.width, height: size?.height)
+            .padding(margin)
+            .background(look?.ground.color ?? background)
+            .foregroundStyle(look?.ink.color ?? .primary, look?.softInk.color ?? .secondary)
+            .tint(look?.accent.color ?? SettingsStore.shared.accentColor)
+            .environment(\.pageLook, look)
+            .environment(\.colorScheme, colorScheme)
+            .environment(\.coverZoomNamespace, nil)
+            .environment(SettingsStore.shared)
+    }
+}
+
 extension View {
-    /// A long press lifts only what the view draws, so text would float over the blur. This
-    /// background matches what's behind the view, so it only shows once the view is lifted.
-    /// A page with a look puts its own colour there. The margin goes back after the menu, so the
-    /// layout doesn't change. A nil background is for a view that fills its own shape.
+    /// A long press lifts only what the view draws, so text would float over the blur. The lifted
+    /// copy gets this background, or the page's own colour; at rest there is none.
+    /// A nil background is for a view that fills its own shape, a clear one for a view with
+    /// something over its edge, which needs only the margin.
     @ViewBuilder
     func liftedMenu<Items: View>(
         background: Color? = Color(.systemBackground),
@@ -123,12 +165,7 @@ extension View {
         @ViewBuilder items: () -> Items
     ) -> some View {
         if let background {
-            let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-            padding(margin)
-                .background { PageGround(fallback: background).clipShape(shape) }
-                .contentShape(.contextMenuPreview, shape)
-                .contextMenu(menuItems: items)
-                .padding(-margin)
+            LiftedCard(card: self, background: background, margin: margin, items: items())
         } else {
             contextMenu(menuItems: items)
         }

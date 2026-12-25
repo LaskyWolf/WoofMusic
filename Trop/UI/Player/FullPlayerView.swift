@@ -12,6 +12,7 @@ struct FullPlayerView: View {
     let artworkTopInset: CGFloat
 
     @Environment(SettingsStore.self) private var settings
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     private let player = PlayerController.shared
@@ -114,6 +115,7 @@ struct FullPlayerView: View {
             .onChange(of: showComments) { _, isOpen in panelOpened(comments: isOpen) }
             .task { np.preloadNeighborArtwork() }
             .task(id: np.videoId) { await loadCurrentLyrics() }
+            .task(id: SongFontKey(videoId: np.videoId, isOn: settings.titleFonts)) { await pickSongFont() }
             .task(id: videoSearchKey) {
                 if let song = np.currentSong { await videos.find(for: song) }
             }
@@ -273,7 +275,10 @@ struct FullPlayerView: View {
                         .opacity(showsKaraoke ? 0 : 1)
 
                     // Hidden under an open panel: the glass is see-through.
-                    PlayerLyricPreview(lines: syncedLyrics)
+                    PlayerLyricPreview(
+                        lines: syncedLyrics,
+                        font: songStyle?.lyrics.font(for: syncedLyrics, size: 15, relativeTo: .subheadline, at: typeSize, maxGrowth: 1.2)
+                    )
                         .opacity(showsPanel ? 0 : 1)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -534,6 +539,22 @@ struct FullPlayerView: View {
         Task { await LyricsService.shared.preload(videoId: id, upcoming: upcoming) }
     }
 
+    private struct SongFontKey: Equatable {
+        let videoId: String?
+        let isOn: Bool
+    }
+
+    /// The playing song's title font. Its lyrics have one like it.
+    private var songStyle: TitleStyle? { PageFonts.shared.style(ofSong: np.videoId) }
+
+    private func pickSongFont() async {
+        guard settings.titleFonts, let song = np.currentSong, song.videoId == np.videoId else { return }
+        await PageFonts.shared.pick(
+            for: PageFonts.songKey(song.videoId),
+            from: PageFacts(id: song.videoId, title: song.title, artists: song.artists.map(\.name))
+        )
+    }
+
     private func loadCurrentLyrics() async {
         guard let videoId = np.videoId else {
             syncedLyrics = []
@@ -556,6 +577,7 @@ struct FullPlayerView: View {
                 artist: np.displayArtist,
                 spacing: 1,
                 titleFont: .title2.weight(.bold),
+                songFont: songStyle?.font(for: SongTitle.display(np.title), size: 22, relativeTo: .title2, at: typeSize, maxGrowth: 1.2),
                 onArtistTap: { openCurrentArtist() }
             )
             .disabled(isOpeningArtist)

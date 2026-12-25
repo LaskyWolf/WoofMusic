@@ -61,7 +61,9 @@ struct DownloadsView: View {
                 await downloadManager.reload()
             }
         }
-        .coverPageStyle(id: "downloads", url: covers.first, title: tracks.isEmpty ? nil : "Downloads", artist: nil)
+        .coverPageStyle(id: "downloads", url: covers.first, title: tracks.isEmpty ? nil : "Downloads") {
+            PageFacts(id: "", title: $0, artists: songs.compactMap(\.artists.first?.name), songs: songs.map(\.title))
+        }
     }
 
     private var emptyView: some View {

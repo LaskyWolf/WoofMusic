@@ -43,6 +43,20 @@ final class DatabaseServiceTests: XCTestCase {
         XCTAssertEqual(read?.duration, 157)
     }
 
+    func testANewLikeGoesToTheTopAndAnOldOneStays() throws {
+        let db = try makeDatabase()
+        let past = Date(timeIntervalSince1970: 1_000_000)
+        var entity = song("a")
+        entity.createDate = past
+        try db.write { try entity.insert($0) }
+        entity.liked = true
+        try db.write { try TropLibraryStore.save(entity.toSync(), in: $0) }
+        let liked = try XCTUnwrap(db.read { try SongEntity.fetchOne($0, key: "a") })
+        XCTAssertGreaterThan(liked.createDate, past)
+        try db.write { try TropLibraryStore.save(entity.toSync(), in: $0) }
+        XCTAssertEqual(try db.read { try SongEntity.fetchOne($0, key: "a") }?.createDate, past)
+    }
+
     func testDefaultChunkHoldsFiveHundred() {
         let ids = (0..<1_001).map(String.init)
         XCTAssertEqual(DatabaseService.chunked(ids).map(\.count), [500, 500, 1])

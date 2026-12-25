@@ -316,12 +316,17 @@ extension TropLibraryStore {
     }
 
     func saveSong(_ song: SyncSong) async throws {
-        try await db.write { db in
-            var entity = SongEntity(sync: song)
-            // Sync doesn't know this flag: keep the stored one.
-            entity.isUnavailable = try SongEntity.fetchOne(db, key: song.id)?.isUnavailable ?? false
-            try entity.save(db)
-        }
+        try await db.write { try Self.save(song, in: $0) }
+    }
+
+    static func save(_ song: SyncSong, in db: Database) throws {
+        var entity = SongEntity(sync: song)
+        let stored = try SongEntity.fetchOne(db, key: song.id)
+        // Sync doesn't know this flag: keep the stored one.
+        entity.isUnavailable = stored?.isUnavailable ?? false
+        // Liked Songs is sorted by this date, so a new like goes to the top.
+        if song.liked, stored?.liked != true { entity.createDate = Date() }
+        try entity.save(db)
     }
 
     func insertSongIgnoringConflicts(_ song: SyncSong) async throws {

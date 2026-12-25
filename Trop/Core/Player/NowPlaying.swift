@@ -434,7 +434,6 @@ final class NowPlaying {
             var outcome: (skipAfter: Error?, isPaused: Bool) = (nil, false)
             do {
                 try await PlaybackManager.shared.resolveAndPlay(videoId: song.videoId, startsPaused: startsPaused)
-                failuresInARow = 0
             } catch {
                 Log.nowPlaying.error("\(logContext) failed: \(error)")
                 outcome = stopAfterFailure(of: song.videoId, error: error, skipsOnFailure: skipsOnFailure)
@@ -445,6 +444,12 @@ final class NowPlaying {
             if let failure = outcome.skipAfter { skipFailedSong(after: failure, isPaused: outcome.isPaused) }
             afterResolve?()
         }
+    }
+
+    /// The player has the song's audio. A link alone isn't enough: YouTube can still refuse it.
+    func songLoaded() {
+        isLoadingTrack = false
+        failuresInARow = 0
     }
 
     /// Stops a song that failed to start while it is still the current one. Returns the error

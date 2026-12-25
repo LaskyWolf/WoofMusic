@@ -98,17 +98,16 @@ struct PlaylistDetailView: View {
             Text(viewModel.editError ?? "")
         }
         .coverPageStyle(
-            id: viewModel.playlist?.playlistId ?? playlistId,
+            // Liked Songs and the like have no id of their own.
+            id: playlistId.isEmpty ? "auto:\(viewModel.playlist?.title ?? "")" : playlistId,
             url: coverUrl,
-            title: viewModel.playlist?.title,
-            artist: mainArtist
-        )
-    }
-
-    /// The artist with the most songs, whose genre stands for the playlist's.
-    private var mainArtist: String? {
-        Dictionary(grouping: songs.compactMap(\.artists.first?.name), by: \.self)
-            .max { ($0.value.count, $1.key) < ($1.value.count, $0.key) }?.key
+            title: viewModel.playlist?.title
+        ) { title in
+            PageFacts(
+                id: viewModel.playlist?.playlistId ?? playlistId, title: title,
+                artists: songs.compactMap(\.artists.first?.name), songs: songs.map(\.title)
+            )
+        }
     }
 
     // MARK: - Multi-select

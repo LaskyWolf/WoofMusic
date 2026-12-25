@@ -3,7 +3,6 @@
 //  Trop
 //
 
-import CoreText
 import Nuke
 import SwiftUI
 
@@ -11,7 +10,7 @@ extension EnvironmentValues {
     /// The colours of the page this view is on. Nil on pages without a cover of their own.
     @Entry var pageLook: PageLook?
     /// The font of the page's title. Nil for the app's own.
-    @Entry var pageTitleFont: TitleFont?
+    @Entry var pageTitleFont: TitleStyle?
     /// The big cover at the top of an album or artist page. Nil where the header shows a small one.
     @Entry var pageCover: PageCover?
 }
@@ -33,34 +32,15 @@ extension CoverPalette.RGB {
     var color: Color { Color(red: r, green: g, blue: b) }
 }
 
-extension TitleFont {
-    private static let baseSize: CGFloat = 22
-
-    /// Sized so its letters are about as wide as the app's own bold ones at `size`.
-    func font(size: CGFloat = baseSize, relativeTo style: Font.TextStyle = .title3) -> Font {
-        let sample = "Hamburgefonstiv" as NSString
-        let width = { (font: UIFont) in sample.size(withAttributes: [.font: font]).width }
-        guard let own = UIFont(name: rawValue, size: Self.baseSize) else { return .system(style).bold() }
-        let ratio = width(.systemFont(ofSize: Self.baseSize, weight: .bold)) / width(own)
-        return .custom(rawValue, size: size * min(max(ratio, 0.6), 1.5), relativeTo: style)
-    }
-
-    /// Whether the font has every letter of `text`. Emoji and symbols come from the system in any font.
-    func canWrite(_ text: String) -> Bool {
-        var letters = Array(String(String.UnicodeScalarView(text.unicodeScalars.filter(\.properties.isAlphabetic))).utf16)
-        guard !letters.isEmpty else { return true }
-        var glyphs = [CGGlyph](repeating: 0, count: letters.count)
-        return CTFontGetGlyphsForCharacters(CTFontCreateWithName(rawValue as CFString, Self.baseSize, nil), &letters, &glyphs, letters.count)
-    }
-}
-
 extension View {
     /// Paints a page in its cover's colours, and picks its title's font.
-    /// Goes last, around the page and its toolbar. `artist` gives the genre; the title is nil until the page has loaded.
+    /// Goes last, around the page and its toolbar. The title is nil until the page has loaded;
+    /// `facts` then says what the font is picked from.
     func coverPageStyle(
-        id: String, url: String?, title: String?, artist: String?, hasBigCover: Bool = false, animatedCover: AnimatedCoverQuery? = nil
+        id: String, url: String?, title: String?, hasBigCover: Bool = false, animatedCover: AnimatedCoverQuery? = nil,
+        facts: @escaping (String) -> PageFacts
     ) -> some View {
-        modifier(CoverPageStyle(id: id, url: url, title: title, artist: artist, hasBigCover: hasBigCover, animatedCover: animatedCover))
+        modifier(CoverPageStyle(id: id, url: url, title: title, hasBigCover: hasBigCover, animatedCover: animatedCover, facts: facts))
     }
 
     /// The page's text colour, or the system's on a page without a look.
@@ -105,20 +85,20 @@ private struct CoverPageStyle: ViewModifier {
     let id: String
     let url: String?
     let title: String?
-    let artist: String?
     let hasBigCover: Bool
     let animatedCover: AnimatedCoverQuery?
+    let facts: (String) -> PageFacts
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var space: Space?
     @State private var tones: CoverTones?
-    @State private var titleFont: TitleFont?
 
     /// On an iPad the cover stops here instead of filling the screen.
     private static let maxCoverHeight: CGFloat = 520
 
     private struct Page: Equatable {
-        let url, title, artist: String?
+        let url, title: String?
+        let hasTitleFont: Bool
     }
 
     private struct Space: Equatable {
@@ -133,9 +113,10 @@ private struct CoverPageStyle: ViewModifier {
     func body(content: Content) -> some View {
         let settings = SettingsStore.shared
         let look = settings.coverPages ? (tones ?? CoverTonesCache.shared.known(url)).map { PageLook($0, dark: colorScheme == .dark) } : nil
+        let titleFont = settings.titleFonts ? PageFonts.shared.style(of: id) : nil
         content
             .environment(\.pageLook, look)
-            .environment(\.pageTitleFont, settings.titleFonts ? titleFont : nil)
+            .environment(\.pageTitleFont, titleFont)
             .environment(\.pageCover, cover)
             .onGeometryChange(for: Space.self) { Space(width: $0.size.width, topInset: $0.safeAreaInsets.top) } action: { space = $0 }
             .foregroundStyle(look?.ink.color ?? .primary, look?.softInk.color ?? .secondary)
@@ -143,22 +124,23 @@ private struct CoverPageStyle: ViewModifier {
             .background { (look?.ground.color ?? .clear).ignoresSafeArea() }
             .animation(.easeInOut(duration: 0.35), value: look)
             .animation(.easeInOut(duration: 0.35), value: titleFont)
-            .task(id: Page(url: url, title: title, artist: artist)) { await load() }
+            .task(id: Page(url: url, title: title, hasTitleFont: settings.titleFonts)) { await load() }
     }
 
     private func load() async {
         let settings = SettingsStore.shared
-        guard let title, settings.coverPages || settings.titleFonts else { return }
+        guard let title else { return }
+        if settings.titleFonts {
+            var facts = self.facts(title)
+            // It doesn't wait for the cover: the title must not change its font while it's read.
+            facts.isVivid = CoverTonesCache.shared.known(url).map { $0.accent.saturation > 0.5 }
+            await PageFonts.shared.pick(for: id, from: facts)
+        }
+        guard settings.coverPages else { return }
         var tones = CoverTones.noCover
         if url != nil { tones = await CoverTonesCache.shared.tones(of: url) }
         guard !Task.isCancelled else { return }
         self.tones = tones
-        guard settings.titleFonts else { return }
-        var genres: [String] = []
-        if let artist { genres = await ArtistKindService.shared.genres(for: artist) }
-        guard !Task.isCancelled else { return }
-        let font = TitleFont.pick(id: id, title: title, genres: genres, isVivid: (tones?.accent.saturation ?? 0) > 0.5)
-        titleFont = font.canWrite(title) ? font : nil
     }
 }
 

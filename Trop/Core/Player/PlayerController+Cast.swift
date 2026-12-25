@@ -41,7 +41,7 @@ extension PlayerController {
         )
         CastController.shared.load(item, startAt: startAt, autoplay: desiredPlaying)
         playState.send(desiredPlaying ? .playing : .paused)
-        np.isLoadingTrack = false
+        np.songLoaded()
         np.isPlaying = desiredPlaying
         np.currentTime = startAt
         np.duration = max(0, duration ?? 0)

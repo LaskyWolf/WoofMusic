@@ -49,43 +49,127 @@
 	<array>
 		<string>AbrilFatface-Regular.ttf</string>
 		<string>AlfaSlabOne-Regular.ttf</string>
+		<string>AlumniSans-Variable.ttf</string>
+		<string>AmaticSC-Bold.ttf</string>
+		<string>AmaticSC-Regular.ttf</string>
 		<string>Anton-Regular.ttf</string>
 		<string>ArchivoBlack-Regular.ttf</string>
+		<string>Arima-Variable.ttf</string>
 		<string>Audiowide-Regular.ttf</string>
 		<string>Bangers-Regular.ttf</string>
+		<string>BigShouldersDisplay-Variable.ttf</string>
+		<string>BigShouldersStencilDisplay-Variable.ttf</string>
+		<string>BioRhyme-Variable.ttf</string>
+		<string>BodoniModa-Variable.ttf</string>
 		<string>BowlbyOne-Regular.ttf</string>
 		<string>Bricolage.ttf</string>
 		<string>Bungee-Regular.ttf</string>
+		<string>CabinSketch-Bold.ttf</string>
+		<string>CabinSketch-Regular.ttf</string>
+		<string>Caveat-Variable.ttf</string>
 		<string>CaveatBrush-Regular.ttf</string>
+		<string>ChakraPetch-Bold.ttf</string>
+		<string>ChakraPetch-Light.ttf</string>
+		<string>ChakraPetch-Regular.ttf</string>
 		<string>Chewy-Regular.ttf</string>
+		<string>Cinzel-Variable.ttf</string>
+		<string>CinzelDecorative-Black.ttf</string>
 		<string>CinzelDecorative-Bold.ttf</string>
+		<string>CinzelDecorative-Regular.ttf</string>
+		<string>Comfortaa-Variable.ttf</string>
 		<string>Creepster-Regular.ttf</string>
+		<string>DancingScript-Variable.ttf</string>
+		<string>Eczar-Variable.ttf</string>
+		<string>Epilogue-Variable.ttf</string>
+		<string>Exo2-Variable.ttf</string>
 		<string>FasterOne-Regular.ttf</string>
+		<string>Fraunces-Variable.ttf</string>
+		<string>Fredoka-Variable.ttf</string>
+		<string>Genos-Variable.ttf</string>
+		<string>Gluten-Variable.ttf</string>
+		<string>Grandstander-Variable.ttf</string>
 		<string>GreatVibes-Regular.ttf</string>
+		<string>GrenzeGotisch-Variable.ttf</string>
+		<string>Handjet-Variable.ttf</string>
+		<string>Imbue-Variable.ttf</string>
+		<string>JosefinSans-Variable.ttf</string>
+		<string>JosefinSlab-Variable.ttf</string>
+		<string>Jost-Variable.ttf</string>
 		<string>KaushanScript-Regular.ttf</string>
+		<string>KodeMono-Variable.ttf</string>
+		<string>Kreon-Variable.ttf</string>
+		<string>LeagueSpartan-Variable.ttf</string>
+		<string>Lemonada-Variable.ttf</string>
 		<string>Limelight-Regular.ttf</string>
 		<string>Lobster-Regular.ttf</string>
+		<string>LondrinaSolid-Black.ttf</string>
+		<string>LondrinaSolid-Light.ttf</string>
+		<string>LondrinaSolid-Regular.ttf</string>
+		<string>Merienda-Variable.ttf</string>
 		<string>MetalMania-Regular.ttf</string>
 		<string>Monoton-Regular.ttf</string>
+		<string>MontserratAlternates-Black.ttf</string>
+		<string>MontserratAlternates-Bold.ttf</string>
+		<string>MontserratAlternates-Light.ttf</string>
 		<string>MountainsofChristmas-Bold.ttf</string>
+		<string>MountainsofChristmas-Regular.ttf</string>
 		<string>NewRocker-Regular.ttf</string>
+		<string>OleoScript-Bold.ttf</string>
+		<string>OleoScript-Regular.ttf</string>
+		<string>Orbitron-Variable.ttf</string>
+		<string>Oswald-Variable.ttf</string>
+		<string>Outfit-Variable.ttf</string>
+		<string>Oxanium-Variable.ttf</string>
 		<string>Pacifico-Regular.ttf</string>
+		<string>PassionOne-Black.ttf</string>
+		<string>PassionOne-Bold.ttf</string>
+		<string>PassionOne-Regular.ttf</string>
 		<string>PermanentMarker-Regular.ttf</string>
+		<string>Philosopher-Bold.ttf</string>
+		<string>Philosopher-Regular.ttf</string>
+		<string>PixelifySans-Variable.ttf</string>
+		<string>PlayfairDisplaySC-Black.ttf</string>
 		<string>PlayfairDisplaySC-Bold.ttf</string>
+		<string>PlayfairDisplaySC-Regular.ttf</string>
+		<string>Podkova-Variable.ttf</string>
 		<string>PoiretOne-Regular.ttf</string>
 		<string>PressStart2P-Regular.ttf</string>
+		<string>Quantico-Bold.ttf</string>
+		<string>Quantico-Regular.ttf</string>
+		<string>Quicksand-Variable.ttf</string>
 		<string>Righteous-Regular.ttf</string>
 		<string>RockSalt-Regular.ttf</string>
+		<string>Rokkitt-Variable.ttf</string>
 		<string>RubikMonoOne-Regular.ttf</string>
 		<string>Rye-Regular.ttf</string>
+		<string>SansitaSwashed-Variable.ttf</string>
 		<string>SedgwickAveDisplay-Regular.ttf</string>
 		<string>ShadowsIntoLight.ttf</string>
 		<string>Shrikhand-Regular.ttf</string>
 		<string>Silkscreen-Regular.ttf</string>
+		<string>SmoochSans-Variable.ttf</string>
+		<string>Sniglet-ExtraBold.ttf</string>
+		<string>Sniglet-Regular.ttf</string>
+		<string>SourGummy-Variable.ttf</string>
+		<string>SpaceGrotesk-Variable.ttf</string>
 		<string>SpecialElite-Regular.ttf</string>
+		<string>StardosStencil-Bold.ttf</string>
+		<string>StardosStencil-Regular.ttf</string>
+		<string>Syncopate-Bold.ttf</string>
+		<string>Syncopate-Regular.ttf</string>
+		<string>Syne-Variable.ttf</string>
+		<string>Teko-Variable.ttf</string>
+		<string>Tektur-Variable.ttf</string>
+		<string>Texturina-Variable.ttf</string>
 		<string>TitanOne-Regular.ttf</string>
+		<string>Tomorrow-Black.ttf</string>
+		<string>Tomorrow-Bold.ttf</string>
+		<string>Tomorrow-Light.ttf</string>
+		<string>Unbounded-Variable.ttf</string>
 		<string>UnifrakturCook-Bold.ttf</string>
+		<string>Urbanist-Variable.ttf</string>
 		<string>VT323-Regular.ttf</string>
+		<string>YanoneKaffeesatz-Variable.ttf</string>
 	</array>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>

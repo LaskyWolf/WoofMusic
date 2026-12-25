@@ -179,7 +179,7 @@ extension PlayerController {
             Log.player.debug("TRANSITION FILE_LOADED videoId=\(loadedId ?? "nil") playing=\(actuallyPlaying)")
             self.playState.send(actuallyPlaying ? .playing : .paused)
             NowPlaying.shared.isPlaying = actuallyPlaying
-            NowPlaying.shared.isLoadingTrack = false
+            NowPlaying.shared.songLoaded()
             Task { await PlaybackStateService.shared.setPlaying(actuallyPlaying) }
             self.markLoaded(loadedId)
             SwitchFade.shared.incomingLoaded()

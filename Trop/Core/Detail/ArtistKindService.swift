@@ -42,13 +42,25 @@ actor ArtistKindService {
         await entry(for: name)?.first.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    /// The artist's genres, the most common first, then their kind: a "Rapper" can have no genres.
-    func genres(for name: String) async -> [String] {
-        await entry(for: name).map { Array($0.dropFirst() + $0.prefix(1)) } ?? []
+    /// Whether MusicBrainz answered about the artist, now or before. Their genres are then in `knownGenres`.
+    func lookUp(_ name: String) async -> Bool {
+        await entry(for: name) != nil
+    }
+
+    /// The genres of an artist looked up before, the most common first, then their kind: a "Rapper" can have no genres.
+    func knownGenres(of name: String) -> [String]? {
+        cache[Self.key(name)].map { saved in
+            let entry = saved.components(separatedBy: "\n")
+            return (entry.dropFirst() + entry.prefix(1)).filter { !$0.isEmpty }
+        }
+    }
+
+    private static func key(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     private func entry(for name: String) async -> [String]? {
-        let key = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let key = Self.key(name)
         guard !key.isEmpty else { return nil }
         for _ in 0..<Self.maxAttempts {
             if let cached = cache[key] { return cached.components(separatedBy: "\n") }

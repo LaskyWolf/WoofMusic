@@ -66,7 +66,7 @@ for name in ("setPaused(_ paused:", "stop()"):
     assert "wasPlayingBeforeInterruption = false" in function(player, name), "a paused song must stay paused after a call"
 assert in_order(
     re.search(r"func handleFileLoaded\(.*?\n    }\n", read(player), re.S)[0],
-    "Task { @MainActor", "entry >= self.lastEntry", "return", "self.pendingVideoId", "self.unpauseIfWanted()", "isLoadingTrack = false"
+    "Task { @MainActor", "entry >= self.lastEntry", "return", "self.pendingVideoId", "self.unpauseIfWanted()", "songLoaded()"
 ) and "desiredPlaying" in function(player, "unpauseIfWanted("), "a late event must not count as the next song's, and a pause must not be undone"
 assert in_order(
     re.search(r"    @MainActor\n.*?func resolveAndPlay\(.*?\n    }\n", (root / "Trop/Core/Player/PlaybackManager.swift").read_text(), re.S)[0],

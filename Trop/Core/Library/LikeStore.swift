@@ -41,7 +41,9 @@ class LikeStore: ObservableObject {
                 // YouTube doesn't know this song, so its like stays on the phone.
                 try await DatabaseService.shared.write { db in
                     try db.execute(
-                        sql: "UPDATE song SET liked = ?, modify_date = ? WHERE id = ?", arguments: [target, Date(), videoId]
+                        // Liked Songs is sorted by create_date, so a new like goes to the top.
+                        sql: "UPDATE song SET liked = ?, modify_date = ?, create_date = IIF(?, ?, create_date) WHERE id = ?",
+                        arguments: [target, Date(), target, Date(), videoId]
                     )
                 }
                 NotificationCenter.default.post(name: .libraryDidChange, object: nil)

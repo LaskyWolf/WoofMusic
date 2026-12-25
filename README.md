@@ -43,7 +43,8 @@ It plays without ads and mixes songs like a DJ.
 ## Features
 
 - Your YouTube Music Home, Explore, moods and genres, with Flow, On Repeat, Rewind and artist mixes, and a For You page in Explore
-- Album, playlist, artist, podcast and Downloads pages in the colors of their cover, with a title font that fits them; each has a switch in Appearance
+- Album, playlist, artist, podcast and Downloads pages in the colors of their cover, with a title font that fits the music; each has a switch in Appearance
+- The playing song's title and lyrics in fonts that fit it too
 - Official animated covers in the player, on album pages and on the Lock Screen, for albums that have one
 - AutoMix, equalizer, speed and pitch, landscape player and song comments
 - Sleep timer, and sleep sessions that play calm music until it ends

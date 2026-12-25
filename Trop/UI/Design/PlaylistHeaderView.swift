@@ -132,7 +132,8 @@ struct DetailHeaderCard<Cover: View, Secondary: View, Buttons: View>: View {
     /// Large in the landscape side column: the buttons get their own row under
     /// the cover, bigger and spread across the column.
     @Environment(\.controlSize) private var controlSize
-    @Environment(\.pageTitleFont) private var titleFont
+    @Environment(\.pageTitleFont) private var titleStyle
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.pageCover) private var pageCover
 
     var body: some View {
@@ -171,8 +172,9 @@ struct DetailHeaderCard<Cover: View, Secondary: View, Buttons: View>: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
+        let titleFont = titleStyle?.font(for: title, size: 22, relativeTo: .title3, at: typeSize)
         Text(title)
-            .font(titleFont?.font() ?? .title3.weight(.bold))
+            .font(titleFont ?? .title3.weight(.bold))
             .lineLimit(titleFont == nil ? 2 : 3)
             .minimumScaleFactor(titleFont == nil ? 1 : 0.7)
             .multilineTextAlignment(.leading)
@@ -183,7 +185,7 @@ struct DetailHeaderCard<Cover: View, Secondary: View, Buttons: View>: View {
     private var bigCoverBody: some View {
         VStack(spacing: 6) {
             Text(title)
-                .font(titleFont?.font(size: 36, relativeTo: .largeTitle) ?? .largeTitle.weight(.bold))
+                .font(titleStyle?.font(for: title, size: 36, relativeTo: .largeTitle, at: typeSize) ?? .largeTitle.weight(.bold))
                 .lineLimit(3)
                 .minimumScaleFactor(0.6)
                 .multilineTextAlignment(.center)

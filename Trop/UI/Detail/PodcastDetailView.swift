@@ -35,7 +35,9 @@ struct PodcastDetailView: View {
             await viewModel.load()
         }
         // No artist: a show's name could match an unrelated one in MusicBrainz.
-        .coverPageStyle(id: browseId, url: viewModel.podcast?.thumbnailUrl, title: viewModel.podcast?.title, artist: nil)
+        .coverPageStyle(id: browseId, url: viewModel.podcast?.thumbnailUrl, title: viewModel.podcast?.title) {
+            PageFacts(id: browseId, title: $0, artists: [])
+        }
     }
 
     @ViewBuilder
