@@ -494,6 +494,11 @@ final class SettingsStore {
 
     // MARK: - Content
 
+    /// Songs added to a playlist go above the others, unless YouTube Music sorts it.
+    var addSongsToTop: Bool {
+        didSet { Self.defaults.set(addSongsToTop, forKey: Keys.addSongsToTop) }
+    }
+
     var hideExplicit: Bool {
         didSet { Self.defaults.set(hideExplicit, forKey: Keys.hideExplicit) }
     }
@@ -627,6 +632,7 @@ final class SettingsStore {
         static let artworkSwipeNavigation = "settings.artworkSwipeNavigation"
         static let hideVideos = "settings.hideVideos"
         static let skipNonMusic = "settings.skipNonMusic"
+        static let addSongsToTop = "settings.addSongsToTop"
         static let hideExplicit = "settings.hideExplicit"
         static let showQuickPicks = "settings.showQuickPicks"
         static let quickPicksSize = "settings.quickPicksSize"
@@ -713,6 +719,7 @@ final class SettingsStore {
         artworkSwipeNavigation = Self.load(saved, Keys.artworkSwipeNavigation, default: true)
         hideVideos = Self.load(saved, Keys.hideVideos, default: false)
         skipNonMusic = Self.load(saved, Keys.skipNonMusic, default: true)
+        addSongsToTop = Self.load(saved, Keys.addSongsToTop, default: false)
         hideExplicit = Self.load(saved, Keys.hideExplicit, default: false)
         showQuickPicks = Self.load(saved, Keys.showQuickPicks, default: true)
         quickPicksSize = Self.loadEnum(saved, Keys.quickPicksSize, default: .grid3x3)

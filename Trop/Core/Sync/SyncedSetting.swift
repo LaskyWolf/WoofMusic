@@ -45,6 +45,7 @@ struct SyncedSetting {
         toggle("skipNonMusic", \.skipNonMusic),
         toggle("hideVideos", \.hideVideos),
         toggle("hideExplicit", \.hideExplicit),
+        toggle("addSongsToTop", \.addSongsToTop),
         toggle("showQuickPicks", \.showQuickPicks),
         option("quickPicksSize", \.quickPicksSize),
         text("contentCountry", \.contentCountry, in: ContentSettingsView.countries),

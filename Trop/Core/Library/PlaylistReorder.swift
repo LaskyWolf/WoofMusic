@@ -40,6 +40,46 @@ enum PlaylistReorder {
         }
     }
 
+    /// The first row's id, for songs that go above it. Nil when YouTube Music shows the playlist sorted, such as
+    /// newest first: a move would undo that. A page without a sort menu has the manual order.
+    static func firstManualRow(firstPage: [String: Any], rows: [[String: Any]]) -> String? {
+        func child(_ json: [String: Any]?, _ keys: String...) -> [String: Any]? {
+            keys.reduce(json) { $0?[$1] as? [String: Any] }
+        }
+        let list = child(firstPage, "contents", "twoColumnBrowseResultsRenderer", "secondaryContents", "sectionListRenderer")
+        let shelf = (list?["contents"] as? [[String: Any]])?.first
+        let bar = child(shelf, "musicPlaylistShelfRenderer", "header", "musicSideAlignedItemRenderer")
+        let menu = child((bar?["startItems"] as? [[String: Any]])?.first, "sortFilterSubMenuRenderer")
+        let picked = (menu?["subMenuItems"] as? [[String: Any]])?.first { $0["selected"] as? Bool == true }
+        if let picked {
+            // The titles are translated. The order's name is inside this key.
+            let key = child(picked, "navigationEndpoint", "executeEntityCommand")?["commandEntityKey"] as? String
+            guard let key, isManual(key) else { return nil }
+        }
+        return rows.lazy.compactMap {
+            child($0, "musicResponsiveListItemRenderer", "playlistItemData")?["playlistSetVideoId"] as? String
+        }.first
+    }
+
+    private static func isManual(_ key: String) -> Bool {
+        var text = key.replacingOccurrences(of: "%3D", with: "").replacingOccurrences(of: "=", with: "")
+            .replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        text += String(repeating: "=", count: (4 - text.count % 4) % 4)
+        return Data(base64Encoded: text)?.range(of: Data("_NO_SORT".utf8)) != nil
+    }
+
+    /// The row ids of the songs an edit added.
+    static func addedRows(_ answer: [String: Any]) -> [String] {
+        (answer["playlistEditResults"] as? [[String: Any]] ?? []).compactMap {
+            ($0["playlistEditVideoAddedResultData"] as? [String: Any])?["setVideoId"] as? String
+        }
+    }
+
+    /// The edits that put rows above another one, in their order.
+    static func moves(of rows: [String], above below: String) -> [[String: Any]] {
+        rows.map { ["action": "ACTION_MOVE_VIDEO_BEFORE", "setVideoId": $0, "movedSetVideoIdSuccessor": below] }
+    }
+
     /// What to send to YouTube Music. Adds keep the local order. A song both
     /// sides added, or both removed, needs nothing; nor does anything changed
     /// only online. Running it again after a partial run sends only what's left.

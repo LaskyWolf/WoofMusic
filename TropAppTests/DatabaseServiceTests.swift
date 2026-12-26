@@ -57,6 +57,19 @@ final class DatabaseServiceTests: XCTestCase {
         XCTAssertEqual(try db.read { try SongEntity.fetchOne($0, key: "a") }?.createDate, past)
     }
 
+    func testAddedSongsGoOnTopOrAtTheEndInTheirOrder() throws {
+        let db = try makeDatabase()
+        let order = try db.write { db in
+            for id in ["a", "b", "1", "2", "3", "z"] { try song(id).insert(db) }
+            try PlaylistEntity.merging(existing: nil, id: "p", browseId: nil, name: "P", remoteSongCount: 0, thumbnailUrl: nil).insert(db)
+            try TropLibraryStore.insert(["a", "b"], into: "p", onTop: true, in: db)
+            try TropLibraryStore.insert(["1", "2", "b", "3"], into: "p", onTop: true, in: db)
+            try TropLibraryStore.insert(["z", "a"], into: "p", onTop: false, in: db)
+            return try String.fetchAll(db, sql: "SELECT song_id FROM playlist_song_map WHERE playlist_id = 'p' ORDER BY position")
+        }
+        XCTAssertEqual(order, ["1", "2", "3", "a", "b", "z"])
+    }
+
     func testDefaultChunkHoldsFiveHundred() {
         let ids = (0..<1_001).map(String.init)
         XCTAssertEqual(DatabaseService.chunked(ids).map(\.count), [500, 500, 1])

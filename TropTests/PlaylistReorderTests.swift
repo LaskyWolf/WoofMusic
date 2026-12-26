@@ -39,4 +39,37 @@ final class PlaylistReorderTests: XCTestCase {
         XCTAssertEqual(plan(["a"], ["a", "c"], ["a", "c"]), [[], []], "A song both sides added isn't added twice")
         XCTAssertEqual(plan(nil, ["a", "c"], ["a", "b"]), [["c"], []], "Without a base only adds go up")
     }
+
+    func testSongsGoOnTopOnlyInAManualOrder() {
+        let start = "Ej5tdXNpY19zb3J0X29wdGlvbl9jb21tYW5kX2VudGl0eV9rZXlfVkxQTFowb3F2LV92UEVNX1RPUF9WT1RFRCDxAigB"
+        let manual = "EjxtdXNpY19zb3J0X29wdGlvbl9jb21tYW5kX2VudGl0eV9rZXlfVkxQTFowb3F2LV92UEVNX05PX1NPUlQg8QIoAQ%3D%3D"
+        func page(_ items: [[String: Any]]) -> [String: Any] {
+            let bar: [String: Any] = ["startItems": [["sortFilterSubMenuRenderer": ["subMenuItems": items]]]]
+            let shelf: [String: Any] = ["musicPlaylistShelfRenderer": ["header": ["musicSideAlignedItemRenderer": bar]]]
+            return ["contents": ["twoColumnBrowseResultsRenderer": ["secondaryContents": ["sectionListRenderer": ["contents": [shelf]]]]]]
+        }
+        func item(_ key: String, _ selected: Bool) -> [String: Any] {
+            ["selected": selected, "navigationEndpoint": ["executeEntityCommand": ["commandEntityKey": key]]]
+        }
+        let rows: [[String: Any]] = [[:], ["musicResponsiveListItemRenderer": ["playlistItemData": ["playlistSetVideoId": "s1"]]]]
+        func first(_ page: [String: Any]) -> String? { PlaylistReorder.firstManualRow(firstPage: page, rows: rows) }
+        XCTAssertEqual(first(page([item(start, false), item(manual, true)])), "s1")
+        XCTAssertNil(first(page([item(start, true), item(manual, false)])))
+        XCTAssertNil(first(page([["selected": true]])), "an order it can't read counts as sorted")
+        XCTAssertEqual(first([:]), "s1", "no menu is the manual order")
+        XCTAssertNil(PlaylistReorder.firstManualRow(firstPage: [:], rows: []))
+    }
+
+    func testAddedRowsMoveAboveTheFirstOneInOrder() {
+        let answer: [String: Any] = ["playlistEditResults": [
+            ["playlistEditVideoAddedResultData": ["videoId": "v1", "setVideoId": "n1"]], [:],
+            ["playlistEditVideoAddedResultData": ["videoId": "v2", "setVideoId": "n2"]]
+        ]]
+        var order = ["a", "b"]
+        for move in PlaylistReorder.moves(of: PlaylistReorder.addedRows(answer), above: "a") as? [[String: String]] ?? [] {
+            XCTAssertEqual(move["action"], "ACTION_MOVE_VIDEO_BEFORE")
+            order.insert(move["setVideoId"]!, at: order.firstIndex(of: move["movedSetVideoIdSuccessor"]!)!)
+        }
+        XCTAssertEqual(order, ["n1", "n2", "a", "b"])
+    }
 }

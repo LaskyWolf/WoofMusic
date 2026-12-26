@@ -368,3 +368,5 @@
 "Covers" = "封面";
 "Animated Covers" = "动态封面";
 "Albums, playlists, artists, podcasts and Downloads take their colours from the cover. Title Fonts gives each page a font that fits its title and genre. Animated covers come from Apple Music, for albums that have one, and download over Wi-Fi." = "专辑、播放列表、艺人、播客和下载页面的颜色取自封面。“标题字体”会为每个页面选用适合其标题和流派的字体。动态封面来自 Apple Music（仅限提供动态封面的专辑），通过 Wi-Fi 下载。";
+"Add Songs to Top" = "将歌曲添加到顶部";
+"Songs you add go above the others, not at the end. Playlists that YouTube Music sorts, such as newest first, keep their order." = "新添加的歌曲会排在其他歌曲之前，而不是末尾。由 YouTube Music 排序的播放列表（例如“最新优先”）会保持原有顺序。";

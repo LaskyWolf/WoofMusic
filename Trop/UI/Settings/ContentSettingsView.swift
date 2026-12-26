@@ -36,6 +36,14 @@ struct ContentSettingsView: View {
             }
 
             Section {
+                SettingsToggleRow("Add Songs to Top", icon: "text.insert", isOn: $settings.addSongsToTop)
+            } header: {
+                Text("Playlists")
+            } footer: {
+                Text("Songs you add go above the others, not at the end. Playlists that YouTube Music sorts, such as newest first, keep their order.")
+            }
+
+            Section {
                 SettingsNavigationRow("Lyrics Providers", icon: "text.quote") {
                     LyricsSettingsView()
                 }
