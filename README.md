@@ -53,7 +53,7 @@ It plays without ads and mixes songs like a DJ.
 - Two-column Home, Library, Explore and Downloads on iPhone in landscape
 - Crate Dig, a small game on Home while offline: find the record each piece of a cover comes from
 - Library sync, playlist editing, offline downloads and multi-select
-- Playlists you can edit can be reordered by dragging their songs
+- Playlists you can edit can be reordered by dragging their songs, and songs you add can go to the top
 - Audio files can be added from the Files app, or uploaded to your YouTube Music library, with a long press on Downloads
 - Music videos in Search, Home, Explore and artist pages, matched with their songs, with a setting to never show video
 - Monthly Woof Recap with 50 badges
@@ -146,6 +146,21 @@ To enable it:
    ```
    The workflow downloads the SDK from there. If it can't, the build continues without it and shows a warning.
 4. For a local build, put `discord_partner_sdk.xcframework` in `build/discord/`.
+
+## My projects
+
+| Project | What it is |
+| --- | --- |
+| **WoofMusic** (this one) | YouTube Music client for iPhone |
+| [WoofMusic Desktop](https://github.com/LaskyWolf/WoofMusicDesktop) | YouTube Music client for Linux and Windows, the companion of WoofMusic |
+| [WoofPlay](https://github.com/LaskyWolf/WoofPlay) | Video player for iPhone: YouTube, Twitch, your own files and torrents |
+| [WoofPhoto](https://github.com/LaskyWolf/WoofPhoto) | iPhone client for your Immich photo server |
+| [Flarestore](https://github.com/LaskyWolf/flarestore) | SideStore and AltStore source that installs and updates the Woof apps |
+| [HowlStore](https://github.com/LaskyWolf/howlstore) | Software store and system updater for Arch Linux, CachyOS, Fedora and Debian |
+| [HowlPeek](https://github.com/LaskyWolf/howlpeek) | Quick file previews for KDE Plasma: select a file in Dolphin and press Space |
+| [Yiff 'Em All](https://github.com/LaskyWolf/yiff-em-all) | Finds the pictures you saved on Telegram, Twitter and Bluesky on e621 and favorites them |
+| [KDE Connect fork](https://github.com/LaskyWolf/kdeconnect-ios) | KDE Connect for iPhone, with media control, PC volume and screen lock |
+| [Swiftgram fork](https://github.com/LaskyWolf/Telegram-iOS) | Unofficial Telegram client for iPhone, without ads and without Swiftgram's own server |
 
 ## Credits
 
