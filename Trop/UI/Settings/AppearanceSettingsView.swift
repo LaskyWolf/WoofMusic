@@ -39,6 +39,7 @@ struct AppearanceSettingsView: View {
             } header: {
                 Text("Covers")
             } footer: {
+                // swiftlint:disable:next line_length
                 Text("Albums, playlists, artists, podcasts and Downloads take their colours from the cover. Title Fonts gives each page a font that fits its title and genre. Animated covers come from Apple Music, for albums that have one, and download over Wi-Fi.")
             }
 

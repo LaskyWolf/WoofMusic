@@ -55,14 +55,21 @@ enum AnimatedCoverMatch {
             .flatMap(trusted)
     }
 
+    private struct Version {
+        let width: Int
+        let isHEVC: Bool
+        let rate: Int
+        let uri: String
+    }
+
     /// The sharpest version of at most 3 Mbit/s, about 8 MB.
     static func version(in playlist: String, at address: URL) -> URL? {
         let lines = playlist.components(separatedBy: .newlines)
-        let versions = zip(lines, lines.dropFirst()).compactMap { info, uri -> (width: Int, isHEVC: Bool, rate: Int, uri: String)? in
+        let versions = zip(lines, lines.dropFirst()).compactMap { info, uri -> Version? in
             guard info.hasPrefix("#EXT-X-STREAM-INF"),
                   let rate = info.firstMatch(of: #/[:,]BANDWIDTH=(\d+)/#).flatMap({ Int($0.1) }), rate <= 3_000_000,
                   let width = info.firstMatch(of: #/RESOLUTION=(\d+)x/#).flatMap({ Int($0.1) }) else { return nil }
-            return (width, info.contains("hvc1"), rate, uri)
+            return Version(width: width, isHEVC: info.contains("hvc1"), rate: rate, uri: uri)
         }
         let best = versions.max { ($0.width, $0.isHEVC ? 1 : 0, $0.rate) < ($1.width, $1.isHEVC ? 1 : 0, $1.rate) }
         return best.flatMap { URL(string: $0.uri, relativeTo: address)?.absoluteURL }.flatMap(trusted)
