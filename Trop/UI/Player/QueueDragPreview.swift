@@ -26,8 +26,20 @@ private func rowPreviewParameters(
 
 /// Wraps the list's drag delegate so a row lifted for reordering keeps its own
 /// look: no dark rectangle behind it, rounded like the highlight of the current song.
+/// It also keeps the list scrolling when the row is dragged past an edge.
 private final class DragPreviewProxy: NSObject, UICollectionViewDragDelegate {
     weak var original: UICollectionViewDragDelegate?
+    private let scroller = DragEdgeScroller()
+
+    func collectionView(_ collectionView: UICollectionView, dragSessionWillBegin session: UIDragSession) {
+        original?.collectionView?(collectionView, dragSessionWillBegin: session)
+        scroller.start(collectionView, session)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, dragSessionDidEnd session: UIDragSession) {
+        scroller.stop()
+        original?.collectionView?(collectionView, dragSessionDidEnd: session)
+    }
 
     func collectionView(
         _ collectionView: UICollectionView,
@@ -82,7 +94,7 @@ private final class DropPreviewProxy: NSObject, UICollectionViewDropDelegate {
     override func forwardingTarget(for aSelector: Selector!) -> Any? { original }
 }
 
-/// Put in the background of a list row: finds the list and installs the drag preview fix once.
+/// Put in the background of a list row: finds the list and installs the drag fixes once.
 struct QueueDragPreviewFix: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView { Probe() }
 

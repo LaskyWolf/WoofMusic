@@ -31,6 +31,11 @@ extension Crossfade {
         let timing = "resolve \(resolveSeconds)s, analysis \(analysisSeconds)s"
         let (mix, fallback) = pickMix(duration: duration, tailStart: tailStart, tail: outInfo, head: inInfo,
                                       wantsAutoMix: wantsAutoMix, now: now, timing: timing)
+        if wantsAutoMix, normalEndings.allowsAnother, let outInfo, let inInfo,
+           let clash = MixPlanner.tooHard(mix, tail: outInfo, head: inInfo) {
+            endNormally(current, before: next, reason: "\(Self.autoMixBlocker(tail: outInfo, head: inInfo)), \(clash)")
+            return
+        }
         if mix.fadeStart < now + Self.minLead {
             failPlan(for: current, to: next,
                      outcome: "finished too late (\(timing)), \(Int(duration - now))s left",
@@ -74,6 +79,14 @@ extension Crossfade {
             head: head
         )
         return (mix, fallback)
+    }
+
+    /// The next song is too hard to mix: this one plays to its end.
+    private func endNormally(_ current: String, before next: String, reason: String) {
+        record("Transition to \(next)", outcome: "ended normally, too hard to mix: \(reason)")
+        Log.player.info("Transition: the song ends normally (\(reason))")
+        normalEndings.end(current, before: next)
+        phase = .idle
     }
 
     /// No transition this time: the song ends normally.
@@ -132,9 +145,8 @@ extension Crossfade {
     static func autoMixBlocker(tail: TrackAnalyzer.Result?, head: TrackAnalyzer.Result?) -> String {
         guard let tail else { return "the outgoing song could not be analysed" }
         guard let head else { return "the next song could not be analysed" }
-        guard let outBPM = tail.bpm else { return "no steady beat in the outgoing song" }
-        guard let inBPM = head.bpm else { return "no steady beat in the next song" }
-        let gap = abs(outBPM / MixPlanner.matchingBPM(outBPM, inBPM) - 1)
+        if tail.bpm == nil { return "no steady beat in the outgoing song" }
+        guard let gap = MixPlanner.tempoGap(tail, head) else { return "no steady beat in the next song" }
         if gap > MixPlanner.maxTempoMatch { return "tempo gap of \(Int((gap * 100).rounded()))%" }
         return "no room for a mix before the song goes quiet"
     }

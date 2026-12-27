@@ -267,13 +267,18 @@ extension TropLibraryStore {
         _ = try await db.insert(entry.toMap(), onConflict: .ignore)
     }
 
-    /// Adds a song after the last one. A song already there keeps its place.
-    func appendToPlaylist(songId: String, playlistId: String) async throws {
-        try await db.write { db in
+    /// Adds songs after the last one, or above the first one, in their order. Songs already there keep their place.
+    func addToPlaylist(songIds: [String], playlistId: String, onTop: Bool) async throws {
+        try await db.write { try Self.insert(songIds, into: playlistId, onTop: onTop, in: $0) }
+    }
+
+    static func insert(_ songIds: [String], into playlistId: String, onTop: Bool, in db: Database) throws {
+        let position = onTop ? "MIN(position) - 1" : "MAX(position) + 1"
+        for songId in onTop ? songIds.reversed() : songIds {
             try db.execute(
                 sql: """
                     INSERT OR IGNORE INTO playlist_song_map (playlist_id, song_id, position)
-                    SELECT ?, ?, COALESCE(MAX(position) + 1, 0) FROM playlist_song_map WHERE playlist_id = ?
+                    SELECT ?, ?, COALESCE(\(position), 0) FROM playlist_song_map WHERE playlist_id = ?
                     """,
                 arguments: [playlistId, songId, playlistId]
             )
@@ -316,12 +321,17 @@ extension TropLibraryStore {
     }
 
     func saveSong(_ song: SyncSong) async throws {
-        try await db.write { db in
-            var entity = SongEntity(sync: song)
-            // Sync doesn't know this flag: keep the stored one.
-            entity.isUnavailable = try SongEntity.fetchOne(db, key: song.id)?.isUnavailable ?? false
-            try entity.save(db)
-        }
+        try await db.write { try Self.save(song, in: $0) }
+    }
+
+    static func save(_ song: SyncSong, in db: Database) throws {
+        var entity = SongEntity(sync: song)
+        let stored = try SongEntity.fetchOne(db, key: song.id)
+        // Sync doesn't know this flag: keep the stored one.
+        entity.isUnavailable = stored?.isUnavailable ?? false
+        // Liked Songs is sorted by this date, so a new like goes to the top.
+        if song.liked, stored?.liked != true { entity.createDate = Date() }
+        try entity.save(db)
     }
 
     func insertSongIgnoringConflicts(_ song: SyncSong) async throws {

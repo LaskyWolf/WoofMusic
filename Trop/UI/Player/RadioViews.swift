@@ -13,6 +13,8 @@ struct RadioOptionsSheet: View {
     let song: SongItem
     @Environment(\.dismiss) private var dismiss
     @State private var options = RadioOptions.default
+    /// The setting for every radio. Like the options, it's saved on Start.
+    @State private var isInfinite = false
     @State private var isStarting = false
     var body: some View {
         NavigationStack {
@@ -41,8 +43,11 @@ struct RadioOptionsSheet: View {
                         }
                     }
                     Toggle("Include explicit", isOn: $options.allowExplicit)
+                    Toggle("Infinite Radio", isOn: $isInfinite)
                 } header: {
                     Text("Queue")
+                } footer: {
+                    Text("Infinite Radio adds more songs when a radio has 5 left. It applies to every radio.")
                 }
             }
             .navigationTitle("Customize Radio")
@@ -61,12 +66,16 @@ struct RadioOptionsSheet: View {
             }
         }
         .appSheetChrome()
-        .onAppear { options = .saved }
+        .onAppear {
+            options = .saved
+            isInfinite = SettingsStore.shared.infiniteRadio
+        }
     }
 
     private func start() {
         isStarting = true
         options.save()
+        SettingsStore.shared.infiniteRadio = isInfinite
         PlaybackQueue.startRadio(for: song, options: options)
         dismiss()
     }

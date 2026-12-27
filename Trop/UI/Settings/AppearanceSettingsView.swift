@@ -25,10 +25,22 @@ struct AppearanceSettingsView: View {
             Section {
                 AccentFamilyPicker(selection: settings.accentName, pick: applyAppIcon)
                     .padding(.vertical, 4)
+                SettingsToggleRow("Match Artwork", icon: "photo.artframe", isOn: $settings.matchArtwork)
             } header: {
                 Text("Accent Color")
             } footer: {
-                Text("Applies to buttons, highlights, and selected items.")
+                Text("Applies to buttons, highlights, and selected items. Match Artwork takes the colour from the playing song's cover.")
+            }
+
+            Section {
+                SettingsToggleRow("Cover Colors on Pages", icon: "paintpalette", isOn: $settings.coverPages)
+                SettingsToggleRow("Title Fonts", icon: "textformat", isOn: $settings.titleFonts)
+                SettingsToggleRow("Animated Covers", icon: "play.square.stack", isOn: $settings.animatedCovers)
+            } header: {
+                Text("Covers")
+            } footer: {
+                // swiftlint:disable:next line_length
+                Text("Albums, playlists, artists, podcasts and Downloads take their colours from the cover. Title Fonts gives each page a font that fits its title and genre. Animated covers come from Apple Music, for albums that have one, and download over Wi-Fi.")
             }
 
             Section {

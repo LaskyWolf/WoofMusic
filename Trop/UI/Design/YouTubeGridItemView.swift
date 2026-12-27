@@ -131,12 +131,12 @@ struct YouTubeGridItemView: View {
             Text(item.title)
                 .font(.caption)
                 .fontWeight(.medium)
-                .foregroundColor(.primary)
+                .pageInk()
                 .lineLimit(2)
                 .multilineTextAlignment(isArtist ? .center : .leading)
             subtitleLine
                 .font(.caption2)
-                .foregroundColor(.secondary)
+                .pageInk(soft: true)
                 .lineLimit(1)
         }
     }

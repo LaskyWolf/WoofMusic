@@ -31,6 +31,8 @@ struct LyricsQuery: Sendable {
     let artist: String
     let album: String?
     let duration: TimeInterval
+    /// Nil for a search by name.
+    var videoId: String?
 
     var durationSeconds: Int { Int(duration) }
 }
@@ -44,7 +46,7 @@ protocol LyricsProvider: Sendable {
 
 enum LyricsParsing {
     /// One or more leading [..] tags. Compiled once: parsing runs per line.
-    private static let leadingTagsRegex = try? NSRegularExpression(pattern: #"^(?:\[(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?\])+"#)
+    private static let leadingTagsRegex = try? NSRegularExpression(pattern: #"^(?:\[(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?\]\s*)+"#)
     private static let tagRegex = try? NSRegularExpression(pattern: #"\[(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?\]"#)
     /// Enhanced LRC word tag: `<mm:ss.xx>`.
     private static let wordTagRegex = try? NSRegularExpression(pattern: #"<(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?>"#)
@@ -65,32 +67,32 @@ enum LyricsParsing {
         return TimeInterval(mins * 60 + secs) + frac
     }
 
-    /// Parses an `[mm:ss.xx]` or `[mm:ss]` timestamp at the start of a line
-    static func parseLrcTimestamp(_ line: String) -> (time: TimeInterval, text: String)? {
-        guard let regex = leadingTagsRegex,
-              let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line))
-        else { return nil }
-
-        // The last matched tag holds the time we care about
-        guard let tagRegex = Self.tagRegex else { return nil }
-        let tagMatches = tagRegex.matches(in: line, range: NSRange(line.startIndex..., in: line))
-        guard let last = tagMatches.last else { return nil }
-        let time = tagSeconds(last, in: line as NSString)
-
-        let end = match.range.location + match.range.length
-        let text = String(line[line.index(line.startIndex, offsetBy: end)...])
-            .trimmingCharacters(in: .whitespaces)
-        return (time, text)
+    /// The times in the `[mm:ss.xx]` or `[mm:ss]` tags at the start of a line, and the text after them.
+    /// A chorus can have several: `[00:12.00][00:45.00]text`.
+    static func parseLrcTimestamps(_ line: String) -> (times: [TimeInterval], text: String)? {
+        let ns = line as NSString
+        guard let tags = leadingTagsRegex?.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)),
+              let tagRegex else { return nil }
+        let times = tagRegex.matches(in: line, range: tags.range).map { tagSeconds($0, in: ns) }
+        let text = ns.substring(from: tags.range.location + tags.range.length).trimmingCharacters(in: .whitespaces)
+        return (times, text)
     }
 
-    /// Split a raw LRC string into lines. Blank timestamped lines are kept —
+    /// Split a raw LRC string into lines, in the order they're sung. Blank timestamped lines are kept —
     /// they mark instrumental spans (like Metrolist's isBlank entries).
     static func parseLrc(_ raw: String) -> [LyricLine] {
-        raw.split(whereSeparator: \.isNewline).map(String.init).compactMap { line -> LyricLine? in
-            guard let (time, text) = parseLrcTimestamp(line) else { return nil }
-            guard let (plain, words) = parseWordTags(text) else { return LyricLine(text: text, startTime: time) }
-            return LyricLine(text: plain, startTime: time, words: words)
+        let lines = raw.split(whereSeparator: \.isNewline).flatMap { line -> [LyricLine] in
+            guard let (times, text) = parseLrcTimestamps(String(line)) else { return [] }
+            guard let (plain, words) = parseWordTags(text) else {
+                return times.map { LyricLine(text: text, startTime: $0) }
+            }
+            // The word times belong to one of the repeats, so only a line sung once keeps them.
+            return times.map { LyricLine(text: plain, startTime: $0, words: times.count == 1 ? words : nil) }
         }
+        // By position too: lines with the same time keep their order.
+        return lines.enumerated()
+            .sorted { ($0.element.startTime ?? 0, $0.offset) < ($1.element.startTime ?? 0, $1.offset) }
+            .map(\.element)
     }
 
     /// Enhanced LRC word tags: `<00:12.00>Never <00:12.50>gonna<00:13.25>`.

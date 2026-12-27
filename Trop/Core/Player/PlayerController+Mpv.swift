@@ -30,9 +30,11 @@ extension PlayerController {
                     Log.player.info("mpv ready: loading deferred stream")
                     let pauseValue = self.desiredPlaying ? "no" : "yes"
                     let speedValue = Self.fmt(PlaybackSpeed.shared.rate)
+                    let pitchValue = Self.fmt(PlaybackSpeed.shared.pitchFactor)
                     _ = self.withMpv { mpv in
                         mpv_set_property_string(mpv, "pause", pauseValue)
                         mpv_set_property_string(mpv, "speed", speedValue)
+                        mpv_set_property_string(mpv, "pitch", pitchValue)
                         return ["loadfile", url, "replace"].withUnsafeCArg { mpv_command(mpv, $0) }
                     }
                 }
@@ -168,17 +170,19 @@ extension PlayerController {
     nonisolated private func handleFileLoaded(_ mpv: OpaquePointer, entry: Int64) {
         let aoPtr = mpv_get_property_string(mpv, "current-ao")
         if let aoPtr { mpv_free(aoPtr) }
+        let deck = MpvDeck(handle: mpv)
         Task { @MainActor [weak self] in
             // A late event of a song that another one replaced, or that was stopped.
-            guard let self, entry >= self.lastEntry else { return }
+            guard let self, deck == self.activeDeck, entry >= self.lastEntry else { return }
             let loadedId = self.pendingVideoId
             let actuallyPlaying = self.unpauseIfWanted()
             Log.player.debug("TRANSITION FILE_LOADED videoId=\(loadedId ?? "nil") playing=\(actuallyPlaying)")
             self.playState.send(actuallyPlaying ? .playing : .paused)
             NowPlaying.shared.isPlaying = actuallyPlaying
-            NowPlaying.shared.isLoadingTrack = false
+            NowPlaying.shared.songLoaded()
             Task { await PlaybackStateService.shared.setPlaying(actuallyPlaying) }
             self.markLoaded(loadedId)
+            SwitchFade.shared.incomingLoaded()
             self.assertAudioSession()
             self.setNowPlayingMetadata()
             let checkId = loadedId
@@ -234,6 +238,7 @@ extension PlayerController {
             playState.send(.stopped)
             NowPlaying.shared.stopped(videoId: videoId, isEof: true)
         } else if isError {
+            SwitchFade.shared.end()
             currentVideoId = nil
             playState.send(.stopped)
             NowPlaying.shared.stopped(videoId: videoId, isEof: false)
@@ -251,6 +256,7 @@ extension PlayerController {
             let newDur: Double = prop.data?.load(as: Double.self) ?? 0
             if newDur > 0 {
                 Task { @MainActor in
+                    guard !self.isLiveStream else { return }
                     NowPlaying.shared.duration = newDur
                     self.setNowPlayingMetadata()
                 }

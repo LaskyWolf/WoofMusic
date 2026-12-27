@@ -108,14 +108,14 @@ struct MediaGridCell: View {
             Text(title)
                 .font(.caption)
                 .fontWeight(.medium)
-                .foregroundColor(.primary)
+                .pageInk()
                 .lineLimit(2)
                 .frame(maxWidth: size ?? .infinity, alignment: .leading)
 
             if let subtitle, !subtitle.isEmpty {
                 Text(subtitle)
                     .font(.caption2)
-                    .foregroundColor(.secondary)
+                    .pageInk(soft: true)
                     .lineLimit(1)
                     .frame(maxWidth: size ?? .infinity, alignment: .leading)
             }
@@ -140,12 +140,12 @@ struct ArtistCircleCell: View {
             Text(name)
                 .font(.caption)
                 .fontWeight(.medium)
-                .foregroundColor(.primary)
+                .pageInk()
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
             ArtistKindLabel(name: name)
                 .font(.caption2)
-                .foregroundColor(.secondary)
+                .pageInk(soft: true)
                 .lineLimit(1)
         }
         .frame(width: size)

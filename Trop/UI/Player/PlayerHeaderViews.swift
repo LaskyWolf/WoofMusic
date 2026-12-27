@@ -14,6 +14,8 @@ struct PlayerTitleBlock: View {
     var artist: String
     var spacing: CGFloat = 2
     var titleFont: Font = .body.weight(.semibold)
+    /// The song's own font, drawn in the room of `titleFont` so nothing moves between songs.
+    var songFont: Font?
     var onArtistTap: (() -> Void)?
 
     var body: some View {
@@ -23,6 +25,18 @@ struct PlayerTitleBlock: View {
                 .font(titleFont)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
+                .opacity(songFont == nil ? 1 : 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .leading) {
+                    if let songFont {
+                        Text(SongTitle.display(title))
+                            .font(songFont)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityHidden(true)
+                    }
+                }
                 .accessibilityLabel(title)
                 .allowsHitTesting(false)
 

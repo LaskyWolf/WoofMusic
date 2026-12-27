@@ -21,11 +21,11 @@ Encryption and the API are described in Woof Cloud's README. The test vector the
 
 ## Synced keys
 
-`settings.` followed by: `lyricsOffsetSeconds`, `showIntervalIndicator`, `romanizeCurrentTrack`, `translateLyrics`, `translateLanguage`, `audioQuality`, `audioNormalization`, `persistentPlayPause`, `gaplessPlayback`, `autoplaySimilar`, `crossfadeEnabled`, `crossfadeSeconds`, `autoMixEnabled`, `transitionEffects`, `persistQueue`, `artworkSwipeNavigation`, `skipNonMusic`, `hideVideos`, `hideExplicit`, `showQuickPicks`, `quickPicksSize`, `contentCountry`, `disabledLyricsProviders`, `downloadQuality`, `wifiOnlyDownloads`, `autoDownloadOnLike`, `autoDownloadNewEpisodes`, `trackSearchHistory`, `trackPlayHistory`, `timeBender`. Also `lyricsProviderOrder`.
+`settings.` followed by: `lyricsOffsetSeconds`, `showIntervalIndicator`, `romanizeCurrentTrack`, `translateLyrics`, `translateLanguage`, `audioQuality`, `audioNormalization`, `persistentPlayPause`, `gaplessPlayback`, `autoplaySimilar`, `infiniteRadio`, `fadeOnSwitch`, `crossfadeEnabled`, `crossfadeSeconds`, `autoMixEnabled`, `transitionEffects`, `persistQueue`, `artworkSwipeNavigation`, `skipNonMusic`, `hideVideos`, `hideExplicit`, `addSongsToTop`, `showQuickPicks`, `quickPicksSize`, `contentCountry`, `disabledLyricsProviders`, `downloadQuality`, `wifiOnlyDownloads`, `autoDownloadOnLike`, `autoDownloadNewEpisodes`, `trackSearchHistory`, `trackPlayHistory`, `timeBender`. Also `lyricsProviderOrder`.
 
-`disabledLyricsProviders` and `lyricsProviderOrder` sync as lists of provider ids: `musixmatch`, `lrclib`, `netease`, `kugou`, `genius`. A list with an unknown or repeated id isn't applied. The iPhone also needs all five ids in `lyricsProviderOrder`. It saves that order as JSON data in `UserDefaults`.
+`disabledLyricsProviders` and `lyricsProviderOrder` sync as lists of provider ids: `musixmatch`, `lrclib`, `netease`, `kugou`, `genius`. A list with an unknown or repeated id isn't applied. The iPhone also needs all five ids in `lyricsProviderOrder`. Its sixth provider, `youtubemusic`, is never sent. It saves that order as JSON data in `UserDefaults`.
 
-Never synced: everything on the Appearance page (`themeMode`, `accentName`, `playerBackgroundStyle`, `playerStyle`, `defaultTab`, `libraryLayout`, `lyricsAlignment`, `leftHandedTabBar`), Library's order (`librarySort`), sign-ins and tokens, Incognito, search history, the equalizer (it depends on the headphones or speakers), the Listen Together server and name, the last radio options, and the library sync switches.
+Never synced: everything on the Appearance page (`themeMode`, `accentName`, `matchArtwork`, `coverPages`, `animatedCovers`, `playerBackgroundStyle`, `playerStyle`, `defaultTab`, `libraryLayout`, `lyricsAlignment`, `leftHandedTabBar`), Library's order (`librarySort`), sign-ins and tokens, Incognito, search history, the equalizer (it depends on the headphones or speakers), the Listen Together server and name, the last radio options, and the library sync switches.
 
 Plays sync apart from the settings: see `play-sync.md`. Older versions synced the Appearance page, so its keys can still be in `values`. They stay there like keys an app doesn't know.
 
@@ -39,7 +39,7 @@ A value of the wrong type, or one the app doesn't offer, isn't applied. It stays
 
 | Key | iPhone | Desktop |
 | --- | --- | --- |
-| `translateLyrics`, `translateLanguage`, `artworkSwipeNavigation`, `wifiOnlyDownloads` | Offered | Not offered |
+| `artworkSwipeNavigation`, `wifiOnlyDownloads` | Offered | Not offered |
 
 On the iPhone, the settings belong to the device. On the desktop, they belong to the Google account in use, and each account needs the code once.
 

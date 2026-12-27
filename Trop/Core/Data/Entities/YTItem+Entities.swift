@@ -19,7 +19,8 @@ extension SongItem {
         self.isExplicit = false
         self.playlistId = nil
         self.likeStatus = nil
-        self.musicVideoType = entity.isEpisode ? "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" : nil
+        self.musicVideoType = entity.isEpisode ? "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
+            : entity.isUploaded ? MusicUploads.musicVideoType : nil
         self.isUnavailable = entity.isUnavailable ? true : nil
     }
 

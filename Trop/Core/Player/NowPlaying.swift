@@ -61,6 +61,10 @@ final class NowPlaying {
     @ObservationIgnored private var queueNeedsSave = true
     var queueIndex = 0
     private var playNextEnd: Int?
+    /// The queue came from a radio, so Infinite Radio keeps it going.
+    private(set) var isRadio = false
+    /// More songs are on their way to the queue's end.
+    private(set) var isExtendingQueue = false
 
     var isShuffleOn = false
     var isRepeatOn = false
@@ -87,8 +91,9 @@ final class NowPlaying {
     var hasPrevious: Bool { previousIndex != nil }
 
     /// The songs Next and Previous go to. Offline they pass over the ones that aren't downloaded.
+    /// Next also passes over blocked songs.
     private var nextIndex: Int? {
-        PlayQueue.playableIndex(in: queueSongs, after: queueIndex, step: 1) { $0.isPlayable }
+        PlayQueue.playableIndex(in: queueSongs, after: queueIndex, step: 1) { $0.isPlayable && !BlockList.shared.blocks($0) }
     }
 
     private var previousIndex: Int? {
@@ -130,6 +135,7 @@ final class NowPlaying {
     private static let queueKey = "nowPlaying.queue"
     private static let queueIndexKey = "nowPlaying.queueIndex"
     private static let playNextEndKey = "nowPlaying.playNextEnd"
+    private static let isRadioKey = "nowPlaying.isRadio"
     private static let shuffleKey = "nowPlaying.shuffle"
     private static let repeatKey = "nowPlaying.repeat"
 
@@ -155,8 +161,15 @@ final class NowPlaying {
             index: defaults.object(forKey: Self.queueIndexKey) as? Int,
             playNextEnd: defaults.object(forKey: Self.playNextEndKey) as? Int
         )
+        isRadio = defaults.bool(forKey: Self.isRadioKey)
         isShuffleOn = UserDefaults.standard.bool(forKey: Self.shuffleKey)
         isRepeatOn = UserDefaults.standard.bool(forKey: Self.repeatKey)
+        // Shows the song in the mini player, where Play loads it. After `init`: the services this wakes read `shared`.
+        // ponytail: the song starts over; save its position too if people miss it.
+        Task {
+            guard videoId == nil, let currentSong else { return }
+            update(with: currentSong)
+        }
     }
 
     func persistQueueState() {
@@ -165,6 +178,7 @@ final class NowPlaying {
             UserDefaults.standard.removeObject(forKey: Self.playNextEndKey)
             UserDefaults.standard.removeObject(forKey: Self.queueKey)
             UserDefaults.standard.removeObject(forKey: Self.queueIndexKey)
+            UserDefaults.standard.removeObject(forKey: Self.isRadioKey)
             UserDefaults.standard.removeObject(forKey: Self.shuffleKey)
             UserDefaults.standard.removeObject(forKey: Self.repeatKey)
             return
@@ -176,13 +190,18 @@ final class NowPlaying {
         }
         UserDefaults.standard.set(playNextEnd, forKey: Self.playNextEndKey)
         UserDefaults.standard.set(queueIndex, forKey: Self.queueIndexKey)
+        UserDefaults.standard.set(isRadio, forKey: Self.isRadioKey)
         UserDefaults.standard.set(isShuffleOn, forKey: Self.shuffleKey)
         UserDefaults.standard.set(isRepeatOn, forKey: Self.repeatKey)
     }
 
-    func setQueue(_ songs: [SongItem], startIndex: Int) {
+    /// `unshuffled` turns shuffle on: it is the order that comes back when shuffle goes off.
+    func setQueue(_ songs: [SongItem], startIndex: Int, isRadio: Bool = false, unshuffled: [SongItem]? = nil) {
         queue.set(songs, startIndex: startIndex)
-        isShuffleOn = false
+        queue.original = unshuffled
+        self.isRadio = isRadio
+        SettingsStore.shared.isSleeping = false
+        isShuffleOn = unshuffled != nil
         persistQueueState()
     }
 
@@ -198,21 +217,41 @@ final class NowPlaying {
         persistQueueState()
     }
 
-    /// Adds songs similar to the queue's last one, when the Up Next list is scrolled to its end.
-    func extendQueue() async {
-        guard SettingsStore.shared.autoplaySimilar, let last = queueSongs.last?.videoId,
-              let radio = try? await PersonalizationService.shared.fetchRadio(videoId: last, options: RadioOptions(limit: 50)),
-              // The queue changed while the radio loaded.
-              queueSongs.last?.videoId == last else { return }
-        let queued = Set(queueSongs.map(\.videoId))
-        appendToQueue(radio.songs.filter { !queued.contains($0.videoId) })
+    /// Infinite Radio: adds songs once only `PlayQueue.radioTail` are left.
+    private func extendRadioIfEnding() {
+        guard isRadio, SettingsStore.shared.infiniteRadio, queue.isRadioEnding, !isExtendingQueue else { return }
+        Task { await extendQueue() }
+    }
+
+    /// Adds songs similar to the queue's last one. False when none could be added.
+    @discardableResult
+    func extendQueue() async -> Bool {
+        guard !isExtendingQueue else { return false }
+        isExtendingQueue = true
+        defer { isExtendingQueue = false }
+        // The last song's radio can hold only songs already queued; then the playing one's is tried.
+        // YouTube has no radio for a song from Files.
+        let seeds = [queueSongs.last, currentSong].compactMap { $0?.videoId }.filter { !LocalSong.isLocal($0) }
+        for seed in seeds {
+            let last = queueSongs.last?.videoId
+            guard let radio = try? await PersonalizationService.shared.fetchRadio(videoId: seed, options: RadioOptions(limit: 50)) else { continue }
+            // The queue changed while the radio loaded.
+            guard queueSongs.last?.videoId == last else { return false }
+            let added = queue.newSongs(in: radio.songs)
+            guard !added.isEmpty else { continue }
+            appendToQueue(added)
+            return true
+        }
+        return false
     }
 
     /// Keeps manual additions when an in-flight radio request completes.
     func replaceWithRadio(_ songs: [SongItem], currentIndex: Int) {
         queue.replaceWithRadio(songs, currentIndex: currentIndex)
+        isRadio = true
         isShuffleOn = false
         persistQueueState()
+        extendRadioIfEnding()
     }
 
     /// Moves to a queue entry the user picked.
@@ -317,7 +356,10 @@ final class NowPlaying {
 
     func playNext(automatic: Bool = false) {
         guard let next = nextIndex, !isResolvingNext else { return }
-        if !automatic { lastManualSkipTime = Date() }
+        if !automatic {
+            lastManualSkipTime = Date()
+            _ = SwitchFade.shared.pick(queueSongs[next].videoId)
+        }
         queueIndex = next
         playCurrentSong(logContext: "playNext", skipsOnFailure: automatic)
     }
@@ -366,6 +408,7 @@ final class NowPlaying {
         guard let previous = previousIndex, !isResolvingNext else { return }
         lastManualSkipTime = Date()
         playNextEnd = nil
+        _ = SwitchFade.shared.pick(queueSongs[previous].videoId)
         queueIndex = previous
         playCurrentSong(logContext: "playPrevious")
     }
@@ -391,7 +434,6 @@ final class NowPlaying {
             var outcome: (skipAfter: Error?, isPaused: Bool) = (nil, false)
             do {
                 try await PlaybackManager.shared.resolveAndPlay(videoId: song.videoId, startsPaused: startsPaused)
-                failuresInARow = 0
             } catch {
                 Log.nowPlaying.error("\(logContext) failed: \(error)")
                 outcome = stopAfterFailure(of: song.videoId, error: error, skipsOnFailure: skipsOnFailure)
@@ -402,6 +444,12 @@ final class NowPlaying {
             if let failure = outcome.skipAfter { skipFailedSong(after: failure, isPaused: outcome.isPaused) }
             afterResolve?()
         }
+    }
+
+    /// The player has the song's audio. A link alone isn't enough: YouTube can still refuse it.
+    func songLoaded() {
+        isLoadingTrack = false
+        failuresInARow = 0
     }
 
     /// Stops a song that failed to start while it is still the current one. Returns the error
@@ -432,7 +480,7 @@ final class NowPlaying {
         failuresInARow += 1
         let needsDownload = error is URLError || failuresInARow >= Self.maxFailuresInARow
         let next = PlayQueue.playableIndex(in: queueSongs, after: queueIndex, step: 1) {
-            $0.isPlayable && (!needsDownload || DownloadManager.shared.downloadedIds.contains($0.videoId))
+            $0.isPlayable && !BlockList.shared.blocks($0) && (!needsDownload || DownloadManager.shared.downloadedIds.contains($0.videoId))
         }
         guard let next, !isResolvingNext else { return }
         queueIndex = next
@@ -452,6 +500,7 @@ final class NowPlaying {
         if isPlaying { startTimer() }
         loadThumbnail(videoId: videoId, thumbnailUrl: thumbnailUrl)
         preloadNextTrack()
+        extendRadioIfEnding()
     }
 
     /// Convenience pushing a `SongItem`'s metadata into the player state.
@@ -581,7 +630,7 @@ final class NowPlaying {
                     isPlaying = false
                     return
                 }
-                self.setQueue(songs, startIndex: 0)
+                self.setQueue(songs, startIndex: 0, isRadio: true)
                 let first = songs[0]
                 update(with: first)
                 try await PlaybackManager.shared.resolveAndPlay(videoId: first.videoId)
@@ -635,6 +684,7 @@ final class NowPlaying {
     private static let maxFailuresInARow = 3
 
     func resetDominantColors() {
+        SettingsStore.shared.artworkAccent = nil
         dominantColors = [Color(red: 0.15, green: 0.15, blue: 0.2), Color(red: 0.05, green: 0.05, blue: 0.08)]
     }
 

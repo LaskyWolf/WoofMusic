@@ -57,6 +57,19 @@ struct ArtistDetailView: View {
             await viewModel.load()
         }
         .onDisappear { linkResetTask?.cancel() }
+        .coverPageStyle(
+            id: browseId,
+            url: viewModel.artist?.thumbnailUrl,
+            title: viewModel.artist?.name,
+            hasBigCover: true
+        ) { title in
+            // A listener's name could match an unrelated MusicBrainz artist.
+            PageFacts(
+                id: viewModel.artist?.browseId ?? browseId, title: title,
+                artists: viewModel.artist?.hasMusic == true ? [title] : [],
+                songs: viewModel.artist?.songs.map(\.title) ?? []
+            )
+        }
     }
 
     private func copyArtistLink() {
@@ -171,7 +184,7 @@ struct ArtistDetailView: View {
         }, label: {
             HeaderRoundIcon(
                 systemImage: artist.isSubscribed ? "person.fill.checkmark" : "person.badge.plus",
-                tint: artist.isSubscribed ? SettingsStore.shared.accentColor : .primary,
+                tint: artist.isSubscribed ? SettingsStore.shared.accentColor : nil,
                 motion: tappedSubscribe ? (artist.isSubscribed ? .followArtist : .deflate) : nil,
                 trigger: artist.isSubscribed
             )
@@ -202,7 +215,7 @@ struct ArtistDetailView: View {
 
             Text(description)
                 .font(.body)
-                .foregroundColor(.primary)
+                .pageInk()
                 .lineLimit(5)
                 .padding(.horizontal, 16)
         }

@@ -183,7 +183,9 @@ struct LyricsView: View {
 
     /// The provider credit, then every line, with room below so the last line can reach the middle.
     private func lyricsLines(bottomSpace: CGFloat) -> some View {
-        VStack(alignment: settings.lyricsAlignment.textAlignment.horizontal, spacing: 18) {
+        // Like the title's font. The size stays the same at every text size, as it did.
+        let font = PageFonts.shared.style(ofSong: np.videoId)?.lyrics.font(for: lines, size: Self.lineFontSize)
+        return VStack(alignment: settings.lyricsAlignment.textAlignment.horizontal, spacing: 18) {
             Spacer().frame(height: 20)
 
             if !isKaraoke, let provider = LyricsState.shared.providerName {
@@ -195,7 +197,7 @@ struct LyricsView: View {
             }
 
             ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
-                lyricsLineRow(index: index, line: line, fontSize: Self.lineFontSize)
+                lyricsLineRow(index: index, line: line, font: font)
                     .id(line.id)
             }
 
@@ -295,13 +297,13 @@ struct LyricsView: View {
 
     /// A lyric line plus its interval ring, which only exists in the hierarchy
     /// while playback is actually inside the gap.
-    private func lyricsLineRow(index: Int, line: LyricLine, fontSize: Double) -> some View {
+    private func lyricsLineRow(index: Int, line: LyricLine, font: Font?) -> some View {
         let gap = settings.showIntervalIndicator ? instrumentalGaps.last(where: { $0.afterIndex == index }) : nil
         // From three lines above the current one down, about the visible window.
         let cascadeDelay = Double(min(max(index - activeIndex + 3, 0), 9)) * 0.08
 
         return VStack(spacing: 0) {
-            lineView(index: index, line: line, fontSize: fontSize)
+            lineView(index: index, line: line, font: font)
             if let gap {
                 InstrumentalGapRing(
                     gap: gap,
@@ -314,13 +316,14 @@ struct LyricsView: View {
     }
 
     /// One line: tap to seek to it, long-press to share or copy it.
-    private func lineView(index: Int, line: LyricLine, fontSize: Double) -> some View {
+    private func lineView(index: Int, line: LyricLine, font: Font?) -> some View {
         let distance = abs(index - activeIndex)
         return LyricsLineView(
             text: line.text,
             isActive: distance == 0,
             alignment: settings.lyricsAlignment,
-            fontSize: fontSize,
+            fontSize: Self.lineFontSize,
+            songFont: font,
             lineOpacity: distance == 0 ? 1 : opacityForDistance(distance),
             lineScale: distance == 0 ? 1 : scaleForDistance(distance),
             romanizedText: secondaryText(for: index),

@@ -29,7 +29,7 @@ final class DownloadManager: ObservableObject {
     @Published private(set) var isLoaded = false
 
     nonisolated private static let minimumAudioBytes = 8_192
-    private static let maxConcurrentDownloads = 3
+    private static let maxConcurrentDownloads = 4
 
     private let fileManager = FileManager.default
     private let pathMonitor = NWPathMonitor()
@@ -40,6 +40,7 @@ final class DownloadManager: ObservableObject {
     private var downloadTokens: [String: UUID] = [:]
     private var lastReportedProgress: [String: Double] = [:]
     private var activeFFmpegSessions: [String: FFmpegSession] = [:]
+    private var transfers: [String: Task<Void, Error>] = [:]
     private var runningDownloadCount = 0
     /// Downloads waiting for a free slot, in arrival order.
     private var downloadWaiters: [(videoId: String, continuation: CheckedContinuation<Bool, Never>)] = []
@@ -729,6 +730,8 @@ extension DownloadManager {
             session.cancel()
         }
         activeFFmpegSessions.removeAll()
+        transfers.values.forEach { $0.cancel() }
+        transfers.removeAll()
     }
 
     private func setProgress(_ fraction: Double, for videoId: String) {
@@ -748,45 +751,25 @@ extension DownloadManager {
             .jpegData(compressionQuality: 0.9)
     }
 
-    // MARK: - File Transfer (ffmpeg)
+    // MARK: - File Transfer
 
-    private func downloadToFile(
-        from url: URL,
-        to destination: URL,
-        videoId: String
-    ) async throws {
-        guard let caPath = Bundle.main.path(forResource: "cacert", ofType: "pem") else {
-            throw NSError(
-                domain: "DownloadManager",
-                code: -1,
-                userInfo: [NSLocalizedDescriptionKey: "CA certificate bundle not found"]
-            )
-        }
-
-        let args = [
-            "-y",
-            "-rw_timeout", "30000000",
-            "-cafile", caPath,
-            "-headers", "User-Agent: Mozilla/5.0\r\n",
-            "-i", url.absoluteString,
-            "-c", "copy",
-            destination.path
-        ]
-
-        try await runFFmpeg(arguments: args, videoId: videoId) { [weak self] size in
-            Task { @MainActor in
-                // Asymptotic map so unknown Content-Length still moves the bar.
-                let fraction = 0.05 + 0.80 * (1 - exp(-Double(size) / 5_000_000))
-                self?.setProgress(fraction, for: videoId)
+    private func downloadToFile(from url: URL, to destination: URL, videoId: String) async throws {
+        let allowsCellular = !SettingsStore.shared.wifiOnlyDownloads
+        let transfer = Task {
+            try await PieceDownload.fetch(url, to: destination, allowsCellular: allowsCellular) { [weak self] fraction in
+                self?.setProgress(0.05 + 0.80 * fraction, for: videoId)
             }
         }
+        transfers[videoId] = transfer
+        // A delete takes the entry, and a newer download replaces it.
+        defer { if transfers[videoId] == transfer { transfers.removeValue(forKey: videoId) } }
+        try await transfer.value
     }
 
-    /// Runs FFmpeg off the main actor via the async API; optionally reports size stats.
+    /// Runs FFmpeg off the main actor via the async API.
     private func runFFmpeg(
         arguments: [String],
-        videoId: String? = nil,
-        onSize: ((Int64) -> Void)? = nil
+        videoId: String? = nil
     ) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             let lock = NSLock()
@@ -821,10 +804,7 @@ extension DownloadManager {
                     }
                 },
                 withLogCallback: nil,
-                withStatisticsCallback: { statistics in
-                    guard let statistics, let onSize else { return }
-                    onSize(Int64(statistics.getSize()))
-                }
+                withStatisticsCallback: nil
             )
 
             if let videoId, let session {
@@ -849,6 +829,7 @@ extension DownloadManager {
         if let session = activeFFmpegSessions.removeValue(forKey: videoId) {
             session.cancel()
         }
+        transfers.removeValue(forKey: videoId)?.cancel()
         lastReportedProgress.removeValue(forKey: videoId)
         failedSongs.removeValue(forKey: videoId)
         downloads[videoId] = .notStarted

@@ -87,4 +87,10 @@ final class LyricsProviderTests: XCTestCase {
         XCTAssertTrue(P.droppingPlaceholder([LyricLine(text: "纯音乐，请欣赏", startTime: 0)]).isEmpty)
         XCTAssertEqual(P.droppingPlaceholder(lines(["纯音乐", "line 2", "line 3", "line 4"])).count, 4)
     }
+
+    func testARepeatedLineIsSungAtEachOfItsTimes() {
+        let lines = LyricsParsing.parseLrc("[00:12.00][00:45.00]Chorus\n[00:20.00]Verse\n[00:50.00] [01:10.00]Outro")
+        XCTAssertEqual(lines.map(\.text), ["Chorus", "Verse", "Chorus", "Outro", "Outro"])
+        XCTAssertEqual(lines.map(\.startTime), [12, 20, 45, 50, 70])
+    }
 }

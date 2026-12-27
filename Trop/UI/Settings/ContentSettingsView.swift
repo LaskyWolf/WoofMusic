@@ -18,6 +18,7 @@ struct ContentSettingsView: View {
         List {
             Section {
                 SettingsToggleRow("Hide Explicit Content", icon: "eye.slash", isOn: $settings.hideExplicit)
+                SettingsNavigationRow("Blocked Songs and Artists", icon: "nosign") { BlockedContentView() }
             } header: {
                 Text("Content Filtering")
             }
@@ -32,6 +33,14 @@ struct ContentSettingsView: View {
                 .disabled(!settings.showQuickPicks)
             } header: {
                 Text("Home Feed")
+            }
+
+            Section {
+                SettingsToggleRow("Add Songs to Top", icon: "text.insert", isOn: $settings.addSongsToTop)
+            } header: {
+                Text("Playlists")
+            } footer: {
+                Text("Songs you add go above the others, not at the end. Playlists that YouTube Music sorts, such as newest first, keep their order.")
             }
 
             Section {

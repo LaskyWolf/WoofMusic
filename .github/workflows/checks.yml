@@ -69,7 +69,8 @@ jobs:
 
   app-tests:
     name: App tests
-    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    # The simulator build of ffmpeg-kit is arm64 only, so an Intel runner can't link the app.
+    runs-on: ${{ !endsWith(inputs.runner, '-intel') && inputs.runner || 'macos-latest' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2

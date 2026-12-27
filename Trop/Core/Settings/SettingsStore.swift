@@ -229,6 +229,17 @@ struct AccentPreset: Identifiable, Hashable {
 }
 
 extension Color {
+    /// This colour made strong enough for buttons in light and dark mode. Greys stay grey.
+    var accentTone: Color {
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+        UIColor(self).getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+        return Color(
+            hue: hue,
+            saturation: saturation < 0.12 ? saturation : max(saturation, 0.45),
+            brightness: min(max(brightness, 0.6), 0.88)
+        )
+    }
+
     /// Black or white, whichever has more contrast on this colour (WCAG relative luminance).
     var readableInk: Color {
         var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
@@ -259,8 +270,40 @@ final class SettingsStore {
     var accentName: String {
         didSet {
             Self.defaults.set(accentName, forKey: Keys.accentName)
-            accentColor = Self.accentColor(named: accentName)
+            updateAccentColor()
         }
+    }
+
+    /// The accent follows the playing song's cover. `accentName` stays for when nothing plays.
+    var matchArtwork: Bool {
+        didSet {
+            Self.defaults.set(matchArtwork, forKey: Keys.matchArtwork)
+            updateAccentColor()
+        }
+    }
+
+    /// The playing cover's colour, from `NowPlaying`.
+    @ObservationIgnored var artworkAccent: Color? {
+        didSet { if matchArtwork { updateAccentColor() } }
+    }
+
+    private func updateAccentColor() {
+        accentColor = (matchArtwork ? artworkAccent?.accentTone : nil) ?? Self.accentColor(named: accentName)
+    }
+
+    /// Pages with a cover take their colours from it, and albums and artists show it big.
+    var coverPages: Bool {
+        didSet { Self.defaults.set(coverPages, forKey: Keys.coverPages) }
+    }
+
+    /// The titles of those pages get a font that fits the title, the genre or the cover.
+    var titleFonts: Bool {
+        didSet { Self.defaults.set(titleFonts, forKey: Keys.titleFonts) }
+    }
+
+    /// The official animated cover, in the player, on album pages and on the Lock Screen.
+    var animatedCovers: Bool {
+        didSet { Self.defaults.set(animatedCovers, forKey: Keys.animatedCovers) }
     }
 
     var playerBackgroundStyle: PlayerBackgroundStyle {
@@ -395,6 +438,16 @@ final class SettingsStore {
         didSet { Self.defaults.set(transitionEffects, forKey: Keys.transitionEffects) }
     }
 
+    /// Picking another song while one plays fades between the two.
+    var fadeOnSwitch: Bool {
+        didSet { Self.defaults.set(fadeOnSwitch, forKey: Keys.fadeOnSwitch) }
+    }
+
+    /// A radio gets more songs when it is about to run out.
+    var infiniteRadio: Bool {
+        didSet { Self.defaults.set(infiniteRadio, forKey: Keys.infiniteRadio) }
+    }
+
     var autoplaySimilar: Bool {
         didSet { Self.defaults.set(autoplaySimilar, forKey: Keys.autoplaySimilar) }
     }
@@ -441,6 +494,11 @@ final class SettingsStore {
 
     // MARK: - Content
 
+    /// Songs added to a playlist go above the others, unless YouTube Music sorts it.
+    var addSongsToTop: Bool {
+        didSet { Self.defaults.set(addSongsToTop, forKey: Keys.addSongsToTop) }
+    }
+
     var hideExplicit: Bool {
         didSet { Self.defaults.set(hideExplicit, forKey: Keys.hideExplicit) }
     }
@@ -485,6 +543,12 @@ final class SettingsStore {
     var isIncognito: Bool {
         didSet { Self.defaults.set(isIncognito, forKey: Keys.isIncognito) }
     }
+
+    /// A sleep session plays. Not saved: it ends with the app.
+    var isSleeping = false
+
+    /// Whether plays count for the history, the stats and the scrobblers.
+    var countsPlays: Bool { !isIncognito && !isSleeping }
 
     // MARK: - Downloads & storage
 
@@ -548,6 +612,12 @@ final class SettingsStore {
         static let leftHandedTabBar = "settings.leftHandedTabBar"
         static let persistentPlayPause = "settings.persistentPlayPause"
         static let gaplessPlayback = "settings.gaplessPlayback"
+        static let fadeOnSwitch = "settings.fadeOnSwitch"
+        static let infiniteRadio = "settings.infiniteRadio"
+        static let matchArtwork = "settings.matchArtwork"
+        static let coverPages = "settings.coverPages"
+        static let titleFonts = "settings.titleFonts"
+        static let animatedCovers = "settings.animatedCovers"
         static let autoplaySimilar = "settings.autoplaySimilar"
         static let listenTogetherServerURL = "settings.listenTogetherServerURL"
         static let listenTogetherUsername = "settings.listenTogetherUsername"
@@ -562,6 +632,7 @@ final class SettingsStore {
         static let artworkSwipeNavigation = "settings.artworkSwipeNavigation"
         static let hideVideos = "settings.hideVideos"
         static let skipNonMusic = "settings.skipNonMusic"
+        static let addSongsToTop = "settings.addSongsToTop"
         static let hideExplicit = "settings.hideExplicit"
         static let showQuickPicks = "settings.showQuickPicks"
         static let quickPicksSize = "settings.quickPicksSize"
@@ -607,6 +678,10 @@ final class SettingsStore {
         let accent = Self.loadString(saved, Keys.accentName, default: AccentPreset.all[0].name)
         accentColor = Self.accentColor(named: accent)
         accentName = accent
+        matchArtwork = Self.load(saved, Keys.matchArtwork, default: false)
+        coverPages = Self.load(saved, Keys.coverPages, default: true)
+        titleFonts = Self.load(saved, Keys.titleFonts, default: true)
+        animatedCovers = Self.load(saved, Keys.animatedCovers, default: true)
         playerBackgroundStyle = Self.loadEnum(saved, Keys.playerBackgroundStyle, default: .dynamic)
         playerStyle = Self.loadEnum(saved, Keys.playerStyle, default: .immersive)
         defaultTab = Self.load(saved, Keys.defaultTab, default: 0)
@@ -626,6 +701,8 @@ final class SettingsStore {
         leftHandedTabBar = Self.load(saved, Keys.leftHandedTabBar, default: false)
         persistentPlayPause = Self.load(saved, Keys.persistentPlayPause, default: false)
         gaplessPlayback = Self.load(saved, Keys.gaplessPlayback, default: true)
+        fadeOnSwitch = Self.load(saved, Keys.fadeOnSwitch, default: true)
+        infiniteRadio = Self.load(saved, Keys.infiniteRadio, default: true)
         autoplaySimilar = Self.load(saved, Keys.autoplaySimilar, default: true)
         listenTogetherServerURL = Self.loadString(saved, Keys.listenTogetherServerURL, default: ListenTogether.defaultServerURL)
         listenTogetherUsername = Self.loadString(saved, Keys.listenTogetherUsername, default: "")
@@ -642,6 +719,7 @@ final class SettingsStore {
         artworkSwipeNavigation = Self.load(saved, Keys.artworkSwipeNavigation, default: true)
         hideVideos = Self.load(saved, Keys.hideVideos, default: false)
         skipNonMusic = Self.load(saved, Keys.skipNonMusic, default: true)
+        addSongsToTop = Self.load(saved, Keys.addSongsToTop, default: false)
         hideExplicit = Self.load(saved, Keys.hideExplicit, default: false)
         showQuickPicks = Self.load(saved, Keys.showQuickPicks, default: true)
         quickPicksSize = Self.loadEnum(saved, Keys.quickPicksSize, default: .grid3x3)

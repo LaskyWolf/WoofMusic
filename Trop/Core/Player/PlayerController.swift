@@ -49,6 +49,8 @@ final class PlayerController {
         set { videoIds.withLock { $0.pending = newValue } }
     }
     var currentLoudnessDb: Double?
+    /// The playing stream is live: mpv's duration is only what it has buffered, so none is shown.
+    var isLiveStream = false
     /// Beat length the playing deck's echo filter was built for; nil when
     /// the song's tempo was unknown when it started.
     private(set) var currentEchoDelay: Double?
@@ -85,7 +87,7 @@ final class PlayerController {
 
     var currentTime: TimeInterval { doubleProperty("time-pos") }
 
-    var duration: TimeInterval { doubleProperty("duration") }
+    var duration: TimeInterval { isLiveStream ? 0 : doubleProperty("duration") }
 
     /// Whether it really plays: it isn't loading, seeking, buffering or paused.
     var isAudible: Bool {
@@ -143,10 +145,12 @@ extension PlayerController {
         duration: TimeInterval? = nil,
         artists: [YTArtist] = [],
         loudnessDb: Double? = nil,
-        thumbnailUrl: String? = nil
+        thumbnailUrl: String? = nil,
+        isLive: Bool = false
     ) async {
         playGeneration &+= 1
         let generation = playGeneration
+        SwitchFade.shared.handOver()
         Crossfade.shared.reset(reason: "a new song started")
         currentLoudnessDb = loudnessDb
         currentEchoDelay = nil
@@ -178,14 +182,38 @@ extension PlayerController {
             return
         }
 
+        let fades = await beginSwitchFade(to: videoId, isNewSong: isNewSong, generation: generation)
+        guard generation == playGeneration else { return }
         applyPlaybackSettings()
 
+        isLiveStream = isLive
         pendingVideoId = videoId
         Log.player.info(
             "TRANSITION play videoId=\(videoId ?? "nil") isNewSong=\(isNewSong)"
         )
-        loadFile(url, speed: speedValue)
+        loadFile(url, speed: speedValue, volume: fades ? "0" : "100")
         showStart(duration: duration)
+    }
+
+    /// Moves playback to the spare deck while the old song plays on, when the new one should fade in.
+    private func beginSwitchFade(to videoId: String?, isNewSong: Bool, generation: Int) async -> Bool {
+        guard isNewSong, desiredPlaying, SettingsStore.shared.fadeOnSwitch, playState.value == .playing, isAudible,
+              let spare = await spareDeck(), generation == playGeneration,
+              // The old song can pause or end while the spare deck starts.
+              desiredPlaying, playState.value == .playing, let old = activeDeck, old != spare,
+              !SwitchFade.shared.takeCut(for: videoId) else {
+            if generation == playGeneration {
+                _ = SwitchFade.shared.takeCut(for: videoId)
+                SwitchFade.shared.skip()
+            }
+            return false
+        }
+        // A cancelled mix can leave the position its song had to start from.
+        deck(spare, set: "start", "none")
+        mpvAccessQueue.sync { swap(&_mpv, &_spare) }
+        spareHasAudio = true
+        SwitchFade.shared.begin(outgoing: old)
+        return true
     }
 
     /// Shows the new song from its start, playing or paused as it will load.
@@ -226,13 +254,15 @@ extension PlayerController {
 
     /// Replaces mpv's file. A cancelled crossfade can leave the deck faded or sped up, so both reset.
     @MainActor
-    private func loadFile(_ url: URL, speed: String) {
+    private func loadFile(_ url: URL, speed: String, volume: String) {
         let loadArguments = ["loadfile", url.absoluteString, "replace"]
         let pauseValue = desiredPlaying ? "no" : "yes"
+        let pitch = Self.fmt(PlaybackSpeed.shared.pitchFactor)
         let load = withMpv { mpv -> (result: Int32, entry: Int64) in
             mpv_set_property_string(mpv, "pause", pauseValue)
-            mpv_set_property_string(mpv, "volume", "100")
+            mpv_set_property_string(mpv, "volume", volume)
             mpv_set_property_string(mpv, "speed", speed)
+            mpv_set_property_string(mpv, "pitch", pitch)
             let result = loadArguments.withUnsafeCArg { mpv_command(mpv, $0) }
             // Stays 0, which is before every file, if mpv can't say.
             var entry: Int64 = 0
@@ -350,6 +380,12 @@ extension PlayerController {
 
     func togglePlayPause() { setPaused(!isPaused) }
 
+    /// How loud the playing deck is, 0...1.
+    func setVolume(_ level: Double) {
+        guard let activeDeck else { return }
+        deck(activeDeck, set: "volume", Crossfade.mpvVolume(level))
+    }
+
     /// mpv keeps the pitch at any speed (its default scaletempo filter).
     /// Called by `PlaybackSpeed`, which owns the chosen speed.
     func setSpeed(_ rate: Double) {
@@ -359,6 +395,13 @@ extension PlayerController {
         let value = Self.fmt(rate)
         withMpv { mpv in _ = mpv_set_property_string(mpv, "speed", value) }
         updateNowPlayingProgress()
+    }
+
+    /// Changes the key and keeps the speed.
+    func setPitch(_ factor: Double) {
+        Crossfade.shared.finishNow()
+        let value = Self.fmt(factor)
+        withMpv { mpv in _ = mpv_set_property_string(mpv, "pitch", value) }
     }
 
     /// Sets the filter chain. mpv rejects the whole chain (error -9, "property
@@ -567,6 +610,7 @@ extension PlayerController {
         currentVideoId = videoId
         pendingVideoId = nil
         currentLoudnessDb = loudness
+        isLiveStream = false
         currentEchoDelay = echoDelay
         // The mix eases the new deck to 1×.
         PlaybackSpeed.shared.select(videoId: videoId, podcastId: nil)

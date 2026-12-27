@@ -36,11 +36,15 @@ struct PlayerSettingsView: View {
 
             Section {
                 SettingsToggleRow("Autoplay Similar", icon: "infinity", isOn: $settings.autoplaySimilar)
+                SettingsToggleRow("Infinite Radio", icon: "dot.radiowaves.left.and.right", isOn: $settings.infiniteRadio)
                 SettingsToggleRow("Persist Queue", icon: "clock.arrow.circlepath", isOn: $settings.persistQueue)
             } header: {
                 Text("Queue")
             } footer: {
-                Text("Persist Queue restores your queue, shuffle, and repeat state when the app relaunches.")
+                Text("""
+                    Infinite Radio adds more songs when a radio has 5 left. \
+                    Persist Queue restores your queue, shuffle, and repeat state when the app relaunches.
+                    """)
             }
 
             Section {
@@ -95,6 +99,7 @@ struct PlayerSettingsView: View {
                         .monospacedDigit()
                 }
             }
+            SettingsToggleRow("Fade When Switching Songs", icon: "arrow.triangle.swap", isOn: $settings.fadeOnSwitch)
         } header: {
             Text("Transitions")
         } footer: {
@@ -102,7 +107,8 @@ struct PlayerSettingsView: View {
             Text("""
                 AutoMix blends songs like a DJ: it matches their tempo, keeps the beats together and swaps the bass on the bar. \
                 Songs without a steady beat get a Smart Crossfade instead. \
-                Smart Crossfade fades into the next song where the current one winds down.
+                Smart Crossfade fades into the next song where the current one winds down. \
+                Fade When Switching Songs blends into a song you pick while another one plays.
                 """)
         }
     }

@@ -65,4 +65,21 @@ final class PlaybackSpeedTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: PlaybackSpeed.showRatesKey)
         XCTAssertFalse(PlaybackSpeed.hasChangedShow)
     }
+
+    func testPitchLabels() {
+        XCTAssertEqual(PlaybackSpeed.pitchLabel(0), "0")
+        XCTAssertEqual(PlaybackSpeed.pitchLabel(2), "+2")
+    }
+
+    func testANewSongGoesBackToItsOwnKey() {
+        let speed = PlaybackSpeed.shared
+        speed.select(videoId: "pitch-a", podcastId: nil)
+        speed.setPitch(20)
+        XCTAssertEqual(speed.pitch, 12)
+        XCTAssertEqual(speed.pitchFactor, 2, accuracy: 1e-9)
+        speed.select(videoId: "pitch-a", podcastId: nil)
+        XCTAssertEqual(speed.pitch, 12)
+        speed.select(videoId: "pitch-b", podcastId: nil)
+        XCTAssertEqual(speed.pitch, 0)
+    }
 }

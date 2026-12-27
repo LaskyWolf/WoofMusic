@@ -132,9 +132,15 @@ struct DetailHeaderCard<Cover: View, Secondary: View, Buttons: View>: View {
     /// Large in the landscape side column: the buttons get their own row under
     /// the cover, bigger and spread across the column.
     @Environment(\.controlSize) private var controlSize
+    @Environment(\.pageTitleFont) private var titleStyle
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.pageCover) private var pageCover
 
     var body: some View {
-        if controlSize == .large {
+        if let pageCover {
+            bigCoverBody
+                .padding(.top, pageCover.textTop)
+        } else if controlSize == .large {
             VStack(spacing: 20) {
                 HStack(alignment: .center, spacing: 14) {
                     coverView
@@ -166,11 +172,38 @@ struct DetailHeaderCard<Cover: View, Secondary: View, Buttons: View>: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
+        let titleFont = titleStyle?.font(for: title, size: 22, relativeTo: .title3, at: typeSize)
         Text(title)
-            .font(.title3.weight(.bold))
-            .lineLimit(2)
+            .font(titleFont ?? .title3.weight(.bold))
+            .lineLimit(titleFont == nil ? 2 : 3)
+            .minimumScaleFactor(titleFont == nil ? 1 : 0.7)
             .multilineTextAlignment(.leading)
         secondary()
+    }
+
+    /// Everything centred under the page's big cover, which the backdrop draws.
+    private var bigCoverBody: some View {
+        VStack(spacing: 6) {
+            Text(title)
+                .font(titleStyle?.font(for: title, size: 36, relativeTo: .largeTitle, at: typeSize) ?? .largeTitle.weight(.bold))
+                .lineLimit(3)
+                .minimumScaleFactor(0.6)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+            if !meta.isEmpty {
+                Text(meta)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            secondary()
+            HStack(spacing: 18) { buttons() }
+                .buttonStyle(ZoomPressStyle(scale: 0.92))
+                .padding(.top, 10)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, DesignTokens.screenHPadding)
+        .accessibilityElement(children: .contain)
     }
 
     private var compactBody: some View {
@@ -199,11 +232,13 @@ private struct DetailBarTitle: ViewModifier {
     let title: String
     let pinnedTitle: String?
     @State private var isHeaderScrolledAway = false
+    @Environment(\.pageCover) private var cover
 
     func body(content: Content) -> some View {
+        let headerHeight = cover?.scrollAway ?? DesignTokens.artLarge
         content
             .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentOffset.y + geometry.contentInsets.top > DesignTokens.artLarge
+                geometry.contentOffset.y + geometry.contentInsets.top > headerHeight
             } action: { _, isScrolledAway in
                 isHeaderScrolledAway = isScrolledAway
             }
@@ -219,16 +254,18 @@ extension View {
 }
 
 /// Round glass icon face for the header card buttons. `primary` tints the glass
-/// with that colour and makes the glyph white.
+/// with that colour and makes the glyph white, or the page's own colours on a page with a look.
 struct HeaderRoundIcon: View {
     let systemImage: String
     var primary: Color?
-    var tint: Color = .primary
+    /// Marks an icon that is on; the page's own accent replaces it on a page with a look. Nil for the text colour.
+    var tint: Color?
     var motion: GlyphScript?
     var trigger: AnyHashable = 0
 
     /// Bigger in the landscape side column (`controlSize` large).
     @Environment(\.controlSize) private var controlSize
+    @Environment(\.pageLook) private var look
 
     private var scale: CGFloat { controlSize == .large ? 1.3 : 1 }
     /// The tinted play button is larger than the other buttons beside it.
@@ -239,9 +276,9 @@ struct HeaderRoundIcon: View {
             .font(.system(size: (primary == nil ? 15 : 19) * scale, weight: .bold))
             .contentTransition(.symbolEffect(.replace))
             .glyphMotion(motion, trigger: trigger)
-            .foregroundStyle(primary == nil ? tint : .white)
+            .foregroundStyle(primary == nil ? tint.map { look?.accent.color ?? $0 } ?? look?.ink.color ?? .primary : look?.onAccent.color ?? .white)
             .frame(width: size, height: size)
-            .glassEffect((primary.map { Glass.regular.tint($0) } ?? Glass.regular).interactive(), in: .circle)
+            .glassEffect((primary.map { Glass.regular.tint(look?.accent.color ?? $0) } ?? Glass.regular).interactive(), in: .circle)
             .contentShape(Circle())
     }
 }

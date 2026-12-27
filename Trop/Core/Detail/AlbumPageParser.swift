@@ -56,8 +56,9 @@ enum AlbumPageParser {
         }
         let songs = trackRows(json, firstSection: firstSection).compactMap { row -> SongItem? in
             guard let renderer = row["musicResponsiveListItemRenderer"] as? [String: Any], var song = SongItem.from(renderer) else { return nil }
-            // Album track rows carry no cover of their own.
+            // Album track rows carry no cover of their own, and no artists when they are the album's.
             song.thumbnailUrl = song.thumbnailUrl ?? thumbnailUrl
+            if song.artists.isEmpty { song.artists = artists }
             return song
         }
         return AlbumDetailInfo(

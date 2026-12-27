@@ -41,6 +41,7 @@ struct SongActionsMenu<MenuLabel: View>: View {
     @State private var sheet: Sheet?
     @State private var confirmRemoveDownload = false
     @State private var confirmRemoveFromPlaylist = false
+    @State private var confirmDeleteUpload = false
     @State private var isResolvingArtist = false
 
     /// Added from Files: nothing that needs YouTube works for it.
@@ -75,7 +76,8 @@ struct SongActionsMenu<MenuLabel: View>: View {
             RemoveMenuItems(
                 song: song, canRemove: onRemove != nil,
                 confirmRemoveFromPlaylist: $confirmRemoveFromPlaylist,
-                confirmRemoveDownload: $confirmRemoveDownload
+                confirmRemoveDownload: $confirmRemoveDownload,
+                confirmDeleteUpload: $confirmDeleteUpload
             )
 
             goToMenu
@@ -89,6 +91,10 @@ struct SongActionsMenu<MenuLabel: View>: View {
         .confirmationDialog("Remove this song?", isPresented: $confirmRemoveFromPlaylist,
                             titleVisibility: .visible) {
             Button("Remove", role: .destructive) { onRemove?() }
+        }
+        .confirmationDialog("Delete this upload from YouTube Music? This can't be undone.",
+                            isPresented: $confirmDeleteUpload, titleVisibility: .visible) {
+            Button("Delete Upload", role: .destructive) { UploadLibrary.shared.delete(song.videoId) }
         }
         .sheet(item: $sheet) { sheetContent($0) }
     }
@@ -131,6 +137,7 @@ struct SongActionsMenu<MenuLabel: View>: View {
             if let onSelect {
                 Button("Select", systemImage: "checkmark.circle", action: onSelect)
             }
+            BlockMenuItems(song: song)
         }
     }
 
@@ -449,11 +456,13 @@ private struct RemoveMenuItems: View {
     let canRemove: Bool
     @Binding var confirmRemoveFromPlaylist: Bool
     @Binding var confirmRemoveDownload: Bool
+    @Binding var confirmDeleteUpload: Bool
     @ObservedObject private var downloadManager = DownloadManager.shared
 
     var body: some View {
         let hasDownload = downloadManager.state(for: song.videoId) == .completed
-        if canRemove || hasDownload {
+        let isUpload = song.musicVideoType == MusicUploads.musicVideoType
+        if canRemove || hasDownload || isUpload {
             Section {
                 Menu("Remove from…", systemImage: "minus.circle") {
                     if canRemove {
@@ -465,6 +474,12 @@ private struct RemoveMenuItems: View {
                     if hasDownload {
                         Button("from Downloads", systemImage: "arrow.down.to.line", role: .destructive) {
                             confirmRemoveDownload = true
+                        }
+                        .tint(.red)
+                    }
+                    if isUpload {
+                        Button("from Uploads", systemImage: "icloud.slash", role: .destructive) {
+                            confirmDeleteUpload = true
                         }
                         .tint(.red)
                     }
@@ -604,6 +619,7 @@ struct SongDetailsView: View {
     @State private var formatEntity: FormatEntity?
     @State private var viewCountText: String?
     @State private var resolvedDuration: Int = 0
+    @State private var streamSize: Int64?
 
     private var effectiveDuration: Int {
         song.duration > 0 ? song.duration : resolvedDuration
@@ -645,6 +661,9 @@ struct SongDetailsView: View {
                 row("Audio quality", s.audioQuality.replacingOccurrences(of: "AUDIO_QUALITY_", with: ""))
                 if let loudness = s.loudnessDb {
                     row("Loudness", String(format: "%.1f dB", loudness))
+                }
+                if let streamSize {
+                    row("Size", ByteCountFormatter.string(fromByteCount: streamSize, countStyle: .file))
                 }
                 row("Expires in", "\(s.expiresInSeconds)s")
             } else if let f = formatEntity {
@@ -702,5 +721,6 @@ struct SongDetailsView: View {
         } else {
             viewCountText = "Unavailable"
         }
+        if let url = stream.flatMap({ URL(string: $0.streamUrl) }) { streamSize = await InnerTubeClient.tropShared.mediaContentLength(of: url) }
     }
 }

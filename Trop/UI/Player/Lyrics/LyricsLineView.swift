@@ -139,6 +139,8 @@ struct LyricsLineView: View {
     let isActive: Bool
     let alignment: LyricsAlignment
     let fontSize: Double
+    /// Nil for the app's own font.
+    var songFont: Font?
     var lineOpacity: Double = 1
     var lineScale: CGFloat = 1
     /// Romanized variant rendered under the main line, Metrolist-style.
@@ -160,7 +162,7 @@ struct LyricsLineView: View {
                         Text(textToDisplay)
                     }
                 }
-                .font(.system(size: fontSize, weight: isActive ? .bold : .semibold))
+                .font(songFont ?? .system(size: fontSize, weight: isActive ? .bold : .semibold))
                 .foregroundStyle(.white)
                 .multilineTextAlignment(alignment.multilineTextAlignment)
 

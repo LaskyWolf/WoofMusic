@@ -35,7 +35,7 @@ struct CastItem {
     static func resolve(_ song: SongItem) async -> CastItem? {
         do {
             let result = try await PlaybackManager.shared.resolve(videoId: song.videoId)
-            guard let url = URL(string: result.streamUrl), !url.isFileURL else { return nil }
+            guard let url = URL(string: result.streamUrl), url.isCastable else { return nil }
             return CastItem(
                 videoId: song.videoId,
                 url: url,
@@ -297,4 +297,9 @@ extension CastController: @preconcurrency GCKRemoteMediaClientListener {
             break
         }
     }
+}
+
+extension URL {
+    /// A stream the Cast device can fetch itself: not a file on the iPhone, nor its own stream proxy.
+    var isCastable: Bool { !isFileURL && host != "127.0.0.1" }
 }

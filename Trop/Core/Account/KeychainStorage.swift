@@ -15,11 +15,11 @@ actor KeychainStorage {
   private let store = SecureStore(service: "com.trop.app")
 
   nonisolated func loadSessionState() async throws -> SessionState {
-    try loadDataDecoded(for: KeychainStorage.sessionKey)
+    try load(for: KeychainStorage.sessionKey)
   }
 
   nonisolated func loadProfiles() -> [SavedProfile] {
-    (try? loadDataDecoded(for: KeychainStorage.profilesKey)) ?? []
+    (try? load(for: KeychainStorage.profilesKey)) ?? []
   }
 
   // Saves a Codable value to Keychain, replacing any existing entry for the key
@@ -27,8 +27,12 @@ actor KeychainStorage {
     try store.save(try JSONEncoder().encode(value), for: key)
   }
 
-  private nonisolated func loadDataDecoded<T: Codable>(for key: String) throws -> T {
+  nonisolated func load<T: Codable>(for key: String) throws -> T {
     try JSONDecoder().decode(T.self, from: try store.load(for: key))
+  }
+
+  nonisolated func delete(for key: String) throws {
+    try store.delete(for: key)
   }
 
   // Removes all stored session data from Keychain

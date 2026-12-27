@@ -94,6 +94,27 @@ enum MixPlanner {
         [inBPM, inBPM * 2, inBPM / 2].min { abs(outBPM / $0 - 1) < abs(outBPM / $1 - 1) } ?? inBPM
     }
 
+    /// How far apart the two tempos are (0.08 is 8 %), after halving or doubling. Nil without a steady beat.
+    static func tempoGap(_ tail: TrackAnalyzer.Result, _ head: TrackAnalyzer.Result) -> Double? {
+        guard let outBPM = tail.bpm, let inBPM = head.bpm else { return nil }
+        return abs(outBPM / matchingBPM(outBPM, inBPM) - 1)
+    }
+
+    /// Tempo gap no effect hides: both rhythms are heard against each other.
+    static let farTempo = 0.2
+
+    /// Why two songs are too hard to mix, so the first plays to its end: their beats can't be matched
+    /// and something else clashes too. Nil when they mix. `mix` is the timed fade they would get.
+    static func tooHard(_ mix: Mix, tail: TrackAnalyzer.Result, head: TrackAnalyzer.Result) -> String? {
+        let gap = tempoGap(tail, head)
+        if let gap, gap <= maxTempoMatch { return nil }
+        var clashes: [String] = []
+        if let gap, gap > farTempo { clashes.append("tempos far apart") }
+        if keyCompatibility(tail, head) == false { clashes.append("keys clash") }
+        if mix.duckUntil != nil { clashes.append("both sing") }
+        return clashes.isEmpty ? nil : clashes.joined(separator: ", ")
+    }
+
     /// AutoMix: a beat-matched transition of 8 to 32 beats that starts on an
     /// outgoing downbeat, brings the incoming song in on its own downbeat at
     /// the outgoing tempo, and ends before the outgoing song goes quiet.

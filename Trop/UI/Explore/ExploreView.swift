@@ -229,7 +229,13 @@ struct ExploreView: View {
     @ViewBuilder
     private func moodContent(_ mood: MoodItem) -> some View {
         if let sections = viewModel.moodSections {
-            if sections.isEmpty {
+            if sections.isEmpty, viewModel.showsForYou {
+                ContentUnavailableView {
+                    Label("Nothing here yet", systemImage: "sparkles")
+                } description: {
+                    Text("Play or like a few songs, and this page fills with music like them.")
+                }
+            } else if sections.isEmpty {
                 ContentUnavailableView(
                     "Nothing here",
                     systemImage: "square.grid.2x2",

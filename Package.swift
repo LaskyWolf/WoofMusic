@@ -8,7 +8,7 @@ let package = Package(
     platforms: [.macOS(.v15)],
     dependencies: [
         // The same YouTube client the app uses, at the version the Xcode project resolves.
-        .package(url: "https://github.com/SwiftyMedia/SwiftyTube.git", exact: "0.1.5"),
+        .package(url: "https://github.com/SwiftyMedia/SwiftyTube.git", exact: "0.1.7"),
     ],
     targets: [
         .target(
@@ -37,6 +37,7 @@ let package = Package(
                 "Trop/Core/Player/Lyrics/Romanizer/LyricsRomanizer.swift",
                 "Trop/Core/Player/MixFrame.swift",
                 "Trop/Core/Player/MixPlanner.swift",
+                "Trop/Core/Player/NormalEndings.swift",
                 "Trop/Core/Player/PlayQueue.swift",
                 "Trop/Core/Player/TrackAnalyzer.swift",
                 "Trop/Core/Account/ProfileStorage.swift",
@@ -44,6 +45,10 @@ let package = Package(
                 "Trop/Core/Detail/AlbumPageParser.swift",
                 "Trop/Core/Detail/ArtistPageParser.swift",
                 "Trop/Core/Detail/DetailModels.swift",
+                "Trop/Core/Covers/AnimatedCoverMatch.swift",
+                "Trop/Core/Detail/PageLook.swift",
+                "Trop/Core/Detail/TitleFont.swift",
+                "Trop/Core/Detail/TitleFont+Files.swift",
                 "Trop/Core/Detail/PlaylistPageParser.swift",
                 "Trop/Core/Detail/PodcastPageParser.swift",
                 "Trop/Core/Integrations/Discord/DiscordActivity.swift",
@@ -75,7 +80,8 @@ let package = Package(
                 "Trop/Core/Integrations/Shazam/ShazamLink.swift",
                 "Trop/Core/Utilities/SongTitle.swift",
                 "Trop/Core/Player/VideoMatch.swift"
-            ]
+            ],
+            resources: [.copy("Trop/Core/Detail/title_fonts.json")]
         ),
         .testTarget(name: "TropLogicTests", dependencies: ["TropLogic"], path: "TropTests", exclude: ["Fixtures"]),
     ],

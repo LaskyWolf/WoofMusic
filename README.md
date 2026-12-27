@@ -2,7 +2,7 @@
 
 <img src=".github/assets/banner.svg" width="100%" alt="Woof Music: YouTube Music, native on iPhone" />
 
-[![iOS 26+](https://img.shields.io/badge/iOS-26%2B-black?logo=apple)](#install)
+[![iOS 26.2+](https://img.shields.io/badge/iOS-26.2%2B-black?logo=apple)](#install)
 [![SwiftUI](https://img.shields.io/badge/Swift-SwiftUI-F05138?logo=swift&logoColor=white)](Trop)
 [![Player: mpv](https://img.shields.io/badge/player-mpv-691f69)](https://mpv.io)
 [![License: GPLv3](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE.txt)
@@ -19,11 +19,22 @@ It plays without ads and mixes songs like a DJ.
 
 </div>
 
+> [!WARNING]
+> **Early stage.** Woof Music is a personal project, provided as is, without any warranty. Expect bugs and missing features.
+
+## Companion app
+
+**[WoofMusic Desktop](https://github.com/LaskyWolf/WoofMusicDesktop)** is the same player for Linux and Windows, written in Rust. The Windows version has not been tested yet. Each app works on its own. Used together:
+
+- with the same Google account, your likes, playlists, albums and artists are on both
+- with the same private [sync code](#sync), settings, History, Recap and badges sync between them
+- with that code, each one also shows what the other plays, and can take over the music
+
 ## Highlights
 
 | | |
 | --- | --- |
-| 🎧 **AutoMix** | DJ-style transitions: the songs share a tempo (also at half or double speed), the bass swaps on the bar, and each mix picks an effect: sweep, EQ swap, loop, echo, wash, riser or tape stop. Songs whose beats don't match still get a timed effect. |
+| 🎧 **AutoMix** | DJ-style transitions: the songs share a tempo (also at half or double speed), the bass swaps on the bar, and each mix picks an effect: sweep, EQ swap, loop, echo, wash, riser or tape stop. Songs whose beats don't match get a timed effect, and two that clash in other ways too can play one after the other instead. |
 | 🌊 **Smart Crossfade** | Fades into the next song where the current one winds down. |
 | ⬇️ **Real downloads** | Songs, albums and playlists play offline with their covers. Without a connection, Home shows what is saved, and the queue skips the rest. |
 | 👤 **Separate accounts** | Each Google account keeps its own library, downloads, history, Recap and linked services. |
@@ -31,23 +42,38 @@ It plays without ads and mixes songs like a DJ.
 
 ## Features
 
-- Your YouTube Music Home, Explore, moods and genres, with Flow, On Repeat, Rewind and artist mixes
-- AutoMix, equalizer, sleep timer, landscape player and song comments
+- Your YouTube Music Home, Explore, moods and genres, with Flow, On Repeat, Rewind and artist mixes, and a For You page in Explore
+- Album, playlist, artist, podcast and Downloads pages in the colors of their cover, with a title font that fits the music; each has a switch in Appearance
+- The playing song's title and lyrics in fonts that fit it too
+- Official animated covers in the player, on album pages and on the Lock Screen, for albums that have one
+- AutoMix, equalizer, speed and pitch, landscape player and song comments
+- Sleep timer, and sleep sessions that play calm music until it ends
+- Radios that keep going: endless with a setting, or longer with a button at the end of the queue
+- Songs and artists you block stay out of radios, suggestions and the queue
 - Two-column Home, Library, Explore and Downloads on iPhone in landscape
 - Crate Dig, a small game on Home while offline: find the record each piece of a cover comes from
 - Library sync, playlist editing, offline downloads and multi-select
-- Playlists you can edit can be reordered by dragging their songs
-- Audio files can be added from the Files app
+- Playlists you can edit can be reordered by dragging their songs, and songs you add can go to the top
+- Audio files can be added from the Files app, or uploaded to your YouTube Music library, with a long press on Downloads
 - Music videos in Search, Home, Explore and artist pages, matched with their songs, with a setting to never show video
 - Monthly Woof Recap with 50 badges
-- Optional sync of settings, History, Recap and badges with Woof Music on your computer, using one private code for every Woof app
-- With the same code, shows what your other devices play and moves the music between them, from the player's ⋯ menu
+- Optional [sync](#sync) with WoofMusic Desktop and your other devices
 - Listen Together rooms that work with Metrolist
-- Synced lyrics from five providers, translated on the device
+- Synced lyrics from six providers, translated on the device
 - Several Google accounts, search and Incognito mode
 - Notifications for new releases from the artists you follow
 - Widgets, Siri and Shortcuts, Last.fm, ListenBrainz and Discord
 - Opens YouTube, YouTube Music and Shazam links from any app, and Spotify and Apple Music links with an Odesli API key
+
+## Sync
+
+Settings Sync, on the account page at the top of Settings, connects the app to WoofMusic Desktop and to your other devices, through Woof Cloud. Everything is encrypted before it leaves the iPhone. Make a code on one device and enter it on the others. The same code works in every Woof app.
+
+- **Settings** are the same on every device. Appearance, the equalizer, Listen Together and Library Sync stay on each one.
+- **Plays** are shared between devices signed in to the same Google account. History, badges and Recap count them all.
+- **Devices**, in the player's ⋯ menu, shows what your other devices play, controls it, and moves the music from one to another. When a device isn't connected, its last song and queue can still go on here.
+
+Accounts and downloaded songs stay on each device. Save your code: if you lose it, nobody can get it back for you.
 
 ## Speed
 
@@ -65,6 +91,7 @@ It plays without ads and mixes songs like a DJ.
 - Lyrics providers receive the title and artist of songs they look up.
 - YouTube Music receives each play while you are signed in, so it appears in your history.
 - Deezer receives the names of the artists you follow, to date their new releases.
+- Apple receives the artist, album and title of the music whose animated cover is looked up. Turn off Animated Covers in Appearance to stop that.
 - Odesli receives the Spotify and Apple Music links you open, only after you add an API key.
 - To check whether a user video is a YouTube Short, youtube.com receives its ID.
 - Last.fm, ListenBrainz and Discord receive what you play only after you connect them.
@@ -72,7 +99,11 @@ It plays without ads and mixes songs like a DJ.
 
 ## Install
 
-You need iOS 26 or later and a YouTube Music account. This project does not publish IPA files, so you build your own.
+You need iOS 26.2 or later and a YouTube Music account.
+
+**From the Flarestore source (easiest):** open https://woof-cloud.wolflasky.workers.dev/woofmusic on your iPhone and tap **Add to SideStore** or **Add to AltStore**, or add `https://woof-cloud.wolflasky.workers.dev/flarestore/source.json` as a source by hand. Install the app from there; updates arrive the same way.
+
+**Or build your own:**
 
 1. Fork this repository.
 2. Open the **Actions** tab and run the **iPhone Build** workflow.
@@ -115,6 +146,21 @@ To enable it:
    ```
    The workflow downloads the SDK from there. If it can't, the build continues without it and shows a warning.
 4. For a local build, put `discord_partner_sdk.xcframework` in `build/discord/`.
+
+## My projects
+
+| Project | What it is |
+| --- | --- |
+| **WoofMusic** (this one) | YouTube Music client for iPhone |
+| [WoofMusic Desktop](https://github.com/LaskyWolf/WoofMusicDesktop) | YouTube Music client for Linux and Windows, the companion of WoofMusic |
+| [WoofPlay](https://github.com/LaskyWolf/WoofPlay) | Video player for iPhone: YouTube, Twitch, your own files and torrents |
+| [WoofPhoto](https://github.com/LaskyWolf/WoofPhoto) | iPhone client for your Immich photo server |
+| [Flarestore](https://github.com/LaskyWolf/flarestore) | SideStore and AltStore source that installs and updates the Woof apps |
+| [HowlStore](https://github.com/LaskyWolf/howlstore) | Software store and system updater for Arch Linux, CachyOS, Fedora and Debian |
+| [HowlPeek](https://github.com/LaskyWolf/howlpeek) | Quick file previews for KDE Plasma: select a file in Dolphin and press Space |
+| [Yiff 'Em All](https://github.com/LaskyWolf/yiff-em-all) | Finds the pictures you saved on Telegram, Twitter and Bluesky on e621 and favorites them |
+| [KDE Connect fork](https://github.com/LaskyWolf/kdeconnect-ios) | KDE Connect for iPhone, with media control, PC volume and screen lock |
+| [Swiftgram fork](https://github.com/LaskyWolf/Telegram-iOS) | Unofficial Telegram client for iPhone, without ads and without Swiftgram's own server |
 
 ## Credits
 

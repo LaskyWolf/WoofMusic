@@ -37,13 +37,15 @@ struct DownloadsView: View {
                     .detailBarTitle("Downloads")
             }
         }
-        .background(Color(.systemGroupedBackground))
+        .background { PageGround(fallback: Color(.systemGroupedBackground)).ignoresSafeArea() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 if SongFiles.shared.isAdding {
                     ProgressView()
                         .accessibilityLabel("Adding songs")
+                } else if AccountState.shared.isLoggedIn {
+                    Menu("Add Songs", systemImage: "plus") { SongFilesMenuItems() }
                 } else {
                     AddSongFilesButton()
                 }
@@ -58,6 +60,9 @@ struct DownloadsView: View {
             if !downloadManager.isLoaded {
                 await downloadManager.reload()
             }
+        }
+        .coverPageStyle(id: "downloads", url: covers.first, title: tracks.isEmpty ? nil : "Downloads") {
+            PageFacts(id: "", title: $0, artists: songs.compactMap(\.artists.first?.name), songs: songs.map(\.title))
         }
     }
 

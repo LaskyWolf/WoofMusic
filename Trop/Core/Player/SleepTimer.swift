@@ -74,6 +74,8 @@ final class SleepTimer {
     }
 
     private var countdown: Task<Void, Never>?
+    /// The countdown ends with the music fading out over its last seconds.
+    static let fadeSeconds = 8.0
 
     func start(minutes: Int) {
         cancel()
@@ -82,10 +84,24 @@ final class SleepTimer {
         endsAt = deadline
         self.minutes = minutes
         countdown = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(minutes * 60), clock: .continuous)
+            try? await Task.sleep(for: .seconds(Double(minutes * 60) - Self.fadeSeconds), clock: .continuous)
+            guard !Task.isCancelled else { return }
+            await Self.fadeOut(until: deadline)
             guard !Task.isCancelled else { return }
             self?.fire(deadline: deadline)
         }
+    }
+
+    /// Lowers the music until `deadline`. Cancelled, it goes back to full volume.
+    private static func fadeOut(until deadline: Date) async {
+        let player = PlayerController.shared
+        // Woken long after the deadline: `fire` leaves the music alone, so this does too.
+        while !Task.isCancelled, case let left = deadline.timeIntervalSinceNow, left > 0 {
+            // A mix sets the volume itself.
+            if !player.isCrossfading { player.setVolume(left / fadeSeconds) }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        if Task.isCancelled { player.setVolume(1) }
     }
 
     func stopAtSongEnd() {
@@ -129,8 +145,13 @@ final class SleepTimer {
         // deadline means the user came back on their own: don't pause them.
         let isLate = Date().timeIntervalSince(deadline) > 30
         cancel()
-        guard !isLate else { return }
+        guard !isLate else {
+            PlayerController.shared.setVolume(1)
+            return
+        }
         PlayerController.shared.setPaused(true)
+        PlayerController.shared.setVolume(1)
+        SettingsStore.shared.isSleeping = false
         celebrate()
     }
 }

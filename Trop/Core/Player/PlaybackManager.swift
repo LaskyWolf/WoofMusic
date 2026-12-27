@@ -44,7 +44,7 @@ actor PlaybackManager {
         // Its file is missing, and YouTube doesn't have the song.
         guard !LocalSong.isLocal(videoId) else { throw LocalSong.NotOnYouTube() }
 
-        if let cached = await StreamCache.shared.get(videoId: videoId) {
+        if let cached = await Self.cachedStream(videoId) {
             await playCached(cached, videoId: videoId)
             return cached
         }
@@ -105,19 +105,28 @@ actor PlaybackManager {
         )
     }
 
+    /// A stream resolved earlier and still valid. One that SwiftyTube serves from this iPhone (SABR)
+    /// can stop early, so it's left to `StreamFallback`, which checks it.
+    private static func cachedStream(_ videoId: String) async -> PlaybackResult? {
+        guard let cached = await StreamCache.shared.get(videoId: videoId),
+              URL(string: cached.streamUrl)?.host != "127.0.0.1" else { return nil }
+        return cached
+    }
+
     /// Plays a stream resolved earlier and still valid.
     private func playCached(_ cached: PlaybackResult, videoId: String) async {
         let queueSong = await queueSong(for: videoId)
         if await isStillCurrent(videoId) {
             await PlayerController.shared.play(
                 url: cached.streamUrl,
-                title: cached.title,
-                artist: cached.author,
+                title: queueSong?.title ?? cached.title,
+                artist: queueSong.flatMap(Self.artistLine) ?? cached.author,
                 videoId: videoId,
                 duration: cached.duration.flatMap { $0 > 0 ? TimeInterval($0) : nil },
                 artists: queueSong?.artists ?? [],
                 loudnessDb: cached.loudnessDb,
-                thumbnailUrl: queueSong?.thumbnailUrl
+                thumbnailUrl: queueSong?.thumbnailUrl,
+                isLive: cached.isLive
             )
         }
         await publishMusicVideoType(cached.musicVideoType ?? queueSong?.musicVideoType)
@@ -127,6 +136,7 @@ actor PlaybackManager {
     /// videoId by `resolveAndPlay`, which owns the in-flight dedup entry.
     private func resolveAndPlayFromNetwork(videoId: String) async throws -> PlaybackResult {
         var request = StreamResolveRequest.playback(videoId: videoId)
+        if await isUpload(videoId) { request.chain = ClientFallbackChain.uploads }
         request.options.audioQuality = SettingsStore.shared.audioQuality
         let result = try await StreamFallback.resolveFirstValid(
             request,
@@ -152,15 +162,28 @@ actor PlaybackManager {
         let queueSong = await queueSong(for: videoId)
         await PlayerController.shared.play(
             url: result.streamUrl,
-            title: result.title,
-            artist: result.author,
+            title: queueSong?.title ?? result.title,
+            artist: queueSong.flatMap(Self.artistLine) ?? result.author,
             videoId: videoId,
             duration: result.duration.flatMap { $0 > 0 ? TimeInterval($0) : nil },
             artists: queueSong?.artists ?? [],
             loudnessDb: result.loudnessDb,
-            thumbnailUrl: queueSong?.thumbnailUrl
+            thumbnailUrl: queueSong?.thumbnailUrl,
+            isLive: result.isLive
         )
         await publishMusicVideoType(result.musicVideoType ?? queueSong?.musicVideoType)
+    }
+
+    /// The queue song's artists, nil when it has none. The stream only knows the channel ("Release - Topic").
+    private static func artistLine(_ song: SongItem) -> String? {
+        song.artists.isEmpty ? nil : song.artists.map(\.name).joined(separator: ", ")
+    }
+
+    /// Only the account that uploaded a file can play it, through the signed-in web client.
+    private func isUpload(_ videoId: String) async -> Bool {
+        if await queueSong(for: videoId)?.musicVideoType == MusicUploads.musicVideoType { return true }
+        let saved: SongEntity? = (try? await DatabaseService.shared.fetchOne(SongEntity.self, key: videoId)) ?? nil
+        return saved?.isUploaded == true
     }
 
     private func clearInflight(key: String) {
@@ -185,7 +208,7 @@ actor PlaybackManager {
     /// Resolve a video without playing. Useful for previews / testing.
     func resolve(videoId: String, preferredFormat: Format? = nil, forDownload: Bool = false) async throws -> PlaybackResult {
         guard !LocalSong.isLocal(videoId) else { throw LocalSong.NotOnYouTube() }
-        if !forDownload, let cached = await StreamCache.shared.get(videoId: videoId) {
+        if !forDownload, let cached = await Self.cachedStream(videoId) {
             return cached
         }
 
@@ -204,6 +227,7 @@ actor PlaybackManager {
 
     private func resolveFromNetwork(videoId: String, preferredFormat: Format?, forDownload: Bool) async throws -> PlaybackResult {
         var request = forDownload ? StreamResolveRequest.download(videoId: videoId) : .playback(videoId: videoId)
+        if await isUpload(videoId) { request.chain = ClientFallbackChain.uploads }
         request.options.preferredFormat = preferredFormat
         request.options.audioQuality = SettingsStore.shared.audioQuality
         request.options.downloadQuality = SettingsStore.shared.downloadQuality

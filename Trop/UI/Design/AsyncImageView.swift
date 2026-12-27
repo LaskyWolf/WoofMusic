@@ -74,7 +74,7 @@ struct AsyncImageView: View {
 
     /// A saved cover or local file as it is; a remote picture at the ladder rung covering this surface
     /// (BitChord-style), so rows, cards and headers each share one cache entry.
-    private static func imageURL(for urlString: String, displaySize: CGSize) -> URL? {
+    static func imageURL(for urlString: String, displaySize: CGSize) -> URL? {
         // Each saved cover gets a new file name, so caching by URL never goes stale.
         if let file = LocalPlaylistCover.fileURL(for: urlString) { return file }
         if let file = URL(string: urlString), file.isFileURL { return file }

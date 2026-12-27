@@ -25,6 +25,8 @@ struct PlaybackSpeedDial: View {
                 .accessibilityAdjustableAction(stepPreset)
 
             presetRow
+
+            pitchRow
         }
         .foregroundStyle(.white)
         .padding(.vertical, 10)
@@ -59,6 +61,39 @@ struct PlaybackSpeedDial: View {
         HStack(spacing: 6) {
             ForEach(PlaybackSpeed.presets, id: \.self) { presetButton($0) }
         }
+    }
+
+    /// The key, a semitone at a time. A tap on the number puts it back.
+    private var pitchRow: some View {
+        HStack(spacing: 10) {
+            Text("Pitch")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.7))
+            Slider(
+                value: Binding(get: { Double(speed.pitch) }, set: { setPitch(Int($0.rounded())) }),
+                in: Double(PlaybackSpeed.pitches.lowerBound)...Double(PlaybackSpeed.pitches.upperBound),
+                step: 1
+            )
+            .tint(SettingsStore.shared.accentColor)
+            Button { setPitch(0) } label: {
+                Text(PlaybackSpeed.pitchLabel(speed.pitch))
+                    .font(.callout.weight(.semibold).monospacedDigit())
+                    .frame(minWidth: 40, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Pitch")
+        .accessibilityValue(PlaybackSpeed.pitchLabel(speed.pitch))
+        .accessibilityAdjustableAction { setPitch(speed.pitch + ($0 == .increment ? 1 : -1)) }
+    }
+
+    private func setPitch(_ semitones: Int) {
+        let old = speed.pitch
+        speed.setPitch(semitones)
+        if speed.pitch != old { hapticCount &+= 1 }
     }
 
     private func presetButton(_ preset: Double) -> some View {

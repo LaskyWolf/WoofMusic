@@ -51,6 +51,8 @@ struct SongRowView: View {
 
     @State private var durations = DurationResolver()
     @Environment(SettingsStore.self) private var settings
+    @Environment(\.pageLook) private var look
+    private var accent: Color { look?.accent.color ?? settings.accentColor }
 
     var body: some View {
         if isSelecting {
@@ -69,12 +71,12 @@ struct SongRowView: View {
             Text(song.title)
                 .font(.subheadline)
                 .fontWeight(.medium)
-                .foregroundColor(.primary)
+                .pageInk()
                 .lineLimit(1)
 
             Text(song.subtitleLine(duration: durations.effectiveDuration(known: song.duration)))
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .pageInk(soft: true)
                 .lineLimit(1)
         }
         .greyedOut(!song.isPlayable)
@@ -96,7 +98,7 @@ struct SongRowView: View {
             if isSelecting {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(isSelected ? AnyShapeStyle(settings.accentColor) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(isSelected ? AnyShapeStyle(accent) : AnyShapeStyle(.secondary))
                     .contentTransition(.symbolEffect(.replace))
                     .glyphMotion(isSelected ? .pop : .deflate, trigger: isSelected)
                     .frame(minWidth: 44, minHeight: 44)
@@ -122,7 +124,7 @@ struct SongRowView: View {
         .padding(.horizontal, DesignTokens.screenHPadding)
         .padding(.vertical, DesignTokens.rowVPadding)
         .background(DownloadCellProgressView(song: song))
-        .background(isSelected ? settings.accentColor.opacity(0.12) : .clear)
+        .background(isSelected ? accent.opacity(0.12) : .clear)
         .contentShape(Rectangle())
         .onTapGesture {
             if isSelecting || song.isPlayable { onTap() }
@@ -227,6 +229,7 @@ struct ItemDownloadedBadge: View {
 struct DownloadedSongsLabel: View {
     let songs: [SongItem]
     @Environment(SettingsStore.self) private var settings
+    @Environment(\.pageLook) private var look
     @State private var downloadedIds: Set<String> = []
 
     /// Counts only available songs. Nil while none of them is saved.
@@ -246,7 +249,7 @@ struct DownloadedSongsLabel: View {
                         .monospacedDigit()
                 } icon: {
                     Image(systemName: "arrow.down.to.line")
-                        .foregroundStyle(settings.accentColor)
+                        .foregroundStyle(look?.accent.color ?? settings.accentColor)
                 }
                 .labelStyle(.titleAndIcon)
                 .font(.caption.weight(.medium))

@@ -37,8 +37,12 @@ final class ExploreViewModel {
 
     private var hasLoaded = false
 
-    /// Explore's moods & genres, shown as the tab's filter chips.
-    var moods: [MoodItem] { sections.first { $0.kind == .moods }?.moods ?? [] }
+    /// For You and Explore's moods & genres, shown as the tab's filter chips.
+    var moods: [MoodItem] {
+        let genres = sections.first { $0.kind == .moods }?.moods ?? []
+        return genres.isEmpty ? [] : [ForYou.mood] + genres
+    }
+    var showsForYou: Bool { selectedMood == ForYou.mood }
     /// The chosen family chip (Pop): its genres show as cards under the chips.
     private(set) var selectedFamily: String?
     /// The chosen mood: its page replaces the feed. A family's own genre, or one of its sub-genres.
@@ -243,7 +247,7 @@ final class ExploreViewModel {
             moodSections = nil
             return
         }
-        moodSections = MoodDetailCache.sections(for: mood).map(Self.moodOrder)
+        moodSections = MoodDetailCache.sections(for: mood).map { Self.moodOrder($0, of: mood) }
         guard !MoodDetailCache.isFresh(mood) else { return }
         moodTask = Task {
             let loaded = await Self.loadMoodDetail(mood)
@@ -254,13 +258,15 @@ final class ExploreViewModel {
                 return
             }
             MoodDetailCache.store(loaded, for: mood)
-            moodSections = Self.moodOrder(loaded)
+            moodSections = Self.moodOrder(loaded, of: mood)
         }
     }
 
     /// New albums & singles first, then song shelves (the mood's trending),
     /// then the rest. By content, not title: YouTube localises titles.
-    private static func moodOrder(_ sections: [ExploreSection]) -> [ExploreSection] {
+    /// For You already has its own order.
+    private static func moodOrder(_ sections: [ExploreSection], of mood: MoodItem) -> [ExploreSection] {
+        guard mood != ForYou.mood else { return sections }
         func rank(_ section: ExploreSection) -> Int {
             let hasAlbums = section.items.contains {
                 if case .album = $0 { return true }
@@ -276,6 +282,7 @@ final class ExploreViewModel {
 
     /// Full category page (songs, playlists, videos, albums shelves).
     static func loadMoodDetail(_ mood: MoodItem) async -> [ExploreSection] {
+        if mood == ForYou.mood { return await ForYou.sections() }
         Log.explore.debug("Explore mood '\(mood.title)' fetch params=\(mood.params ?? "none")")
         do {
             let json = try await InnerTubeClient.tropShared.browse(
@@ -318,6 +325,9 @@ enum MoodDetailCache {
         guard let date = entries[key(mood)]?.date else { return false }
         return Date().timeIntervalSince(date) < maxAge
     }
+
+    /// For You belongs to one profile.
+    static func clear() { entries = [:] }
 
     static func store(_ sections: [ExploreSection], for mood: MoodItem) {
         entries[key(mood)] = (sections, Date())

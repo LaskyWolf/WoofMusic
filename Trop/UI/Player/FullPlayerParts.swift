@@ -51,6 +51,7 @@ final class CoverFrameBox {
 /// not the whole player, redraws as `currentTime` ticks.
 struct PlayerLyricPreview: View {
     let lines: [LyricLine]
+    var font: Font?
 
     @Environment(SettingsStore.self) private var settings
     private let np = NowPlaying.shared
@@ -68,7 +69,7 @@ struct PlayerLyricPreview: View {
         Group {
             if let activeLyricText {
                 Text(activeLyricText)
-                    .font(.subheadline.weight(.medium))
+                    .font(font ?? .subheadline.weight(.medium))
                     .foregroundStyle(.white.opacity(0.82))
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -146,7 +147,7 @@ struct PlayerProgressSection: View {
 
     /// Shows the speed and opens the dial; accent-filled away from 1×.
     private func speedChip(rate: Double) -> some View {
-        let isChanged = rate != 1
+        let isChanged = rate != 1 || speed.pitch != 0
         return Button {
             onChipTap()
         } label: {

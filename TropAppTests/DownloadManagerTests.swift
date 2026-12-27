@@ -134,4 +134,12 @@ final class DownloadManagerTests: XCTestCase {
         XCTAssertEqual(plan.pathFixes.count, 1)
         XCTAssertTrue(plan.orphans.isEmpty)
     }
+
+    func testPiecesCoverTheWholeFile() {
+        let mb = PieceDownload.pieceBytes
+        XCTAssertEqual(PieceDownload.offsets(after: mb, total: 3 * mb + 1), [mb, 2 * mb, 3 * mb])
+        XCTAssertEqual(PieceDownload.offsets(after: 10, total: 10), [])
+        XCTAssertEqual(PieceDownload.total(inContentRange: "bytes 0-9/3145728"), 3_145_728)
+        XCTAssertNil(PieceDownload.total(inContentRange: "bytes 0-9/*"))
+    }
 }

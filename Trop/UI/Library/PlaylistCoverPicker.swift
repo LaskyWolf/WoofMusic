@@ -359,14 +359,14 @@ struct PlaylistEditSheet: View {
 
     private var currentUrl: String? { removesCover ? nil : playlist.thumbnailUrl }
 
-    /// Only covers kept on this iPhone can be removed: YouTube Music has no
-    /// known way to remove a custom cover.
-    private var hasLocalCover: Bool {
-        playlist.thumbnailUrl.flatMap(LocalPlaylistCover.fileURL) != nil
+    /// A cover kept on this iPhone, or a synced playlist's: YouTube Music doesn't say whether that one is custom.
+    private var hasRemovableCover: Bool {
+        guard let url = playlist.thumbnailUrl else { return false }
+        return (wasSynced == true && syncs) || LocalPlaylistCover.fileURL(for: url) != nil
     }
 
     private var canRemoveCover: Bool {
-        coverImage != nil || (hasLocalCover && !removesCover)
+        coverImage != nil || (hasRemovableCover && !removesCover)
     }
 
     var body: some View {
@@ -379,7 +379,7 @@ struct PlaylistEditSheet: View {
                     canRemoveCover: canRemoveCover,
                     onRemoveCover: {
                         coverImage = nil
-                        removesCover = hasLocalCover
+                        removesCover = hasRemovableCover
                     }
                 )
                 .fixedSize(horizontal: false, vertical: true)
@@ -498,7 +498,7 @@ struct PlaylistEditSheet: View {
         if let coverImage {
             try await PlaylistCoverUploader.apply(coverImage, to: id)
         } else if removesCover {
-            try await PlaylistCoverUploader.removeLocalCover(from: id)
+            try await PlaylistCoverUploader.removeCover(from: id)
         } else if reattaches {
             await uploadLocalCover(id: id)
         }

@@ -80,6 +80,7 @@ struct PlaylistDetailView: View {
             await viewModel.load()
             await fetchEntity()
         }
+        .modifier(UploadsPage(isOn: viewModel.autoRoute == .uploaded) { await viewModel.load() })
         .alert("Couldn't delete playlist", isPresented: Binding(
             get: { deleteError != nil },
             set: { if !$0 { deleteError = nil } }
@@ -96,6 +97,17 @@ struct PlaylistDetailView: View {
         } message: {
             Text(viewModel.editError ?? "")
         }
+        .coverPageStyle(
+            // Liked Songs and the like have no id of their own.
+            id: playlistId.isEmpty ? "auto:\(viewModel.playlist?.title ?? "")" : playlistId,
+            url: coverUrl,
+            title: viewModel.playlist?.title
+        ) { title in
+            PageFacts(
+                id: viewModel.playlist?.playlistId ?? playlistId, title: title,
+                artists: songs.compactMap(\.artists.first?.name), songs: songs.map(\.title)
+            )
+        }
     }
 
     // MARK: - Multi-select
@@ -103,7 +115,7 @@ struct PlaylistDetailView: View {
     private var songs: [SongItem] { viewModel.playlist?.songs ?? [] }
 
     private var coverUrl: String? {
-        viewModel.playlist?.thumbnailUrl ?? songs.first.flatMap {
+        LikedCover.address(for: playlistId) ?? viewModel.playlist?.thumbnailUrl ?? songs.first.flatMap {
             DownloadCovers.shared.address(for: $0.videoId, url: $0.thumbnailUrl)
         }
     }
@@ -124,6 +136,7 @@ struct PlaylistDetailView: View {
                 if canEditSongs {
                     Button("Add Songs", systemImage: "plus") { showAddSongs = true }
                 }
+                if viewModel.autoRoute == .uploaded { UploadButton() }
             }
         }
     }
@@ -157,7 +170,8 @@ struct PlaylistDetailView: View {
         }
 
         if playlist.songs.isEmpty {
-            DetailEmptyLabel(text: "No songs found")
+            DetailEmptyLabel(text: viewModel.autoRoute == .uploaded
+                ? "Tap + to upload your own MP3, M4A, FLAC, OGG, Opus or WMA files to YouTube Music." : "No songs found")
                 .frame(maxWidth: .infinity)
                 .bareListRow()
         } else {
@@ -195,7 +209,7 @@ struct PlaylistDetailView: View {
             if let desc = playlist.descriptionText, !desc.isEmpty {
                 Text(desc)
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .pageInk(soft: true)
                     .lineLimit(3)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, DesignTokens.screenHPadding + 4)
@@ -212,7 +226,7 @@ struct PlaylistDetailView: View {
         let songArtwork = Array(playlist.songs.lazy
             .compactMap { DownloadCovers.shared.address(for: $0.videoId, url: $0.thumbnailUrl) }
             .prefix(4))
-        switch Self.coverArt(thumbnailUrl: playlist.thumbnailUrl, songArtwork: songArtwork) {
+        switch Self.coverArt(thumbnailUrl: LikedCover.address(for: playlistId) ?? playlist.thumbnailUrl, songArtwork: songArtwork) {
         case .image(let url):
             AsyncImageView(url: url)
                 .clipShape(RoundedRectangle(cornerRadius: DesignTokens.cardRadius, style: .continuous))
@@ -234,7 +248,7 @@ struct PlaylistDetailView: View {
         HStack {
             Spacer()
             switch viewModel.autoRoute {
-            case .likedSongs:
+            case .likedSongs, .uploaded:
                 Picker("Sort", selection: Binding(
                     get: { viewModel.autoSongSort },
                     set: { viewModel.autoSongSort = $0 }
@@ -497,6 +511,7 @@ private struct PlaylistPeopleChip: View {
     @State private var showPeople = false
     /// Profile picked in the sheet, opened once the sheet is gone.
     @State private var pickedChannel: String?
+    @Environment(\.pageLook) private var look
 
     private var isShared: Bool { !playlist.collaboratorAvatarUrls.isEmpty }
 
@@ -541,7 +556,8 @@ private struct PlaylistPeopleChip: View {
                         }
                     }
             } else if !isShared, let authorId = playlist.authorBrowseId {
-                NavigationLink(value: DetailRoute.artist(browseId: authorId)) { chip(tappable: false) }
+                // A link would get the list row's own arrow.
+                Button { AppRouter.shared.open(.artist(browseId: authorId)) } label: { chip(tappable: false) }
             } else {
                 chip(tappable: false)
             }
@@ -555,7 +571,7 @@ private struct PlaylistPeopleChip: View {
             HStack(spacing: -6) {
                 ForEach(Array(avatarUrls.prefix(3).enumerated()), id: \.offset) { index, url in
                     avatar(url, size: 20)
-                        .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 1.5))
+                        .overlay(Circle().stroke(look?.ground.color ?? Color(.systemBackground), lineWidth: 1.5))
                         // The facepile lists the owner first.
                         .overlay { if isShared && index == 0 { OwnerCrown(size: 20) } }
                 }

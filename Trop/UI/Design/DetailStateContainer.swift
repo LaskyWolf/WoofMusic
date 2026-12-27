@@ -108,7 +108,9 @@ struct DetailEmptyLabel: View {
             Spacer().frame(height: 40)
             Text(text.localized)
                 .font(.subheadline)
-                .foregroundColor(.secondary)
+                .pageInk(soft: true)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
         }
     }
 }
